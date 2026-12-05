@@ -1,0 +1,11 @@
+# Xcode and shell tooling expect LF. Windows checkouts must not rewrite these.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.pdf binary
+*.ipa binary
+*.p8 binary
+*.p12 binary
+*.mobileprovision binary
