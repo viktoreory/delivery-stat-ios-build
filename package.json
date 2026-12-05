@@ -1,0 +1,11 @@
+{
+  "name": "deliverystat",
+  "version": "1.0.0",
+  "description": "A native SwiftUI iPhone app template for tracking delivery statistics.",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "type": "commonjs"
+}

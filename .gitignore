@@ -1,0 +1,29 @@
+# Xcode
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+
+# Build output
+*.ipa
+*.xcarchive
+ExportOptions.plist
+dSYMs/
+
+# Signing secrets — never commit these
+*.p8
+*.p12
+*.mobileprovision
+AuthKey_*.p8
+.env
+
+# macOS
+.DS_Store
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Packages/
+Package.resolved
