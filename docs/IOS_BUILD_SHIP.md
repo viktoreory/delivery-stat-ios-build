@@ -132,6 +132,17 @@ Free-tier math: macOS minutes bill at **10×**. Private repo allowance of
 2,000 min/month ≈ **200 macOS minutes**. Public repos are free. Each run here
 takes ~2–4 minutes.
 
+### Get it onto GitHub
+
+The project is already a git repo with an initial commit. From the project root:
+
+```powershell
+./scripts/publish-to-github.ps1
+```
+
+That signs you in with `gh` (browser), creates a **private** repo, pushes `main`,
+and opens it. Then watch **Actions → iOS build** for the first compile.
+
 ### Enable signed builds
 
 1. Create an **App Store Connect API key**: App Store Connect → Users and
