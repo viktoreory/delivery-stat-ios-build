@@ -107,6 +107,20 @@ jobs:
           path: build/Logs/Build/*.xcactivitylog
           if-no-files-found: ignore
 
+      - name: Upload resolved package graph
+        # The lockfile is not committed yet, and macOS/Xcode is not available on
+        # the development machine, so the first resolution has to be exported
+        # from here. `workspace-state.json` is the fallback for the case where
+        # Xcode did not write the shared Package.resolved.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-resolution
+          path: |
+            DeliveryStat.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+            build/SourcePackages/workspace-state.json
+          if-no-files-found: warn
+
   # Real signed .ipa. Requires a paid Apple Developer Program membership plus
   # repo configuration (see docs/IOS_BUILD_SHIP.md):
   #   variable IOS_SIGNING_ENABLED=true, IOS_BUNDLE_ID, IOS_EXPORT_METHOD
