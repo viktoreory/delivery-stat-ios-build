@@ -878,6 +878,7 @@ A `Payout.format` ugyanezt teszi.
 **Súlyosság:** alacsony (memória/CPU hosszú műszaknál)
 **Hely:** `Services/RouteSnapper.swift` 33–36. sor (statikus cache),
 38–64. sor (`update`), 76–129. sor (`makeSegments`)
+**Állapot:** javítva (2026-12-15)
 
 **Ok:** minden új trackponthoz a **teljes** track újraszegmentálódik
 (`update` → `makeSegments`), így egy 2000 pontos műszaknál négyzetes a munka.
@@ -891,12 +892,29 @@ cache sosem ürül — hosszú használat után memóriában marad az összes
 - LRU cache felső korláttal (pl. 64 bejegyzés), a `failures` bejegyzések
   időalapú tisztítása.
 
+**Javítás:**
+- `RouteSnapper` belső `Segmentation` állapotot tart: a már feldolgozott
+  pontok id-jait, a lezárt szegmenseket, a nyitott „run"-t és egy
+  monoton `nextID`-t. Az `update(points:)` csak a **friss** pontokat dolgozza
+  fel (`points.dropFirst(processedIDs.count)`), így a munka pontonként O(1),
+  nem O(n).
+- Ha a track nem a már ismert pontok folytatása (törölt pont, másik műszak,
+  üres lista), teljes újraszegmentálás történik. Az ellenőrzés az id-prefix
+  összehasonlítása.
+- A szegmens-`id` stabil marad (a nyitott run id-je nem változik növekedéskor),
+  így a SwiftUI nem építi újra a teljes polyline listát.
+- A cache LRU-val **64 bejegyzésre** korlátozott (`storeRoute` + `cacheOrder`);
+  a `failures` bejegyzések a `retryDelay` után törlődnek (`pruneFailures`).
+- A route-érkezés már nem a szegmenst módosítja, hanem újra publikál
+  (`publish()`), mert a cache-ből oldódik fel a rés.
+
 ---
 
 ### 32. StreetDetailService eldobja a lekérést, ha közben elmozdult a térkép
 
 **Súlyosság:** alacsony (hálózat, Overpass rate limit)
 **Hely:** `Services/StreetDetailService.swift` – `load` (166–199. sor)
+**Állapot:** javítva (2026-12-15)
 
 **Ok:** a `guard !Task.isCancelled, key == currentKey else { return }` a cache
 írása **előtt** áll, ezért ha a felhasználó a lekérés közben elmozdítja a
@@ -908,6 +926,17 @@ listájában is szerepel a szolgáltatás).
 - A cache-be írást ne kösd a `currentKey`-hez: mentsd el a `key` alá, és csak
   a megjelenítést (`apply`) szűrd az aktuális kulcsra.
 - Opcionálisan negatív cache a hibákra rövid lejárattal.
+
+**Javítás:**
+- A `load(box:key:)` a `fetchDetail` után **előbb** írja a cache-t (`clipped`,
+  `expiresAt`, `storedAt`, `trimCache`, `persistCache`), és csak utána
+  ellenőrzi a `Task.isCancelled` / `key == currentKey` feltételt. Így az
+  elmozdított térkép miatt eldobott válasz is a cache-be kerül, és ugyanaz a
+  cella nem indul újra Overpass-kéréssel.
+- A megjelenítés továbbra is csak akkor történik meg, ha a kulcs az aktuális –
+  nincs villogás a rossz cella adataival.
+- Negatív cache (hiba rövid lejárattal) egyelőre nem készült: a hibaág már
+  nullázza a `currentKey`-t, így a következő kameramozdulat újrapróbálhatja.
 
 ---
 

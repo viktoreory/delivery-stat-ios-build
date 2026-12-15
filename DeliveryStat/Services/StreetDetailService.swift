@@ -175,8 +175,10 @@ final class StreetDetailService: ObservableObject {
 
         do {
             let detail = try await fetchDetail(box: box)
-            guard !Task.isCancelled, key == currentKey else { return }
 
+            // Cache the answer even if the camera moved meanwhile: the same
+            // cell would otherwise be fetched again, and Overpass rate-limits
+            // quickly (#32). Only the display is gated on the current key.
             let clipped = Self.clipped(detail)
             cache[key] = CacheEntry(
                 detail: clipped,
@@ -185,6 +187,8 @@ final class StreetDetailService: ObservableObject {
             )
             trimCache()
             persistCache()
+
+            guard !Task.isCancelled, key == currentKey else { return }
             apply(clipped, key: key)
         } catch {
             if cache[key] == nil {

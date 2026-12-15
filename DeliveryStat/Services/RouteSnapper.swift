@@ -30,13 +30,48 @@ final class RouteSnapper: ObservableObject {
 
     private static let gapDistance: CLLocationDistance = 50
 
+    /// Bounded route cache. A long shift produces many gaps, and before this
+    /// the dictionary lived for the whole app session (#31).
     private static var cache: [String: [CLLocationCoordinate2D]] = [:]
+    private static var cacheOrder: [String] = []
+    private static let cacheLimit = 64
     private static var inFlight: Set<String> = []
     private static var failures: [String: Date] = [:]
     private static let retryDelay: TimeInterval = 60
 
+    /// Incremental segmentation state. Re-segmenting the whole track for every
+    /// new point was quadratic on a long shift (#31).
+    private struct Segmentation {
+        var processedIDs: [UUID] = []
+        var closed: [SnappedRouteSegment] = []
+        var openRun: [CLLocationCoordinate2D] = []
+        var openRunID = -1
+        var lastPoint: TrackPoint?
+        var nextID = 0
+    }
+
+    private var segmentation = Segmentation()
+
     func update(points: [TrackPoint]) {
-        let base = Self.makeSegments(from: points).map { segment -> SnappedRouteSegment in
+        Self.pruneFailures()
+
+        if isExtension(matching: points) {
+            for point in points.dropFirst(segmentation.processedIDs.count) {
+                ingest(point)
+            }
+        } else {
+            // The track was replaced (deleted point, reloaded shift): start over.
+            segmentation = Segmentation()
+            for point in points {
+                ingest(point)
+            }
+        }
+
+        publish()
+    }
+
+    private func publish() {
+        let resolved = displaySegments().map { segment -> SnappedRouteSegment in
             guard let key = segment.gapKey,
                   let cached = Self.cache[key] else {
                 return segment
@@ -47,9 +82,9 @@ final class RouteSnapper: ObservableObject {
             return resolved
         }
 
-        segments = base
+        segments = resolved
 
-        for segment in base {
+        for segment in resolved {
             guard let key = segment.gapKey,
                   Self.cache[key] == nil,
                   let from = segment.coordinates.first,
@@ -57,75 +92,91 @@ final class RouteSnapper: ObservableObject {
                 continue
             }
 
-            Self.requestRoute(from: from, to: to, key: key) { [weak self] coordinates in
-                self?.applyRoute(coordinates, forKey: key)
+            Self.requestRoute(from: from, to: to, key: key) { [weak self] _ in
+                // The route is in the cache now; re-publishing resolves the gap.
+                self?.publish()
             }
         }
     }
 
-    private func applyRoute(_ coordinates: [CLLocationCoordinate2D], forKey key: String) {
-        guard coordinates.count > 1 else { return }
+    private func displaySegments() -> [SnappedRouteSegment] {
+        var result = segmentation.closed
 
-        for index in segments.indices where segments[index].gapKey == key {
-            segments[index].coordinates = coordinates
-        }
-    }
-
-    // MARK: Segmentation
-
-    private static func makeSegments(from points: [TrackPoint]) -> [SnappedRouteSegment] {
-        guard points.count > 1 else { return [] }
-
-        var segments: [SnappedRouteSegment] = []
-        var run: [CLLocationCoordinate2D] = [points[0].coordinate.clLocation]
-
-        for index in 1..<points.count {
-            let previous = points[index - 1]
-            let current = points[index]
-            let distance = previous.coordinate.distance(to: current.coordinate)
-            let isGap = current.isJump == true || distance > gapDistance
-
-            if isGap {
-                if run.count > 1 {
-                    segments.append(
-                        SnappedRouteSegment(
-                            id: segments.count,
-                            coordinates: run,
-                            kind: .traveled,
-                            gapKey: nil
-                        )
-                    )
-                }
-
-                let from = previous.coordinate.clLocation
-                let to = current.coordinate.clLocation
-
-                segments.append(
-                    SnappedRouteSegment(
-                        id: segments.count,
-                        coordinates: [from, to],
-                        kind: .jump,
-                        gapKey: cacheKey(from: from, to: to)
-                    )
-                )
-                run = [to]
-            } else {
-                run.append(current.coordinate.clLocation)
-            }
-        }
-
-        if run.count > 1 {
-            segments.append(
+        if segmentation.openRun.count > 1 {
+            result.append(
                 SnappedRouteSegment(
-                    id: segments.count,
-                    coordinates: run,
+                    id: segmentation.openRunID,
+                    coordinates: segmentation.openRun,
                     kind: .traveled,
                     gapKey: nil
                 )
             )
         }
 
-        return segments
+        return result
+    }
+
+    /// True when `points` starts with exactly the ids already processed, i.e.
+    /// only new samples were appended.
+    private func isExtension(matching points: [TrackPoint]) -> Bool {
+        guard !segmentation.processedIDs.isEmpty,
+              points.count >= segmentation.processedIDs.count else {
+            return false
+        }
+
+        for (index, id) in segmentation.processedIDs.enumerated() where points[index].id != id {
+            return false
+        }
+
+        return true
+    }
+
+    private func ingest(_ point: TrackPoint) {
+        guard let previous = segmentation.lastPoint else {
+            segmentation.openRunID = segmentation.nextID
+            segmentation.nextID += 1
+            segmentation.openRun = [point.coordinate.clLocation]
+            segmentation.lastPoint = point
+            segmentation.processedIDs.append(point.id)
+            return
+        }
+
+        let distance = previous.coordinate.distance(to: point.coordinate)
+        let isGap = point.isJump == true || distance > Self.gapDistance
+        let from = previous.coordinate.clLocation
+        let to = point.coordinate.clLocation
+
+        if isGap {
+            if segmentation.openRun.count > 1 {
+                segmentation.closed.append(
+                    SnappedRouteSegment(
+                        id: segmentation.openRunID,
+                        coordinates: segmentation.openRun,
+                        kind: .traveled,
+                        gapKey: nil
+                    )
+                )
+            }
+
+            segmentation.closed.append(
+                SnappedRouteSegment(
+                    id: segmentation.nextID,
+                    coordinates: [from, to],
+                    kind: .jump,
+                    gapKey: Self.cacheKey(from: from, to: to)
+                )
+            )
+            segmentation.nextID += 1
+
+            segmentation.openRunID = segmentation.nextID
+            segmentation.nextID += 1
+            segmentation.openRun = [to]
+        } else {
+            segmentation.openRun.append(to)
+        }
+
+        segmentation.lastPoint = point
+        segmentation.processedIDs.append(point.id)
     }
 
     // MARK: Directions
@@ -139,6 +190,25 @@ final class RouteSnapper: ObservableObject {
             from.latitude, from.longitude,
             to.latitude, to.longitude
         )
+    }
+
+    /// Least-recently-used insertion, capped at `cacheLimit` entries (#31).
+    private static func storeRoute(_ coordinates: [CLLocationCoordinate2D], forKey key: String) {
+        cache[key] = coordinates
+        cacheOrder.removeAll { $0 == key }
+        cacheOrder.append(key)
+
+        while cacheOrder.count > cacheLimit {
+            let evicted = cacheOrder.removeFirst()
+            cache.removeValue(forKey: evicted)
+        }
+    }
+
+    /// Failure timestamps older than `retryDelay` are useless: drop them so the
+    /// dictionary cannot grow with every failed gap.
+    private static func pruneFailures() {
+        let now = Date()
+        failures = failures.filter { now.timeIntervalSince($0.value) < retryDelay }
     }
 
     private static func requestRoute(
@@ -165,7 +235,7 @@ final class RouteSnapper: ObservableObject {
                 guard coordinates.count > 1 else { return }
 
                 failures[key] = nil
-                cache[key] = coordinates
+                storeRoute(coordinates, forKey: key)
                 onSuccess(coordinates)
             } catch {
                 // Keep the straight fallback segment and retry later.
