@@ -30,16 +30,25 @@ struct StatisticsView: View {
         let now = Date()
         let shifts = appState.state.allShifts
 
+        // A shift belongs to the period when it *overlaps* it, not only when it
+        // starts inside it: a Sunday-night shift that ended on Monday still
+        // contains work done in this week (#33).
         switch period {
         case .week:
             let start = calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? now
-            return shifts.filter { $0.startDate >= start }
+            return shifts.filter { overlaps($0, from: start, to: now) }
         case .month:
             let start = calendar.dateInterval(of: .month, for: now)?.start ?? now
-            return shifts.filter { $0.startDate >= start }
+            return shifts.filter { overlaps($0, from: start, to: now) }
         case .all:
             return shifts
         }
+    }
+
+    private func overlaps(_ shift: Shift, from start: Date, to end: Date) -> Bool {
+        let shiftStart = shift.startDate
+        let shiftEnd = shift.endDate ?? Date()
+        return shiftEnd >= start && shiftStart <= end
     }
 
     private var totalDistance: Double {
@@ -59,9 +68,13 @@ struct StatisticsView: View {
     }
 
     private var hourlyRate: Double {
-        let hours = totalDuration / 3600
+        // Only finished shifts count. Including the running one made the rate
+        // sink on every tick and be incomparable with closed shifts (#33).
+        let closed = filteredShifts.filter { $0.endDate != nil }
+        let hours = closed.reduce(0) { $0 + $1.duration() } / 3600
         guard hours > 0 else { return 0 }
-        return Double(totalEarnings) / hours
+        let earnings = closed.reduce(0) { $0 + $1.earnings }
+        return Double(earnings) / hours
     }
 
     private var averagePerDrop: Int {

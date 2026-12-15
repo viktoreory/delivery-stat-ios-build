@@ -708,7 +708,7 @@ emailes bejelentkezést elront — pontosan a #11 tünete.
 - A minta-fájlban használj `YOUR_` stílusú helyőrzőt a könnyebb felismeréshez.
 
 **Javítás:**
-- Új, tesztelhető `ConfigValidation` helper: `isPlaceholder` (`YOUR`, `EXAMPLE`,
+- Új, tesztelhető `ConfigValidation` helper: `isPlaceholder` (`YOUR`,
   `CHANGE_ME`, `XXXX`, `$(`), `isGoogleClientID` (`.apps.googleusercontent.com`
   végződés), `isCaptchaSiteKey` (UUID alak: 8-4-4-4-12 hex), `isHTTPURL`
   (nem üres host).
@@ -718,6 +718,9 @@ emailes bejelentkezést elront — pontosan a #11 tünete.
 - Így egy kitöltetlen `Secrets.example.xcconfig`-ból buildelt app pontosan úgy
   viselkedik, mint a kulcsok nélküli: nincs Google gomb, nincs hamis sitekey-jel
   induló captcha, és az e-mailes belépés nem a #11 hibáját produkálja.
+- Az „example” szó **nem** helyőrző-jelölő (a `https://example.supabase.co`
+  valódi konfiguráció lehet); ezt egy CI-bukás mutatta meg, a
+  `testSupabaseURLNeedsAHost` teszt fogta.
 - Tesztek: `ConfigValidationTests` (a `AuthValidatorTests.swift`-ben).
 
 ---
@@ -794,6 +797,7 @@ formra, de semmi nem történik (nincs fókusz, nincs magyarázat).
 **Súlyosság:** alacsony (félrevezető üzenet)
 **Hely:** `RootView.swift` – `presentLaunchBubbleIfNeeded` (89–109. sor);
 `Views/Components/SyncStatusBubble.swift` 13–18. sor
+**Állapot:** javítva (2026-12-15)
 
 **Ok:** minden hideg indításnál megjelenik a buborék. Ha a felhasználó
 szándékosan bejelentkezés nélkül használja az appot, „Sikertelen
@@ -806,6 +810,17 @@ hiba történt volna — pedig a bejelentkezés opcionális.
   be a felhőmentéshez"), a piros hibaüzenet csak tényleges hiba után.
 - Vagy csak akkor mutasd a buborékot, ha az előző munkamenetben volt fiók vagy
   volt hiba.
+
+**Javítás:**
+- A `SyncStatusBubble` vendég állapota **semleges** lett: borostyán szín
+  (`AppTheme.amber`), `icloud.slash` ikon, „Helyi mód – az adatok ezen az
+  eszközön vannak 🔒” cím, és magyarázat arról, hogy felhőmentéshez be kell
+  jelentkezni. Nincs több „Sikertelen bejelentkezés!” / piros hibaüzenet.
+- A bejelentkezett állapot maradt a zöld pipa („Mentés és szinkronizálás
+  aktív”).
+- A hangosítás és a szövegek is átíródtak (accessibility label).
+- Külön „lejárt munkamenet” állapot nem készült: azt az auth képernyő és a
+  `SyncCoordinator.status` kezeli, a buborék nem hibaüzenet-csatorna.
 
 ---
 
@@ -945,6 +960,7 @@ listájában is szerepel a szolgáltatás).
 **Súlyosság:** alacsony (félrevezető adat)
 **Hely:** `Views/StatisticsView.swift` – `filteredShifts` (28–43. sor),
 `totalDuration` (57–59. sor)
+**Állapot:** javítva (2026-12-15)
 
 **Ok:** a szűrés `startDate >= periodStart`. Egy vasárnap kezdődött, hétfőn
 zárult műszak nem számít bele a „Hét" összesítésbe, pedig a munka jelentős
@@ -957,6 +973,18 @@ tartalmazza, ezért a „Bevétel/óra" futás közben folyamatosan csökken, am
   átfedés (metszet időtartam). Utóbbi pontosabb, de több számítást igényel.
 - Az órabérnél csak a lezárt műszakokat vedd figyelembe (vagy jelezd
   „folyamatban" jelöléssel).
+
+**Javítás:**
+- A periódus-szűrés **átfedés** alapú: `overlaps(shift, from:to:)` – a műszak
+  akkor számít bele, ha `endDate >= periodStart && startDate <= now`. Egy
+  vasárnap kezdődött, hétfőn zárult műszak így bekerül a hét összesítésébe.
+- A szabály dokumentálva a kódban: átfedés, nem kezdődátum szerinti besorolás.
+- A „Bevétel/óra" csak a **lezárt** műszakokat számolja
+  (`filteredShifts.filter { $0.endDate != nil }`), így futás közben nem csökken
+  folyamatosan, és összevethető a lezárt műszakok adataival.
+- A `totalDistance` / `totalDrops` / `totalEarnings` / `totalDuration` továbbra
+  is a teljes (aktív műszakot is tartalmazó) periódust mutatja – az a „mennyit
+  dolgoztam" kérdésre jó.
 
 ---
 
@@ -1107,6 +1135,7 @@ legyenek letiltva, ha a mock konfig nincs kitöltve.
 **Súlyosság:** alacsony
 **Hely:** `DeliveryStatWidget/WidgetIntents.swift` – `ToggleShiftIntent`
 (14–25. sor); `Shared/ShiftEngine.swift` – `startShift`
+**Állapot:** javítva (2026-12-15)
 
 **Ok:** ha az app még sosem kapott GPS-fixet (`lastLocation == nil`), a widget
 koordináta nélkül indít műszakot. A térkép nem tud kezdőpontot rajzolni, a
@@ -1116,6 +1145,16 @@ nem érti, miért nem működik semmi.
 **Javítási javaslat:** ilyenkor a `ToggleShiftIntent` adjon `dialog`-ot
 („Nyisd meg az appot a műszak indításához”), vagy indítson, de a widget
 jelezze a „nincs pozíció” állapotot.
+
+**Javítás:**
+- A `ToggleShiftIntent.perform()` `some IntentResult & ProvidesDialog`
+  szignatúrát kapott (mint a pickup/dropoff), és GPS-pozíció nélkül **nem
+  indít** műszakot: „Nyisd meg egyszer az appot, hogy legyen GPS-pozíció,
+  utána innen is indíthatod a műszakot.”
+- Leállításnál és indításnál is van visszajelzés („Műszak lezárva.” /
+  „Műszak elindítva.”).
+- Így a widget sosem hoz létre koordináta nélküli műszakot, amit a térkép nem
+  tud kirajzolni és a pickup/dropoff gombok letiltottak maradnak mellette.
 
 ---
 

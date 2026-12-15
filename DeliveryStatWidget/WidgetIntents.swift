@@ -11,17 +11,24 @@ struct ToggleShiftIntent: AppIntent {
     static var title: LocalizedStringResource = "Műszak indítása vagy leállítása"
     static var isDiscoverable: Bool = false
 
-    func perform() async throws -> some IntentResult {
+    func perform() async throws -> some IntentResult & ProvidesDialog {
         var state = SharedStore.load()
 
         if state.activeShift != nil {
             ShiftEngine.stopShift(state: &state)
-        } else {
-            ShiftEngine.startShift(state: &state, at: state.lastLocation?.coordinate)
+            SharedStore.save(state)
+            return .result(dialog: "Műszak lezárva.")
         }
 
+        guard let coordinate = state.lastLocation?.coordinate else {
+            // Starting without a position would give the shift no anchor at all
+            // (#40). Ask the user to open the app once for a GPS fix.
+            return .result(dialog: "Nyisd meg egyszer az appot, hogy legyen GPS-pozíció, utána innen is indíthatod a műszakot.")
+        }
+
+        ShiftEngine.startShift(state: &state, at: coordinate)
         SharedStore.save(state)
-        return .result()
+        return .result(dialog: "Műszak elindítva.")
     }
 }
 
