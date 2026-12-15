@@ -50,11 +50,12 @@ final class ShiftEngineTests: XCTestCase {
         ]
         ShiftEngine.appendPoints(state: &state, samples: samples)
 
-        XCTAssertEqual(state.activeShift?.points.count, 3)
-        // Two ~67 m steps: no precise number, but it must not be a single step.
+        // startShift(at:) seeds the route with the starting fix, so the shift
+        // holds 1 + 3 points and three ~67 m steps.
+        XCTAssertEqual(state.activeShift?.points.count, 4)
         let distance = state.activeShift?.distanceMeters ?? 0
-        XCTAssertGreaterThan(distance, 100)
-        XCTAssertLessThan(distance, 160)
+        XCTAssertGreaterThan(distance, 190)
+        XCTAssertLessThan(distance, 215)
     }
 
     func testBatchIgnoresSamplesFromBeforeTheShiftStarted() {
