@@ -711,8 +711,9 @@ emailes bejelentkezést elront — pontosan a #11 tünete.
 ### 26. Sérült állapotfájl esetén az egész munkamenet írásvédett lesz
 
 **Súlyosság:** közepes (a munkamenet adatainak elvesztése)
-**Hely:** `Services/AppState.swift` – `init` (74–105. sor),
-`reloadFromStore` (560–571. sor), `persist` (529–535. sor)
+**Hely:** `Services/AppState.swift` - `init` (74-105. sor),
+`reloadFromStore` (560-571. sor), `persist` (529-535. sor)
+**Állapot:** javítva (2026-12-15)
 
 **Ok:** a #6 javítása óta bármely olvasási hiba `storeIsReadOnly = true`-t
 állít, és az app a továbbiakban **egyáltalán nem ment** (a `persist` azonnal
@@ -726,7 +727,26 @@ bevételét elveszíti, csak egy figyelmeztetés jelenik meg.
 - Ha a `.bak` vagy a UserDefaults tükör olvasható, arról indulj tovább, és a
   hibás elsődleges fájlt ne írd felül (más néven őrizd meg).
 - Csak akkor tiltsd le a mentést, ha minden másolat sérült; ilyenkor kínálj fel
-  „mentés új fájlba" opciót a Beállításokban.
+  "mentés új fájlba" opciót a Beállításokban.
+
+**Javítás:**
+- `SharedStore.loadResult()` most **háromszor** próbálja a teljes láncot
+  (elsődleges, `.bak`, UserDefaults-tükör) 40 ms szünettel – egy pillanatnyi
+  koordinációs ütközés vagy a widget félig írt fájlja nem viszi el a
+  munkamenetet. A késleltetés csak a hibás ágon jelentkezik (max. 80 ms).
+- Új `SharedStore.preserveUnreadableStore()`: ha mindhárom próba bukott, az
+  olvashatatlan fájlokat **félreteszi** (`…-state.json.corrupt-<ISO8601>`,
+  illetve a UserDefaults-tükröt `deliveryStat.sharedState.v1.corrupt-…` kulcsra
+  menti) – semmi nem veszik el, kézzel még helyreállítható.
+- Csak akkor lesz a munkamenet írásvédett (`storeIsReadOnly`), ha a félretétel
+  **sem** sikerült (pl. csak olvasható könyvtár) – vagyis soha nem azért, mert
+  egy olvasás pillanatnyira elbukott.
+- `reloadFromStore()` hibája már nem kapcsol írásvédett módot: a memóriabeli
+  állapot megmarad, a `persist` továbbra is ír (a merge csak akkor marad el,
+  ha a tár épp nem olvasható), és a következő sikeres olvasás helyreállítja.
+- A figyelmeztetés szövege megmondja, mi történt („a sérült fájlt félretettük”),
+  nem azt sugallja, hogy az adat elveszett.
+- Teszt: `testUnreadableStoreIsSetAsideSoSavingCanContinue`.
 
 ---
 
@@ -917,7 +937,8 @@ naiv kliensnél.
 ### 36. Minden szinkron `changeToken`-t növel és widgetet tölt újra
 
 **Súlyosság:** alacsony (akkumulátor)
-**Hely:** `Services/AppState.swift` – `applySyncedShifts` (601–616. sor)
+**Hely:** `Services/AppState.swift` - `applySyncedShifts` (601-616. sor)
+**Állapot:** javítva (2026-12-15)
 
 **Ok:** a pull a `>= since` miatt minden lezárt műszakot visszaad, az
 `applySyncedShifts` pedig feltétel nélkül `changeToken += 1`-et és
@@ -929,6 +950,17 @@ hívást is jelent, így minden előtérbe kerülésnél (akár változatlan ada
 - Csak akkor növeld a tokent és persistálj, ha a merge ténylegesen módosított
   valamit (mélyebb összehasonlítás vagy a merge `changed` jelzője).
 - A widget újratöltést kösd a tényleges állapotváltozáshoz.
+
+**Javítás:**
+- `applySyncedShifts` a merge után `guard merged != state.shifts else { return }`
+  ellenőrzést végez (`Shift` `Equatable`): változatlan pull esetén **nincs**
+  `changeToken`-növelés, nincs `persist(force: true)`, tehát nincs
+  `WidgetCenter.reloadAllTimelines()` sem.
+- Ez azért elég, mert a `SyncCoordinator.merge` a `ShiftMerge.shouldTakeRemote`
+  döntés alapján a helyi példányt hagyja meg, amikor a sor nem változott, így a
+  kapott lista valóban azonos a memóriabeli állapottal.
+- A pull továbbra is lefut (`gte since` miatt minden sort visszaad), csak a
+  felesleges írás és widget-újratöltés marad el.
 
 ---
 

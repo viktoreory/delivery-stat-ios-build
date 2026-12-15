@@ -72,13 +72,20 @@ final class AppState: NSObject, ObservableObject {
     private var locallyDeletedShiftIDs: Set<UUID> = []
 
     override init() {
+        var loadFailed = false
+
         switch SharedStore.loadResult() {
         case .success(let stored):
             state = stored ?? SharedState()
         case .failure(let error):
+            // The retries inside `loadResult()` already failed. Keep the broken
+            // copies instead of overwriting them, then carry on with a fresh
+            // state: a single unreadable file must not cost the whole session
+            // its saves (#26).
             NSLog("[AppState] state unreadable: \(error.localizedDescription)")
             state = SharedState()
-            storeIsReadOnly = true
+            storeIsReadOnly = !SharedStore.preserveUnreadableStore()
+            loadFailed = true
         }
 
         authorizationStatus = .notDetermined
@@ -86,8 +93,10 @@ final class AppState: NSObject, ObservableObject {
             && UserDefaults.standard.bool(forKey: DevControl.enabledDefaultsKey)
         super.init()
 
-        if storeIsReadOnly {
-            stateLoadError = "A mentett állapot most nem olvasható. A mentés szünetel, hogy ne vesszen el adat; indítsd újra az appot."
+        if loadFailed {
+            stateLoadError = storeIsReadOnly
+                ? "A mentett állapot nem olvasható, és a fájlt sem sikerült félretenni. A mentés szünetel, hogy ne vesszen el adat; indítsd újra az appot."
+                : "A mentett állapot sérült volt. A sérült fájlt félretettük (…corrupt-…), az app tiszta állapotról indul, a mentés működik."
         }
 
         manager.delegate = self
@@ -621,10 +630,15 @@ final class AppState: NSObject, ObservableObject {
         case .success(let loaded):
             guard let loaded else { return }
             stored = loaded
+            // A previous read failure is no longer relevant.
+            stateLoadError = nil
         case .failure(let error):
+            // Do not switch the whole session to read-only here: the store is
+            // often only locked for a moment by the widget. The memory state is
+            // kept, `persist` keeps writing, and the next successful read heals
+            // this warning.
             NSLog("[AppState] reload failed: \(error.localizedDescription)")
-            storeIsReadOnly = true
-            stateLoadError = "A mentett állapot most nem olvasható. A mentés szünetel, hogy ne vesszen el adat."
+            stateLoadError = "A mentett állapot most nem olvasható. A munkamenet adatai a memóriában megvannak, a mentés továbbra is működik."
             return
         }
 
@@ -668,7 +682,15 @@ final class AppState: NSObject, ObservableObject {
             }
         }
 
-        state.shifts = kept.sorted { $0.startDate > $1.startDate }
+        let merged = kept.sorted { $0.startDate > $1.startDate }
+
+        // A pull re-returns every row (`gte since`), so an unchanged result is
+        // the normal case. Bumping the token and forcing a save here would
+        // rewrite the store and reload every widget on each foreground entry
+        // (#36).
+        guard merged != state.shifts else { return }
+
+        state.shifts = merged
         state.changeToken += 1
         persist(force: true)
     }
