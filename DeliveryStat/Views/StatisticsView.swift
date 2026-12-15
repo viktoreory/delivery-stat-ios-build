@@ -1,238 +1,274 @@
 import SwiftUI
 
+// MARK: - Statistics
+
 struct StatisticsView: View {
-    private let weeklyValues: [Double] = [12, 18, 16, 9, 14, 10, 17]
-    private let weeklyLabels = ["M", "T", "W", "T", "F", "S", "S"]
+    @EnvironmentObject private var appState: AppState
+
+    @State private var period: StatsPeriod = .week
+
+    enum StatsPeriod: String, CaseIterable, Identifiable {
+        case week
+        case month
+        case all
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .week: return "Hét"
+            case .month: return "Hónap"
+            case .all: return "Összes"
+            }
+        }
+    }
+
+    // MARK: Data
+
+    private var filteredShifts: [Shift] {
+        let calendar = AppFormat.calendar
+        let now = Date()
+        let shifts = appState.state.allShifts
+
+        switch period {
+        case .week:
+            let start = calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? now
+            return shifts.filter { $0.startDate >= start }
+        case .month:
+            let start = calendar.dateInterval(of: .month, for: now)?.start ?? now
+            return shifts.filter { $0.startDate >= start }
+        case .all:
+            return shifts
+        }
+    }
+
+    private var totalDistance: Double {
+        filteredShifts.reduce(0) { $0 + $1.distanceMeters }
+    }
+
+    private var totalDrops: Int {
+        filteredShifts.reduce(0) { $0 + $1.dropCount }
+    }
+
+    private var totalEarnings: Int {
+        filteredShifts.reduce(0) { $0 + $1.earnings }
+    }
+
+    private var totalDuration: TimeInterval {
+        filteredShifts.reduce(0) { $0 + $1.duration() }
+    }
+
+    private var hourlyRate: Double {
+        let hours = totalDuration / 3600
+        guard hours > 0 else { return 0 }
+        return Double(totalEarnings) / hours
+    }
+
+    private var averagePerDrop: Int {
+        guard totalDrops > 0 else { return 0 }
+        return totalEarnings / totalDrops
+    }
+
+    private var dailyStats: [DailyDrops] {
+        let calendar = AppFormat.calendar
+        let today = calendar.startOfDay(for: Date())
+
+        return (0..<7).reversed().map { offset in
+            let day = calendar.date(byAdding: .day, value: -offset, to: today) ?? today
+            let drops = appState.state.allShifts.reduce(0) { partial, shift in
+                guard calendar.isDate(shift.startDate, inSameDayAs: day) else { return partial }
+                return partial + shift.dropCount
+            }
+            return DailyDrops(date: day, drops: drops)
+        }
+    }
+
+    private var bestDays: [BestDay] {
+        let calendar = AppFormat.calendar
+
+        let grouped = Dictionary(grouping: filteredShifts) { shift in
+            calendar.startOfDay(for: shift.startDate)
+        }
+
+        return grouped
+            .map { day, shifts in
+                BestDay(
+                    date: day,
+                    drops: shifts.reduce(0) { $0 + $1.dropCount },
+                    distance: shifts.reduce(0) { $0 + $1.distanceMeters },
+                    earnings: shifts.reduce(0) { $0 + $1.earnings }
+                )
+            }
+            .filter { $0.drops > 0 }
+            .sorted {
+                if $0.earnings == $1.earnings { return $0.drops > $1.drops }
+                return $0.earnings > $1.earnings
+            }
+            .prefix(3)
+            .map { $0 }
+    }
+
+    private var activeShiftCount: Int {
+        filteredShifts.filter(\.isActive).count
+    }
+
+    // MARK: Body
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 18) {
                 PageHeader(
-                    eyebrow: "This week",
-                    title: "Statistics",
+                    eyebrow: "Teljesítmény",
+                    title: "Statisztika",
                     trailingIcon: "chart.bar.xaxis"
                 )
 
-                PeriodSelector()
+                periodSelector
 
-                HStack(spacing: 10) {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                     MetricTile(
-                        title: "Distance",
-                        value: "412.8",
-                        caption: "km this week",
+                        title: "Megtett táv",
+                        value: AppFormat.km(totalDistance),
+                        caption: periodCaption,
                         icon: "road.lanes",
                         tint: AppTheme.green
                     )
 
                     MetricTile(
-                        title: "Deliveries",
-                        value: "96",
-                        caption: "packages",
-                        icon: "shippingbox.fill",
+                        title: "Leadások",
+                        value: "\(totalDrops)",
+                        caption: "csak leadás számít",
+                        icon: "checkmark.circle.fill",
                         tint: AppTheme.green
                     )
 
                     MetricTile(
-                        title: "Earnings",
-                        value: "€4,350",
-                        caption: "this week",
-                        icon: "eurosign.circle.fill",
+                        title: "Bevétel",
+                        value: AppFormat.money(totalEarnings),
+                        caption: "műszakonként megadva",
+                        icon: "banknote.fill",
+                        tint: AppTheme.amber
+                    )
+
+                    MetricTile(
+                        title: "Bevétel / óra",
+                        value: totalEarnings > 0 && totalDuration > 180 ? AppFormat.hour(hourlyRate) : "—",
+                        caption: "átlagos órabér",
+                        icon: "bolt.fill",
                         tint: AppTheme.amber
                     )
                 }
 
-                WeeklyChartCard(values: weeklyValues, labels: weeklyLabels)
+                WeeklyDropsCard(days: dailyStats)
 
-                PerformanceCard()
+                summaryCard
 
-                TopDaysCard()
+                BestDaysCard(days: bestDays, periodLabel: periodCaption)
+
+                if filteredShifts.isEmpty {
+                    Text("Ebben az időszakban még nincs lezárt műszak. Indíts egyet a térképen.")
+                        .font(.system(size: 11, weight: .medium, design: .rounded))
+                        .foregroundStyle(AppTheme.textTertiary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .cardSurface()
+                }
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)
             .padding(.bottom, 18)
         }
+        .background(AppBackground())
     }
-}
 
-// MARK: - Period selector
+    private var periodCaption: String {
+        switch period {
+        case .week: return "ezen a héten"
+        case .month: return "ebben a hónapban"
+        case .all: return "összesen"
+        }
+    }
 
-private struct PeriodSelector: View {
-    private let periods = ["Week", "Month", "Year"]
-
-    var body: some View {
+    private var periodSelector: some View {
         HStack(spacing: 4) {
-            ForEach(periods, id: \.self) { period in
-                Text(period)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(period == "Week" ? AppTheme.background : AppTheme.textSecondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 9)
-                    .background {
-                        if period == "Week" {
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(AppTheme.amber)
-                        }
+            ForEach(StatsPeriod.allCases) { option in
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        period = option
                     }
+                } label: {
+                    Text(option.title)
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundStyle(period == option ? AppTheme.textPrimary : AppTheme.textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background {
+                            if period == option {
+                                GlassBackground(cornerRadius: 12, tint: AppTheme.amber)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
             }
         }
         .padding(4)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(AppTheme.surface)
+            GlassBackground(cornerRadius: 16, tint: AppTheme.amber)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(AppTheme.border.opacity(0.75), lineWidth: 1)
+                .stroke(AppTheme.amber.opacity(0.18), lineWidth: 1)
         )
-        .accessibilityLabel("Statistics period placeholder")
-    }
-}
-
-// MARK: - Weekly chart
-
-private struct WeeklyChartCard: View {
-    let values: [Double]
-    let labels: [String]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Daily deliveries")
-                        .font(.system(size: 16, weight: .bold, design: .rounded))
-                        .foregroundStyle(AppTheme.textPrimary)
-
-                    Text("Average 13.7 per day")
-                        .font(.system(size: 11, weight: .medium, design: .rounded))
-                        .foregroundStyle(AppTheme.textTertiary)
-                }
-
-                Spacer(minLength: 8)
-
-                StatusBadge(text: "+12%", tint: AppTheme.green, icon: "arrow.up.right")
-            }
-
-            DailyBarChart(values: values, labels: labels)
-        }
-        .cardSurface()
-    }
-}
-
-private struct DailyBarChart: View {
-    let values: [Double]
-    let labels: [String]
-
-    private var maxValue: Double {
-        values.max() ?? 1
     }
 
-    var body: some View {
-        VStack(spacing: 10) {
-            ZStack(alignment: .bottom) {
-                VStack(spacing: 0) {
-                    ForEach(0..<4, id: \.self) { _ in
-                        Rectangle()
-                            .fill(Color.white.opacity(0.055))
-                            .frame(height: 1)
-
-                        Spacer(minLength: 0)
-                    }
-                }
-
-                HStack(alignment: .bottom, spacing: 8) {
-                    ForEach(Array(values.enumerated()), id: \.offset) { index, value in
-                        VStack(spacing: 6) {
-                            Text("\(Int(value))")
-                                .font(.system(size: 9, weight: .semibold, design: .rounded))
-                                .foregroundStyle(
-                                    index == values.count - 1
-                                        ? AppTheme.amber
-                                        : AppTheme.textTertiary
-                                )
-
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(
-                                    LinearGradient(
-                                        colors: index == values.count - 1
-                                            ? [AppTheme.amber, AppTheme.amberDeep]
-                                            : [AppTheme.green, AppTheme.greenDeep],
-                                        startPoint: .top,
-                                        endPoint: .bottom
-                                    )
-                                )
-                                .frame(height: barHeight(for: value))
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                }
-                .frame(height: 154, alignment: .bottom)
-            }
-            .frame(height: 154)
-
-            HStack(spacing: 8) {
-                ForEach(Array(labels.enumerated()), id: \.offset) { _, label in
-                    Text(label)
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .foregroundStyle(AppTheme.textTertiary)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-        }
-        .accessibilityLabel("Weekly deliveries bar chart placeholder")
-    }
-
-    private func barHeight(for value: Double) -> CGFloat {
-        let ratio = value / maxValue
-        return max(10, CGFloat(ratio) * 128)
-    }
-}
-
-// MARK: - Performance
-
-private struct PerformanceCard: View {
-    var body: some View {
-        HStack(spacing: 16) {
+    private var summaryCard: some View {
+        HStack(spacing: 14) {
             ZStack {
                 Circle()
-                    .stroke(AppTheme.surfaceRaised, lineWidth: 10)
+                    .stroke(AppTheme.surfaceRaised, lineWidth: 9)
 
                 Circle()
-                    .trim(from: 0, to: 0.94)
+                    .trim(from: 0, to: progress)
                     .stroke(
                         LinearGradient(
                             colors: [AppTheme.green, AppTheme.greenDeep],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        style: StrokeStyle(lineWidth: 10, lineCap: .round)
+                        style: StrokeStyle(lineWidth: 9, lineCap: .round)
                     )
                     .rotationEffect(.degrees(-90))
 
                 VStack(spacing: 0) {
-                    Text("94%")
+                    Text("\(totalDrops)")
                         .font(.system(size: 18, weight: .bold, design: .rounded))
                         .foregroundStyle(AppTheme.textPrimary)
 
-                    Text("on time")
+                    Text("leadás")
                         .font(.system(size: 8, weight: .semibold, design: .rounded))
                         .foregroundStyle(AppTheme.textTertiary)
                 }
             }
-            .frame(width: 88, height: 88)
+            .frame(width: 84, height: 84)
 
-            VStack(alignment: .leading, spacing: 7) {
-                Text("Performance")
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Műszak összegzés")
                     .font(.system(size: 16, weight: .bold, design: .rounded))
                     .foregroundStyle(AppTheme.textPrimary)
 
-                Text("A strong week so far. Keep your acceptance rate above 85% to stay on track.")
+                Text("\(filteredShifts.count) műszak · \(activeShiftCount) aktív")
                     .font(.system(size: 11, weight: .medium, design: .rounded))
                     .foregroundStyle(AppTheme.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
 
                 HStack(spacing: 8) {
-                    StatusBadge(text: "88% accepted", tint: AppTheme.amber)
-                    StatusBadge(text: "4.9 rating", tint: AppTheme.green, icon: "star.fill")
+                    StatusBadge(
+                        text: totalEarnings > 0 ? AppFormat.money(averagePerDrop) + " / leadás" : "nincs bevétel",
+                        tint: AppTheme.amber
+                    )
+                    StatusBadge(
+                        text: AppFormat.duration(totalDuration),
+                        tint: AppTheme.green,
+                        icon: "clock.fill"
+                    )
                 }
             }
 
@@ -240,66 +276,180 @@ private struct PerformanceCard: View {
         }
         .cardSurface()
     }
+
+    private var progress: Double {
+        let target = 20.0
+        return min(1, Double(totalDrops) / target)
+    }
 }
 
-// MARK: - Top days
+// MARK: - Models
 
-private struct TopDaysCard: View {
+private struct DailyDrops: Identifiable {
+    let date: Date
+    let drops: Int
+    var id: Date { date }
+}
+
+private struct BestDay: Identifiable {
+    let date: Date
+    let drops: Int
+    let distance: Double
+    let earnings: Int
+    var id: Date { date }
+}
+
+// MARK: - Weekly chart
+
+private struct WeeklyDropsCard: View {
+    let days: [DailyDrops]
+
+    private var maxValue: Int {
+        max(days.map(\.drops).max() ?? 0, 1)
+    }
+
+    private var average: Double {
+        guard !days.isEmpty else { return 0 }
+        return Double(days.reduce(0) { $0 + $1.drops }) / Double(days.count)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Napi leadások")
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                        .foregroundStyle(AppTheme.textPrimary)
+
+                    Text("Átlag \(String(format: "%.1f", average)) leadás / nap")
+                        .font(.system(size: 11, weight: .medium, design: .rounded))
+                        .foregroundStyle(AppTheme.textTertiary)
+                }
+
+                Spacer(minLength: 8)
+
+                StatusBadge(text: "Utolsó 7 nap", tint: AppTheme.green, icon: "calendar")
+            }
+
+            VStack(spacing: 10) {
+                ZStack(alignment: .bottom) {
+                    VStack(spacing: 0) {
+                        ForEach(0..<4, id: \.self) { _ in
+                            Rectangle()
+                                .fill(Color.white.opacity(0.055))
+                                .frame(height: 1)
+
+                            Spacer(minLength: 0)
+                        }
+                    }
+
+                    HStack(alignment: .bottom, spacing: 8) {
+                        ForEach(days) { day in
+                            VStack(spacing: 6) {
+                                Text("\(day.drops)")
+                                    .font(.system(size: 9, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(
+                                        isToday(day.date) ? AppTheme.amber : AppTheme.textTertiary
+                                    )
+
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(
+                                        LinearGradient(
+                                            colors: isToday(day.date)
+                                                ? [AppTheme.amber, AppTheme.amberDeep]
+                                                : [AppTheme.green, AppTheme.greenDeep],
+                                            startPoint: .top,
+                                            endPoint: .bottom
+                                        )
+                                    )
+                                    .frame(height: barHeight(for: day.drops))
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                    .frame(height: 154, alignment: .bottom)
+                }
+                .frame(height: 154)
+
+                HStack(spacing: 8) {
+                    ForEach(days) { day in
+                        Text(AppFormat.weekdayLetter(day.date))
+                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .foregroundStyle(
+                                isToday(day.date) ? AppTheme.amber : AppTheme.textTertiary
+                            )
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+        }
+        .cardSurface()
+    }
+
+    private func isToday(_ date: Date) -> Bool {
+        AppFormat.calendar.isDateInToday(date)
+    }
+
+    private func barHeight(for value: Int) -> CGFloat {
+        guard maxValue > 0 else { return 8 }
+        let ratio = Double(value) / Double(maxValue)
+        return max(8, CGFloat(ratio) * 128)
+    }
+}
+
+// MARK: - Best days
+
+private struct BestDaysCard: View {
+    let days: [BestDay]
+    /// The period the ranking is limited to, so the card never claims "all
+    /// time" while the selector says "this week".
+    let periodLabel: String
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Top days")
-                    .font(.system(size: 16, weight: .bold, design: .rounded))
-                    .foregroundStyle(AppTheme.textPrimary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Legjobb napok")
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                        .foregroundStyle(AppTheme.textPrimary)
+
+                    Text(periodLabel)
+                        .font(.system(size: 11, weight: .medium, design: .rounded))
+                        .foregroundStyle(AppTheme.textTertiary)
+                }
 
                 Spacer()
 
-                Text("DELIVERIES")
+                Text("BEVÉTEL")
                     .font(.system(size: 8, weight: .bold, design: .rounded))
                     .tracking(1)
                     .foregroundStyle(AppTheme.textTertiary)
             }
 
-            VStack(spacing: 0) {
-                TopDayRow(
-                    rank: 1,
-                    day: "Tuesday",
-                    date: "Dec 1",
-                    deliveries: 18,
-                    earnings: "€148.60"
-                )
+            if days.isEmpty {
+                Text("Még nincs leadás, amiből rangsort készíthetnénk.")
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(AppTheme.textTertiary)
+                    .padding(.vertical, 6)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(days.indices, id: \.self) { index in
+                        BestDayRow(rank: index + 1, day: days[index])
 
-                Hairline()
-
-                TopDayRow(
-                    rank: 2,
-                    day: "Wednesday",
-                    date: "Dec 2",
-                    deliveries: 16,
-                    earnings: "€132.40"
-                )
-
-                Hairline()
-
-                TopDayRow(
-                    rank: 3,
-                    day: "Friday",
-                    date: "Dec 4",
-                    deliveries: 14,
-                    earnings: "€115.80"
-                )
+                        if index < days.count - 1 {
+                            Hairline()
+                        }
+                    }
+                }
             }
         }
         .cardSurface(padding: 16)
     }
 }
 
-private struct TopDayRow: View {
+private struct BestDayRow: View {
     let rank: Int
-    let day: String
-    let date: String
-    let deliveries: Int
-    let earnings: String
+    let day: BestDay
 
     private var rankColor: Color {
         rank == 1 ? AppTheme.amber : AppTheme.green
@@ -315,11 +465,11 @@ private struct TopDayRow: View {
                 .overlay(Circle().stroke(rankColor.opacity(0.22), lineWidth: 1))
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(day)
+                Text(AppFormat.weekday(day.date))
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .foregroundStyle(AppTheme.textPrimary)
 
-                Text(date)
+                Text("\(AppFormat.dayMonth(day.date)) · \(AppFormat.km(day.distance))")
                     .font(.system(size: 10, weight: .medium, design: .rounded))
                     .foregroundStyle(AppTheme.textTertiary)
             }
@@ -327,11 +477,11 @@ private struct TopDayRow: View {
             Spacer()
 
             VStack(alignment: .trailing, spacing: 2) {
-                Text("\(deliveries)")
+                Text("\(day.drops)")
                     .font(.system(size: 14, weight: .bold, design: .rounded))
                     .foregroundStyle(AppTheme.textPrimary)
 
-                Text(earnings)
+                Text(day.earnings > 0 ? AppFormat.money(day.earnings) : "—")
                     .font(.system(size: 10, weight: .semibold, design: .rounded))
                     .foregroundStyle(AppTheme.amber)
             }
@@ -345,6 +495,6 @@ private struct TopDayRow: View {
 
 #Preview {
     StatisticsView()
-        .background(AppTheme.background)
+        .environmentObject(AppState())
         .preferredColorScheme(.dark)
 }

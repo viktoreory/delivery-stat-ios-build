@@ -1,0 +1,383 @@
+import Foundation
+
+// MARK: - Shared configuration
+
+enum SharedConfig {
+    /// Change this in both entitlements files if you change the bundle identifier.
+    static let appGroupID = "group.com.negahadan.deliverystat"
+    static let stateKey = "deliveryStat.sharedState.v1"
+    static let stateFileName = "deliveryStat-state.json"
+    static let changeTokenKey = "deliveryStat.changeToken.v1"
+    static let widgetKind = "DeliveryStatWidget"
+}
+
+// MARK: - Coordinates
+
+struct Coordinate: Codable, Hashable {
+    var latitude: Double
+    var longitude: Double
+
+    /// Great-circle distance in metres. Kept free of CoreLocation so the
+    /// widget extension can use the exact same logic as the app.
+    func distance(to other: Coordinate) -> Double {
+        let earthRadius = 6_371_000.0
+        let lat1 = latitude * .pi / 180
+        let lat2 = other.latitude * .pi / 180
+        let deltaLat = (other.latitude - latitude) * .pi / 180
+        let deltaLon = (other.longitude - longitude) * .pi / 180
+
+        let a = sin(deltaLat / 2) * sin(deltaLat / 2)
+            + cos(lat1) * cos(lat2) * sin(deltaLon / 2) * sin(deltaLon / 2)
+        let clamped = min(1, max(0, a))
+        return 2 * earthRadius * asin(sqrt(clamped))
+    }
+}
+
+// MARK: - Orders
+
+enum OrderKind: String, Codable, CaseIterable, Identifiable {
+    case pickup
+    case dropoff
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .pickup: return "Rendelés felvétele"
+        case .dropoff: return "Rendelés leadása"
+        }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .pickup: return "Felvétel"
+        case .dropoff: return "Leadás"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .pickup: return "shippingbox.fill"
+        case .dropoff: return "checkmark.circle.fill"
+        }
+    }
+}
+
+struct OrderEvent: Codable, Identifiable, Hashable {
+    var id: UUID
+    var kind: OrderKind
+    var latitude: Double
+    var longitude: Double
+    var timestamp: Date
+    var restaurantName: String?
+
+    init(
+        id: UUID = UUID(),
+        kind: OrderKind,
+        latitude: Double,
+        longitude: Double,
+        timestamp: Date,
+        restaurantName: String? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.latitude = latitude
+        self.longitude = longitude
+        self.timestamp = timestamp
+        self.restaurantName = restaurantName
+    }
+
+    init(
+        id: UUID = UUID(),
+        kind: OrderKind,
+        coordinate: Coordinate,
+        timestamp: Date,
+        restaurantName: String? = nil
+    ) {
+        self.init(
+            id: id,
+            kind: kind,
+            latitude: coordinate.latitude,
+            longitude: coordinate.longitude,
+            timestamp: timestamp,
+            restaurantName: restaurantName
+        )
+    }
+
+    var coordinate: Coordinate {
+        Coordinate(latitude: latitude, longitude: longitude)
+    }
+
+    /// Trimmed restaurant label, or nil when the user has not set one.
+    var restaurant: String? {
+        guard let restaurantName else { return nil }
+        let trimmed = restaurantName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
+// MARK: - Route
+
+struct TrackPoint: Codable, Identifiable, Hashable {
+    var id: UUID
+    var latitude: Double
+    var longitude: Double
+    var timestamp: Date
+    /// Marks a deliberate jump (for example a DevMode teleport) that starts a
+    /// new route segment. Optional keeps older saved shifts decodable.
+    var isJump: Bool?
+
+    init(
+        id: UUID = UUID(),
+        latitude: Double,
+        longitude: Double,
+        timestamp: Date,
+        isJump: Bool? = nil
+    ) {
+        self.id = id
+        self.latitude = latitude
+        self.longitude = longitude
+        self.timestamp = timestamp
+        self.isJump = isJump
+    }
+
+    init(id: UUID = UUID(), coordinate: Coordinate, timestamp: Date, isJump: Bool? = nil) {
+        self.init(
+            id: id,
+            latitude: coordinate.latitude,
+            longitude: coordinate.longitude,
+            timestamp: timestamp,
+            isJump: isJump
+        )
+    }
+
+    var coordinate: Coordinate {
+        Coordinate(latitude: latitude, longitude: longitude)
+    }
+}
+
+// MARK: - Shift
+
+struct Shift: Codable, Identifiable, Hashable {
+    var id: UUID
+    var startDate: Date
+    var endDate: Date?
+    var startLatitude: Double?
+    var startLongitude: Double?
+    var points: [TrackPoint]
+    var events: [OrderEvent]
+    var distanceMeters: Double
+    /// The amount the user earned during this shift, entered individually.
+    /// `nil` means it has not been filled in yet.
+    var payout: Int?
+    /// Last local modification used by the sync merge (LWW). Optional so
+    /// stores written by older versions keep decoding; the decoder falls back
+    /// to `endDate ?? startDate`.
+    var updatedAt: Date?
+
+    init(
+        id: UUID = UUID(),
+        startDate: Date,
+        endDate: Date? = nil,
+        startLatitude: Double? = nil,
+        startLongitude: Double? = nil,
+        points: [TrackPoint] = [],
+        events: [OrderEvent] = [],
+        distanceMeters: Double = 0,
+        payout: Int? = nil,
+        updatedAt: Date? = nil
+    ) {
+        self.id = id
+        self.startDate = startDate
+        self.endDate = endDate
+        self.startLatitude = startLatitude
+        self.startLongitude = startLongitude
+        self.points = points
+        self.events = events
+        self.distanceMeters = distanceMeters
+        self.payout = payout
+        self.updatedAt = updatedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case startDate
+        case endDate
+        case startLatitude
+        case startLongitude
+        case points
+        case events
+        case distanceMeters
+        case payout
+        case updatedAt
+        /// Legacy stores saved a fixed per-drop fee. Kept only for decoding so
+        /// old shifts migrate to a single payout value instead of being lost.
+        case feePerDrop
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        startDate = try container.decode(Date.self, forKey: .startDate)
+        endDate = try container.decodeIfPresent(Date.self, forKey: .endDate)
+        startLatitude = try container.decodeIfPresent(Double.self, forKey: .startLatitude)
+        startLongitude = try container.decodeIfPresent(Double.self, forKey: .startLongitude)
+        points = try container.decodeIfPresent([TrackPoint].self, forKey: .points) ?? []
+        let decodedEvents = try container.decodeIfPresent([OrderEvent].self, forKey: .events) ?? []
+        events = decodedEvents
+        distanceMeters = try container.decodeIfPresent(Double.self, forKey: .distanceMeters) ?? 0
+
+        let storedPayout = try container.decodeIfPresent(Int.self, forKey: .payout)
+        let legacyFee = try container.decodeIfPresent(Int.self, forKey: .feePerDrop)
+
+        if let storedPayout {
+            payout = storedPayout
+        } else if let legacyFee {
+            let drops = decodedEvents.filter { $0.kind == .dropoff }.count
+            payout = legacyFee * drops
+        } else {
+            payout = nil
+        }
+
+        updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt)
+            ?? endDate
+            ?? startDate
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(startDate, forKey: .startDate)
+        try container.encodeIfPresent(endDate, forKey: .endDate)
+        try container.encodeIfPresent(startLatitude, forKey: .startLatitude)
+        try container.encodeIfPresent(startLongitude, forKey: .startLongitude)
+        try container.encode(points, forKey: .points)
+        try container.encode(events, forKey: .events)
+        try container.encode(distanceMeters, forKey: .distanceMeters)
+        try container.encodeIfPresent(payout, forKey: .payout)
+        try container.encodeIfPresent(updatedAt, forKey: .updatedAt)
+    }
+
+    var isActive: Bool { endDate == nil }
+
+    /// Timestamp used for last-write-wins comparisons.
+    var syncTimestamp: Date { updatedAt ?? endDate ?? startDate }
+
+    /// Only completed drop-offs are counted. Pickups are map pins only.
+    var dropCount: Int {
+        events.reduce(into: 0) { count, event in
+            if event.kind == .dropoff { count += 1 }
+        }
+    }
+
+    /// Whether the user has entered an amount for this shift.
+    var hasPayout: Bool { payout != nil }
+
+    var earnings: Int { max(0, payout ?? 0) }
+
+    var startCoordinate: Coordinate? {
+        guard let startLatitude, let startLongitude else { return nil }
+        return Coordinate(latitude: startLatitude, longitude: startLongitude)
+    }
+
+    func duration(at date: Date = Date()) -> TimeInterval {
+        max(0, (endDate ?? date).timeIntervalSince(startDate))
+    }
+}
+
+// MARK: - Settings
+
+struct AppSettings: Codable, Hashable {
+    var hapticsEnabled: Bool
+
+    init(hapticsEnabled: Bool = true) {
+        self.hapticsEnabled = hapticsEnabled
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case hapticsEnabled
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        hapticsEnabled = try container.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? true
+    }
+
+    static let standard = AppSettings()
+}
+
+// MARK: - Shared state
+
+struct SharedState: Codable {
+    var activeShift: Shift?
+    var shifts: [Shift]
+    var settings: AppSettings
+    var lastLocation: TrackPoint?
+    /// Incremented by structural changes (start, stop, order, settings) so
+    /// the app can detect a widget action while it is tracking in the
+    /// background. Route points do not change the token.
+    var changeToken: Int
+
+    init(
+        activeShift: Shift? = nil,
+        shifts: [Shift] = [],
+        settings: AppSettings = .standard,
+        lastLocation: TrackPoint? = nil,
+        changeToken: Int = 0
+    ) {
+        self.activeShift = activeShift
+        self.shifts = shifts
+        self.settings = settings
+        self.lastLocation = lastLocation
+        self.changeToken = changeToken
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case activeShift
+        case shifts
+        case settings
+        case lastLocation
+        case changeToken
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        activeShift = try container.decodeIfPresent(Shift.self, forKey: .activeShift)
+        shifts = try container.decodeIfPresent([Shift].self, forKey: .shifts) ?? []
+        settings = try container.decodeIfPresent(AppSettings.self, forKey: .settings) ?? .standard
+        lastLocation = try container.decodeIfPresent(TrackPoint.self, forKey: .lastLocation)
+        changeToken = try container.decodeIfPresent(Int.self, forKey: .changeToken) ?? 0
+    }
+
+    var allShifts: [Shift] {
+        if let activeShift {
+            return [activeShift] + shifts
+        }
+        return shifts
+    }
+
+    static var placeholder: SharedState {
+        let now = Date()
+        let points = [
+            TrackPoint(latitude: 47.4979, longitude: 19.0402, timestamp: now.addingTimeInterval(-3600)),
+            TrackPoint(latitude: 47.5012, longitude: 19.0458, timestamp: now.addingTimeInterval(-2700)),
+            TrackPoint(latitude: 47.5074, longitude: 19.0512, timestamp: now.addingTimeInterval(-1800)),
+            TrackPoint(latitude: 47.5121, longitude: 19.0587, timestamp: now.addingTimeInterval(-900))
+        ]
+        let events = [
+            OrderEvent(kind: .pickup, latitude: 47.5012, longitude: 19.0458, timestamp: now.addingTimeInterval(-2600), restaurantName: "Bamba Marha Burger Bar"),
+            OrderEvent(kind: .dropoff, latitude: 47.5074, longitude: 19.0512, timestamp: now.addingTimeInterval(-1700), restaurantName: "Vapiano"),
+            OrderEvent(kind: .dropoff, latitude: 47.5121, longitude: 19.0587, timestamp: now.addingTimeInterval(-800), restaurantName: "Menza")
+        ]
+        let shift = Shift(
+            startDate: now.addingTimeInterval(-3600),
+            startLatitude: 47.4979,
+            startLongitude: 19.0402,
+            points: points,
+            events: events,
+            distanceMeters: 12_400,
+            payout: 5_600
+        )
+        return SharedState(activeShift: shift)
+    }
+}

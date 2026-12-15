@@ -11,13 +11,80 @@
 		CC0000000000000000000002 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000003 /* RootView.swift */; };
 		CC0000000000000000000003 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000004 /* Theme.swift */; };
 		CC0000000000000000000004 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000005 /* Components.swift */; };
-		CC0000000000000000000005 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000006 /* HomeView.swift */; };
+		CC0000000000000000000005 /* MapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000006 /* MapView.swift */; };
 		CC0000000000000000000006 /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000007 /* HistoryView.swift */; };
 		CC0000000000000000000007 /* StatisticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000008 /* StatisticsView.swift */; };
 		CC0000000000000000000008 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000009 /* SettingsView.swift */; };
 		CC0000000000000000000009 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000A /* Assets.xcassets */; };
 		CC000000000000000000000A /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000B /* Preview Assets.xcassets */; };
+		CC000000000000000000000B /* SharedModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000C /* SharedModels.swift */; };
+		CC000000000000000000000C /* SharedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000D /* SharedStore.swift */; };
+		CC000000000000000000000D /* ShiftEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000E /* ShiftEngine.swift */; };
+		CC000000000000000000000E /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000F /* AppState.swift */; };
+		CC000000000000000000000F /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000004 /* Theme.swift */; };
+		CC0000000000000000000010 /* SharedModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000C /* SharedModels.swift */; };
+		CC0000000000000000000011 /* SharedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000D /* SharedStore.swift */; };
+		CC0000000000000000000012 /* ShiftEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000E /* ShiftEngine.swift */; };
+		CC0000000000000000000013 /* DeliveryStatWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000012 /* DeliveryStatWidget.swift */; };
+		CC0000000000000000000014 /* WidgetIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000013 /* WidgetIntents.swift */; };
+		CC0000000000000000000015 /* DeliveryStatWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000011 /* DeliveryStatWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		CC0000000000000000000016 /* BudapestDistricts.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000016 /* BudapestDistricts.swift */; };
+		CC0000000000000000000017 /* RouteSnapper.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000017 /* RouteSnapper.swift */; };
+		CC0000000000000000000018 /* AddressResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000018 /* AddressResolver.swift */; };
+		CC0000000000000000000019 /* StreetDetailService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000019 /* StreetDetailService.swift */; };
+		F30000000000000000000001 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = F20000000000000000000001 /* Supabase */; };
+		F30000000000000000000002 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = F20000000000000000000002 /* GoogleSignIn */; };
+		F30000000000000000000003 /* HCaptcha in Frameworks */ = {isa = PBXBuildFile; productRef = F20000000000000000000003 /* HCaptcha */; };
+		CC0000000000000000000020 /* SupabaseConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000023 /* SupabaseConfig.swift */; };
+		CC0000000000000000000021 /* SyncJournal.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000024 /* SyncJournal.swift */; };
+		CC0000000000000000000022 /* RemoteShift.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000025 /* RemoteShift.swift */; };
+		CC0000000000000000000023 /* AccountStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000026 /* AccountStore.swift */; };
+		CC0000000000000000000024 /* GoogleSignInCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000027 /* GoogleSignInCoordinator.swift */; };
+		CC0000000000000000000025 /* CaptchaService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000028 /* CaptchaService.swift */; };
+		CC0000000000000000000026 /* SyncCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000029 /* SyncCoordinator.swift */; };
+		CC0000000000000000000027 /* LaunchGateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000002A /* LaunchGateView.swift */; };
+		CC0000000000000000000028 /* AuthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000002B /* AuthView.swift */; };
+		CC0000000000000000000029 /* OfflineWarningSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000002C /* OfflineWarningSheet.swift */; };
+		CC000000000000000000002A /* ForgotPasswordSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000002D /* ForgotPasswordSheet.swift */; };
+		CC000000000000000000002B /* AppleSignInButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000002E /* AppleSignInButton.swift */; };
+		CC000000000000000000002C /* SyncStatusBubble.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000002F /* SyncStatusBubble.swift */; };
+		CC0000000000000000000030 /* AuthValidatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000030 /* AuthValidatorTests.swift */; };
+		CC0000000000000000000031 /* PayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000031 /* PayoutTests.swift */; };
+		CC0000000000000000000032 /* ShiftEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000032 /* ShiftEngineTests.swift */; };
+		CC0000000000000000000033 /* SharedStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000033 /* SharedStoreTests.swift */; };
+		CC0000000000000000000034 /* SyncJournalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000034 /* SyncJournalTests.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		880000000000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = FF0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = EE0000000000000000000002;
+			remoteInfo = DeliveryStatWidget;
+		};
+		880000000000000000000004 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = FF0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = EE0000000000000000000001;
+			remoteInfo = DeliveryStat;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		DD0000000000000000000007 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				CC0000000000000000000015 /* DeliveryStatWidget.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		AA0000000000000000000001 /* DeliveryStat.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DeliveryStat.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -25,16 +92,69 @@
 		AA0000000000000000000003 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		AA0000000000000000000004 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		AA0000000000000000000005 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
-		AA0000000000000000000006 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		AA0000000000000000000006 /* MapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapView.swift; sourceTree = "<group>"; };
 		AA0000000000000000000007 /* HistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryView.swift; sourceTree = "<group>"; };
 		AA0000000000000000000008 /* StatisticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatisticsView.swift; sourceTree = "<group>"; };
 		AA0000000000000000000009 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		AA000000000000000000000A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AA000000000000000000000B /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
+		AA000000000000000000000C /* SharedModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedModels.swift; sourceTree = "<group>"; };
+		AA000000000000000000000D /* SharedStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedStore.swift; sourceTree = "<group>"; };
+		AA000000000000000000000E /* ShiftEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShiftEngine.swift; sourceTree = "<group>"; };
+		AA000000000000000000000F /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
+		AA0000000000000000000010 /* DeliveryStat.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DeliveryStat.entitlements; sourceTree = "<group>"; };
+		AA0000000000000000000011 /* DeliveryStatWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DeliveryStatWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA0000000000000000000012 /* DeliveryStatWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliveryStatWidget.swift; sourceTree = "<group>"; };
+		AA0000000000000000000013 /* WidgetIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetIntents.swift; sourceTree = "<group>"; };
+		AA0000000000000000000014 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		AA0000000000000000000015 /* DeliveryStatWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DeliveryStatWidget.entitlements; sourceTree = "<group>"; };
+		AA0000000000000000000016 /* BudapestDistricts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudapestDistricts.swift; sourceTree = "<group>"; };
+		AA0000000000000000000017 /* RouteSnapper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteSnapper.swift; sourceTree = "<group>"; };
+		AA0000000000000000000018 /* AddressResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddressResolver.swift; sourceTree = "<group>"; };
+		AA0000000000000000000019 /* StreetDetailService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreetDetailService.swift; sourceTree = "<group>"; };
+		AA0000000000000000000020 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		AA0000000000000000000021 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+		AA0000000000000000000022 /* Secrets.example.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Secrets.example.xcconfig; sourceTree = "<group>"; };
+		AA0000000000000000000023 /* SupabaseConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupabaseConfig.swift; sourceTree = "<group>"; };
+		AA0000000000000000000024 /* SyncJournal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncJournal.swift; sourceTree = "<group>"; };
+		AA0000000000000000000025 /* RemoteShift.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteShift.swift; sourceTree = "<group>"; };
+		AA0000000000000000000026 /* AccountStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountStore.swift; sourceTree = "<group>"; };
+		AA0000000000000000000027 /* GoogleSignInCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleSignInCoordinator.swift; sourceTree = "<group>"; };
+		AA0000000000000000000028 /* CaptchaService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptchaService.swift; sourceTree = "<group>"; };
+		AA0000000000000000000029 /* SyncCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncCoordinator.swift; sourceTree = "<group>"; };
+		AA000000000000000000002A /* LaunchGateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchGateView.swift; sourceTree = "<group>"; };
+		AA000000000000000000002B /* AuthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthView.swift; sourceTree = "<group>"; };
+		AA000000000000000000002C /* OfflineWarningSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineWarningSheet.swift; sourceTree = "<group>"; };
+		AA000000000000000000002D /* ForgotPasswordSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForgotPasswordSheet.swift; sourceTree = "<group>"; };
+		AA000000000000000000002E /* AppleSignInButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleSignInButton.swift; sourceTree = "<group>"; };
+		AA000000000000000000002F /* SyncStatusBubble.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncStatusBubble.swift; sourceTree = "<group>"; };
+		AA0000000000000000000030 /* AuthValidatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthValidatorTests.swift; sourceTree = "<group>"; };
+		AA0000000000000000000031 /* PayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PayoutTests.swift; sourceTree = "<group>"; };
+		AA0000000000000000000032 /* ShiftEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShiftEngineTests.swift; sourceTree = "<group>"; };
+		AA0000000000000000000033 /* SharedStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedStoreTests.swift; sourceTree = "<group>"; };
+		AA0000000000000000000034 /* SyncJournalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncJournalTests.swift; sourceTree = "<group>"; };
+		AA0000000000000000000035 /* DeliveryStatTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DeliveryStatTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		DD0000000000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F30000000000000000000001 /* Supabase in Frameworks */,
+				F30000000000000000000002 /* GoogleSignIn in Frameworks */,
+				F30000000000000000000003 /* HCaptcha in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DD0000000000000000000005 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DD0000000000000000000009 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -48,6 +168,9 @@
 			isa = PBXGroup;
 			children = (
 				BB0000000000000000000003 /* DeliveryStat */,
+				BB0000000000000000000008 /* DeliveryStatWidget */,
+				BB0000000000000000000010 /* DeliveryStatTests */,
+				BB0000000000000000000009 /* Config */,
 				BB0000000000000000000002 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -56,6 +179,8 @@
 			isa = PBXGroup;
 			children = (
 				AA0000000000000000000001 /* DeliveryStat.app */,
+				AA0000000000000000000011 /* DeliveryStatWidget.appex */,
+				AA0000000000000000000035 /* DeliveryStatTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -67,8 +192,12 @@
 				AA0000000000000000000004 /* Theme.swift */,
 				AA0000000000000000000005 /* Components.swift */,
 				AA0000000000000000000003 /* RootView.swift */,
+				BB0000000000000000000006 /* Shared */,
+				BB0000000000000000000007 /* Services */,
 				BB0000000000000000000004 /* Views */,
+				AA0000000000000000000020 /* Info.plist */,
 				AA000000000000000000000A /* Assets.xcassets */,
+				AA0000000000000000000010 /* DeliveryStat.entitlements */,
 				BB0000000000000000000005 /* Preview Content */,
 			);
 			path = DeliveryStat;
@@ -77,12 +206,34 @@
 		BB0000000000000000000004 /* Views */ = {
 			isa = PBXGroup;
 			children = (
-				AA0000000000000000000006 /* HomeView.swift */,
+				AA0000000000000000000006 /* MapView.swift */,
 				AA0000000000000000000007 /* HistoryView.swift */,
 				AA0000000000000000000008 /* StatisticsView.swift */,
 				AA0000000000000000000009 /* SettingsView.swift */,
+				BB000000000000000000000A /* Auth */,
+				BB000000000000000000000B /* Components */,
 			);
 			path = Views;
+			sourceTree = "<group>";
+		};
+		BB000000000000000000000A /* Auth */ = {
+			isa = PBXGroup;
+			children = (
+				AA000000000000000000002A /* LaunchGateView.swift */,
+				AA000000000000000000002B /* AuthView.swift */,
+				AA000000000000000000002C /* OfflineWarningSheet.swift */,
+				AA000000000000000000002D /* ForgotPasswordSheet.swift */,
+				AA000000000000000000002E /* AppleSignInButton.swift */,
+			);
+			path = Auth;
+			sourceTree = "<group>";
+		};
+		BB000000000000000000000B /* Components */ = {
+			isa = PBXGroup;
+			children = (
+				AA000000000000000000002F /* SyncStatusBubble.swift */,
+			);
+			path = Components;
 			sourceTree = "<group>";
 		};
 		BB0000000000000000000005 /* Preview Content */ = {
@@ -91,6 +242,67 @@
 				AA000000000000000000000B /* Preview Assets.xcassets */,
 			);
 			path = "Preview Content";
+			sourceTree = "<group>";
+		};
+		BB0000000000000000000006 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				AA000000000000000000000C /* SharedModels.swift */,
+				AA000000000000000000000D /* SharedStore.swift */,
+				AA000000000000000000000E /* ShiftEngine.swift */,
+				AA0000000000000000000016 /* BudapestDistricts.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		BB0000000000000000000007 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				AA000000000000000000000F /* AppState.swift */,
+				AA0000000000000000000017 /* RouteSnapper.swift */,
+				AA0000000000000000000018 /* AddressResolver.swift */,
+				AA0000000000000000000019 /* StreetDetailService.swift */,
+				AA0000000000000000000023 /* SupabaseConfig.swift */,
+				AA0000000000000000000024 /* SyncJournal.swift */,
+				AA0000000000000000000025 /* RemoteShift.swift */,
+				AA0000000000000000000026 /* AccountStore.swift */,
+				AA0000000000000000000027 /* GoogleSignInCoordinator.swift */,
+				AA0000000000000000000028 /* CaptchaService.swift */,
+				AA0000000000000000000029 /* SyncCoordinator.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		BB0000000000000000000008 /* DeliveryStatWidget */ = {
+			isa = PBXGroup;
+			children = (
+				AA0000000000000000000012 /* DeliveryStatWidget.swift */,
+				AA0000000000000000000013 /* WidgetIntents.swift */,
+				AA0000000000000000000014 /* Info.plist */,
+				AA0000000000000000000015 /* DeliveryStatWidget.entitlements */,
+			);
+			path = DeliveryStatWidget;
+			sourceTree = "<group>";
+		};
+		BB0000000000000000000009 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				AA0000000000000000000021 /* Base.xcconfig */,
+				AA0000000000000000000022 /* Secrets.example.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		BB0000000000000000000010 /* DeliveryStatTests */ = {
+			isa = PBXGroup;
+			children = (
+				AA0000000000000000000030 /* AuthValidatorTests.swift */,
+				AA0000000000000000000031 /* PayoutTests.swift */,
+				AA0000000000000000000032 /* ShiftEngineTests.swift */,
+				AA0000000000000000000033 /* SharedStoreTests.swift */,
+				AA0000000000000000000034 /* SyncJournalTests.swift */,
+			);
+			path = DeliveryStatTests;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -103,15 +315,56 @@
 				DD0000000000000000000001 /* Sources */,
 				DD0000000000000000000002 /* Frameworks */,
 				DD0000000000000000000003 /* Resources */,
+				DD0000000000000000000007 /* Embed App Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				880000000000000000000002 /* PBXTargetDependency */,
+			);
+			name = DeliveryStat;
+			packageProductDependencies = (
+				F20000000000000000000001 /* Supabase */,
+				F20000000000000000000002 /* GoogleSignIn */,
+				F20000000000000000000003 /* HCaptcha */,
+			);
+			productName = DeliveryStat;
+			productReference = AA0000000000000000000001 /* DeliveryStat.app */;
+			productType = "com.apple.product-type.application";
+		};
+		EE0000000000000000000002 /* DeliveryStatWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 990000000000000000000007 /* Build configuration list for PBXNativeTarget "DeliveryStatWidget" */;
+			buildPhases = (
+				DD0000000000000000000004 /* Sources */,
+				DD0000000000000000000005 /* Frameworks */,
+				DD0000000000000000000006 /* Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
-			name = DeliveryStat;
-			productName = DeliveryStat;
-			productReference = AA0000000000000000000001 /* DeliveryStat.app */;
-			productType = "com.apple.product-type.application";
+			name = DeliveryStatWidget;
+			productName = DeliveryStatWidget;
+			productReference = AA0000000000000000000011 /* DeliveryStatWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		EE0000000000000000000003 /* DeliveryStatTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 990000000000000000000010 /* Build configuration list for PBXNativeTarget "DeliveryStatTests" */;
+			buildPhases = (
+				DD0000000000000000000008 /* Sources */,
+				DD0000000000000000000009 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				880000000000000000000003 /* PBXTargetDependency */,
+			);
+			name = DeliveryStatTests;
+			productName = DeliveryStatTests;
+			productReference = AA0000000000000000000035 /* DeliveryStatTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
 		};
 /* End PBXNativeTarget section */
 
@@ -125,23 +378,46 @@
 				TargetAttributes = {
 					EE0000000000000000000001 = {
 						CreatedOnToolsVersion = 16.0;
+						SystemCapabilities = {
+							com.apple.ApplicationGroups.iOS = {
+								enabled = 1;
+							};
+							com.apple.SignInWithApple = {
+								enabled = 1;
+							};
+						};
+					};
+					EE0000000000000000000002 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					EE0000000000000000000003 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = EE0000000000000000000001;
 					};
 				};
 			};
 			buildConfigurationList = 990000000000000000000001 /* Build configuration list for PBXProject "DeliveryStat" */;
 			compatibilityVersion = "Xcode 14.0";
-			developmentRegion = en;
+			developmentRegion = hu;
 			hasScannedForEncodings = 0;
 			knownRegions = (
+				hu,
 				en,
 				Base,
 			);
 			mainGroup = BB0000000000000000000001;
+			packageReferences = (
+				F10000000000000000000001 /* XCRemoteSwiftPackageReference "supabase-swift" */,
+				F10000000000000000000002 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
+				F10000000000000000000003 /* XCRemoteSwiftPackageReference "HCaptcha-ios-sdk" */,
+			);
 			productRefGroup = BB0000000000000000000002 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
 				EE0000000000000000000001 /* DeliveryStat */,
+				EE0000000000000000000002 /* DeliveryStatWidget */,
+				EE0000000000000000000003 /* DeliveryStatTests */,
 			);
 		};
 /* End PBXProject section */
@@ -156,6 +432,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DD0000000000000000000006 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -167,14 +450,73 @@
 				CC0000000000000000000002 /* RootView.swift in Sources */,
 				CC0000000000000000000003 /* Theme.swift in Sources */,
 				CC0000000000000000000004 /* Components.swift in Sources */,
-				CC0000000000000000000005 /* HomeView.swift in Sources */,
+				CC0000000000000000000005 /* MapView.swift in Sources */,
 				CC0000000000000000000006 /* HistoryView.swift in Sources */,
 				CC0000000000000000000007 /* StatisticsView.swift in Sources */,
 				CC0000000000000000000008 /* SettingsView.swift in Sources */,
+				CC000000000000000000000B /* SharedModels.swift in Sources */,
+				CC000000000000000000000C /* SharedStore.swift in Sources */,
+				CC000000000000000000000D /* ShiftEngine.swift in Sources */,
+				CC000000000000000000000E /* AppState.swift in Sources */,
+				CC0000000000000000000017 /* RouteSnapper.swift in Sources */,
+				CC0000000000000000000018 /* AddressResolver.swift in Sources */,
+				CC0000000000000000000019 /* StreetDetailService.swift in Sources */,
+				CC0000000000000000000016 /* BudapestDistricts.swift in Sources */,
+				CC0000000000000000000020 /* SupabaseConfig.swift in Sources */,
+				CC0000000000000000000021 /* SyncJournal.swift in Sources */,
+				CC0000000000000000000022 /* RemoteShift.swift in Sources */,
+				CC0000000000000000000023 /* AccountStore.swift in Sources */,
+				CC0000000000000000000024 /* GoogleSignInCoordinator.swift in Sources */,
+				CC0000000000000000000025 /* CaptchaService.swift in Sources */,
+				CC0000000000000000000026 /* SyncCoordinator.swift in Sources */,
+				CC0000000000000000000027 /* LaunchGateView.swift in Sources */,
+				CC0000000000000000000028 /* AuthView.swift in Sources */,
+				CC0000000000000000000029 /* OfflineWarningSheet.swift in Sources */,
+				CC000000000000000000002A /* ForgotPasswordSheet.swift in Sources */,
+				CC000000000000000000002B /* AppleSignInButton.swift in Sources */,
+				CC000000000000000000002C /* SyncStatusBubble.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DD0000000000000000000004 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CC000000000000000000000F /* Theme.swift in Sources */,
+				CC0000000000000000000010 /* SharedModels.swift in Sources */,
+				CC0000000000000000000011 /* SharedStore.swift in Sources */,
+				CC0000000000000000000012 /* ShiftEngine.swift in Sources */,
+				CC0000000000000000000013 /* DeliveryStatWidget.swift in Sources */,
+				CC0000000000000000000014 /* WidgetIntents.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DD0000000000000000000008 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CC0000000000000000000030 /* AuthValidatorTests.swift in Sources */,
+				CC0000000000000000000031 /* PayoutTests.swift in Sources */,
+				CC0000000000000000000032 /* ShiftEngineTests.swift in Sources */,
+				CC0000000000000000000033 /* SharedStoreTests.swift in Sources */,
+				CC0000000000000000000034 /* SyncJournalTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		880000000000000000000002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = EE0000000000000000000002 /* DeliveryStatWidget */;
+			targetProxy = 880000000000000000000001 /* PBXContainerItemProxy */;
+		};
+		880000000000000000000003 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = EE0000000000000000000001 /* DeliveryStat */;
+			targetProxy = 880000000000000000000004 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		990000000000000000000003 /* Debug */ = {
@@ -299,19 +641,26 @@
 		};
 		990000000000000000000005 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = AA0000000000000000000021 /* Base.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = DeliveryStat/DeliveryStat.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "\"DeliveryStat/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = DeliveryStat/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = DeliveryStat;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.business";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "A háttérben is követjük az útvonaladat, amíg a műszak aktív, hogy a teljes megtett táv rögzüljön.";
+				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "A háttérben is követjük az útvonaladat, amíg a műszak aktív, hogy a teljes megtett táv rögzüljön.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "A műszak alatt rögzítjük az útvonaladat, hogy kiszámítsuk a megtett kilométereket.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UIBackgroundModes = location;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
 				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
@@ -332,19 +681,26 @@
 		};
 		990000000000000000000006 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = AA0000000000000000000021 /* Base.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = DeliveryStat/DeliveryStat.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "\"DeliveryStat/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = DeliveryStat/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = DeliveryStat;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.business";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "A háttérben is követjük az útvonaladat, amíg a műszak aktív, hogy a teljes megtett táv rögzüljön.";
+				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "A háttérben is követjük az útvonaladat, amíg a műszak aktív, hogy a teljes megtett táv rögzüljön.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "A műszak alatt rögzítjük az útvonaladat, hogy kiszámítsuk a megtett kilométereket.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UIBackgroundModes = location;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
 				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
@@ -360,6 +716,106 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		990000000000000000000008 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = DeliveryStatWidget/DeliveryStatWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = DeliveryStatWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.negahadan.deliverystat.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		990000000000000000000009 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = DeliveryStatWidget/DeliveryStatWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = DeliveryStatWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.negahadan.deliverystat.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		990000000000000000000011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.negahadan.deliverystat.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/DeliveryStat.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/DeliveryStat";
+			};
+			name = Debug;
+		};
+		990000000000000000000012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.negahadan.deliverystat.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/DeliveryStat.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/DeliveryStat";
 			};
 			name = Release;
 		};
@@ -384,7 +840,70 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		990000000000000000000007 /* Build configuration list for PBXNativeTarget "DeliveryStatWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				990000000000000000000008 /* Debug */,
+				990000000000000000000009 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		990000000000000000000010 /* Build configuration list for PBXNativeTarget "DeliveryStatTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				990000000000000000000011 /* Debug */,
+				990000000000000000000012 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		F10000000000000000000001 /* XCRemoteSwiftPackageReference "supabase-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/supabase/supabase-swift";
+			requirement = {
+				kind = exactVersion;
+				version = 2.55.8;
+			};
+		};
+		F10000000000000000000002 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/google/GoogleSignIn-iOS";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 10.1.0;
+			};
+		};
+		F10000000000000000000003 /* XCRemoteSwiftPackageReference "HCaptcha-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/hCaptcha/HCaptcha-ios-sdk";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 4.1.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		F20000000000000000000001 /* Supabase */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F10000000000000000000001 /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = Supabase;
+		};
+		F20000000000000000000002 /* GoogleSignIn */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F10000000000000000000002 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
+			productName = GoogleSignIn;
+		};
+		F20000000000000000000003 /* HCaptcha */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F10000000000000000000003 /* XCRemoteSwiftPackageReference "HCaptcha-ios-sdk" */;
+			productName = HCaptcha;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = FF0000000000000000000001 /* Project object */;
 }
