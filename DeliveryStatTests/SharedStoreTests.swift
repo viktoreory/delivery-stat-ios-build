@@ -86,7 +86,12 @@ final class SharedStoreTests: XCTestCase {
 
     func testEmptyStateIsNotTreatedAsStoredData() throws {
         let fileURL = directory.appendingPathComponent(SharedConfig.stateFileName)
-        try FileManager.default.removeItem(at: fileURL)
+        // setUp() hands us an empty directory, so there is usually nothing to
+        // delete; `removeItem` would throw NSFileNoSuchFileError and fail the
+        // test for the wrong reason.
+        if FileManager.default.fileExists(atPath: fileURL.path) {
+            try FileManager.default.removeItem(at: fileURL)
+        }
 
         switch SharedStore.loadResult() {
         case .success(let state):
