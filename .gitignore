@@ -30,4 +30,3 @@ Secrets.xcconfig
 .build/
 .swiftpm/
 Packages/
-Package.resolved

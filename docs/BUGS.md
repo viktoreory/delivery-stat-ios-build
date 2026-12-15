@@ -548,7 +548,8 @@ szerepel.
 **Hely:** a projektben nincs privacy manifest; `UserDefaults` használat:
 `Services/SyncJournal.swift` 55., 64. sor, `Services/AppState.swift` 86., 358.,
 369. sor, `Views/Auth/LaunchGateView.swift` 10. sor (`@AppStorage`),
-`Shared/SharedStore.swift` 49–50. sor
+`Shared/SharedStore.swift` 49-50. sor
+**Állapot:** javítva (2026-12-15)
 
 **Ok:** 2024 májusa óta a feltöltéshez kötelező a privacy manifest az ún.
 required-reason API-khoz; a `UserDefaults` ebbe tartozik (`CA92.1`). Enélkül a
@@ -564,6 +565,25 @@ neki is kell saját manifest.
   `NSPrivacyAccessedAPITypes` → `NSPrivacyAccessedAPICategoryUserDefaults`
   = `CA92.1`.
 - A privacy manifestet említsd meg az `IOS_BUILD_SHIP.md`-ben is.
+
+**Javítás:**
+- Új fájlok: `DeliveryStat/PrivacyInfo.xcprivacy` és
+  `DeliveryStatWidget/PrivacyInfo.xcprivacy` (külön manifest a widgetnek).
+- Mindkettő bekerült a saját target **Copy Bundle Resources** fázisába
+  (`project.pbxproj`: `CC…0035`/`CC…0036` build file,
+  `AA…0036`/`AA…0037` fájlhivatkozás).
+- Tartalom: `NSPrivacyTracking = false`, üres `NSPrivacyTrackingDomains` és
+  `NSPrivacyCollectedDataTypes`, `NSPrivacyAccessedAPITypes` →
+  `NSPrivacyAccessedAPICategoryUserDefaults` / `CA92.1`. A kódban ezen kívül
+  nincs más required-reason API (végigellenőrizve: nincs fájl-időbélyeg-,
+  lemezhely- vagy boot-time olvasás).
+- `docs/IOS_BUILD_SHIP.md`: új „Privacy manifest” szakasz a tartalomról, arról
+  hogy a felhő-szinkron adatait az App Store Connect privacy label tartalmazza
+  (a manifest és a label külön él), és hogy új required-reason API esetén
+  mindkét manifestet bővíteni kell.
+- CI-ellenőrzés: a manifestek a Debug és a Release buildben is bemásolódnak a
+  bundle-be (a `xcodebuild` ezt nem ellenőrzi külön, ezért kézi App Store
+  feltöltésnél érdemes a `ITMS-91053` eltűnését megnézni).
 
 ---
 
