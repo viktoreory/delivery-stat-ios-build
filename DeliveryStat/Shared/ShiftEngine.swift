@@ -75,6 +75,22 @@ enum ShiftEngine {
         state.activeShift = shift
     }
 
+    /// Appends a whole batch of fixes. iOS hands over everything it buffered
+    /// while the app was in the background (or when updates were deferred), so
+    /// dropping all but the last sample both shortens the drawn route and
+    /// under-measures `distanceMeters`. Samples that predate the active shift,
+    /// GPS noise and impossible jumps are still rejected by `appendPoint`.
+    static func appendPoints(
+        state: inout SharedState,
+        samples: [(coordinate: Coordinate, date: Date)]
+    ) {
+        guard let shiftStart = state.activeShift?.startDate else { return }
+
+        for sample in samples.sorted(by: { $0.date < $1.date }) where sample.date >= shiftStart {
+            appendPoint(state: &state, coordinate: sample.coordinate, date: sample.date)
+        }
+    }
+
     /// Appends a simulated point from DevMode. Unlike `appendPoint`, this
     /// skips the GPS-noise and speed filters so arrow taps and teleports are
     /// always recorded. A teleport can opt out of distance accumulation so

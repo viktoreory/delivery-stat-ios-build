@@ -627,7 +627,8 @@ nem tárolja, melyik fiókhoz tartoznak:
 ### 24. Háttérből visszatérve csak az utolsó GPS-minta kerül a műszakba
 
 **Súlyosság:** közepes (útvonal- és távhiba)
-**Hely:** `Services/AppState.swift` – `handle(locations:)` (673–693. sor)
+**Hely:** `Services/AppState.swift` - `handle(locations:)` (673-693. sor)
+**Állapot:** javítva (2026-12-15)
 
 **Ok:** a metódus kizárólag `locations.last`-ot dolgozza fel. Amikor az app
 háttérben volt (vagy a rendszer késleltetve adta át a mintákat), az iOS egy
@@ -640,6 +641,23 @@ pontokból számol).
   szűrést (accuracy ≤ 65 m, timestamp < 45 s).
 - A `currentLocation`-t csak a legvégén állítsd az utolsó mintára.
 - A mentést a ciklus után egyszer hívd (`persist(force: false)`).
+
+**Javítás:**
+- `AppState.handle(locations:)` már a teljes batchet feldolgozza: accuracy-szűrés
+  (0 ≤ accuracy ≤ 65), jövőbeli időbélyeg kiszűrése (5 s tűrés), majd
+  **időrendbe rendezés** – az iOS nem garantálja a batch sorrendjét.
+- A tiszta logika új helyen van: `ShiftEngine.appendPoints(state:samples:)`.
+  Ez kiszűri a műszak kezdete *előtti* mintákat (különben egy hideg indításnál
+  visszajátszott cache-elt fixből lenne az útvonal első pontja), a zaj- és
+  sebesség-szűrést pedig továbbra is az `appendPoint` végzi. Egy 10 perccel
+  később érkező, de időrendben a legutolsó pont *utáni* minta viszont
+  **bekerül** – pont ez a batch lényege.
+- A 45 s frissességi küszöb már csak a `currentLocation` / `state.lastLocation`
+  beállítására vonatkozik (a „jelenlegi pozíció" nem lehet egy órával korábbi
+  fix), a műszak útvonalára nem.
+- Mentés a feldolgozás után egyszer: `persist(force: false)`.
+- Tesztek: `testBatchAppendsEverySampleNotJustTheLastOne`,
+  `testBatchIgnoresSamplesFromBeforeTheShiftStarted`.
 
 ---
 

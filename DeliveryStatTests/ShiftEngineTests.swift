@@ -30,6 +30,50 @@ final class ShiftEngineTests: XCTestCase {
         XCTAssertNil(ShiftEngine.addEvent(state: &state, kind: .pickup, at: nil))
     }
 
+    // MARK: Batched fixes (#24)
+
+    func testBatchAppendsEverySampleNotJustTheLastOne() {
+        var state = SharedState()
+        let start = Date().addingTimeInterval(-120)
+        ShiftEngine.startShift(
+            state: &state,
+            at: Coordinate(latitude: 47.4979, longitude: 19.0402),
+            date: start
+        )
+
+        // A background batch: all three samples must land in the route, not
+        // only the last one.
+        let samples: [(coordinate: Coordinate, date: Date)] = [
+            (Coordinate(latitude: 47.4984, longitude: 19.0407), start.addingTimeInterval(10)),
+            (Coordinate(latitude: 47.4989, longitude: 19.0412), start.addingTimeInterval(20)),
+            (Coordinate(latitude: 47.4994, longitude: 19.0417), start.addingTimeInterval(30)),
+        ]
+        ShiftEngine.appendPoints(state: &state, samples: samples)
+
+        XCTAssertEqual(state.activeShift?.points.count, 3)
+        // Two ~67 m steps: no precise number, but it must not be a single step.
+        let distance = state.activeShift?.distanceMeters ?? 0
+        XCTAssertGreaterThan(distance, 100)
+        XCTAssertLessThan(distance, 160)
+    }
+
+    func testBatchIgnoresSamplesFromBeforeTheShiftStarted() {
+        var state = SharedState()
+        let start = Date()
+        ShiftEngine.startShift(state: &state, at: nil, date: start)
+
+        let samples: [(coordinate: Coordinate, date: Date)] = [
+            // Replayed cached fix from before the shift: must not become the
+            // first point of the route.
+            (Coordinate(latitude: 47.4000, longitude: 19.0000), start.addingTimeInterval(-90)),
+            (Coordinate(latitude: 47.4984, longitude: 19.0407), start.addingTimeInterval(10)),
+        ]
+        ShiftEngine.appendPoints(state: &state, samples: samples)
+
+        XCTAssertEqual(state.activeShift?.points.count, 1)
+        XCTAssertEqual(state.activeShift?.points.first?.latitude ?? 0, 47.4984, accuracy: 0.0001)
+    }
+
     // MARK: Merge
 
     func testMergeKeepsAWidgetClosedShiftTheAppDoesNotKnow() {
