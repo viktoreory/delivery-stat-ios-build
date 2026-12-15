@@ -53,8 +53,23 @@ enum SharedStore {
     // MARK: Reading
 
     /// `success(nil)` means nothing has been stored yet. `failure` means stored
-    /// data exists but no copy could be decoded; callers must not overwrite it.
+    /// data exists but no copy could be decoded; callers must not overwrite it
+    /// before offering a way out (see `preserveUnreadableStore()`).
     static func loadResult() -> Result<SharedState?, Error> {
+        // A transient coordinator conflict, or a half-written file from the
+        // widget process, usually clears up on a second attempt. Retrying here
+        // keeps a single unlucky read from taking the whole session down with
+        // it (#26). Only the failure path pays the delay.
+        var result = loadResultOnce()
+        for _ in 0..<2 {
+            guard case .failure = result else { break }
+            Thread.sleep(forTimeInterval: 0.04)
+            result = loadResultOnce()
+        }
+        return result
+    }
+
+    private static func loadResultOnce() -> Result<SharedState?, Error> {
         var sawStoredData = false
 
         for url in [stateFileURL, backupFileURL].compactMap({ $0 }) {
@@ -75,6 +90,40 @@ enum SharedStore {
         }
 
         return sawStoredData ? .failure(SharedStoreError.unreadableState) : .success(nil)
+    }
+
+    /// Moves the unreadable copies out of the way so the app can keep saving
+    /// instead of staying read-only for the rest of the session (#26).
+    ///
+    /// Nothing is destroyed: the files are renamed to `…corrupt-<timestamp>`
+    /// and the UserDefaults mirror is kept under a `.corrupt-…` key, so a manual
+    /// recovery is still possible.
+    ///
+    /// - Returns `false` when an unreadable file is still in place, which means
+    ///   writing would destroy it.
+    @discardableResult
+    static func preserveUnreadableStore() -> Bool {
+        let stamp = ISO8601DateFormatter().string(from: Date())
+            .replacingOccurrences(of: ":", with: "-")
+        let suffix = ".corrupt-\(stamp)"
+
+        for url in [stateFileURL, backupFileURL].compactMap({ $0 }) where fileExists(url) {
+            let target = url.appendingPathExtension(suffix)
+            do {
+                try moveCoordinated(from: url, to: target)
+            } catch {
+                NSLog("[SharedStore] could not set aside \(url.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+
+        if let data = defaults.data(forKey: SharedConfig.stateKey) {
+            defaults.set(data, forKey: SharedConfig.stateKey + suffix)
+            defaults.removeObject(forKey: SharedConfig.stateKey)
+        }
+
+        // Success means nothing unreadable is left where the next save writes.
+        let remaining = [stateFileURL, backupFileURL].compactMap({ $0 }).filter(fileExists)
+        return remaining.isEmpty
     }
 
     /// Lenient variant for the widget, which cannot do anything about a broken
@@ -168,6 +217,27 @@ enum SharedStore {
             NSLog("[SharedStore] read coordination failed: \(coordinatorError.localizedDescription)")
         }
         return result
+    }
+
+    /// Renames a file under coordination (the widget may be reading it).
+    private static func moveCoordinated(from source: URL, to destination: URL) throws {
+        var coordinatorError: NSError?
+        var moveError: Error?
+
+        NSFileCoordinator().coordinate(
+            writingItemAt: source,
+            options: .forMoving,
+            error: &coordinatorError
+        ) { coordinatedURL in
+            do {
+                try FileManager.default.moveItem(at: coordinatedURL, to: destination)
+            } catch {
+                moveError = error
+            }
+        }
+
+        if let coordinatorError { throw coordinatorError }
+        if let moveError { throw moveError }
     }
 
     private static func writeCoordinated(_ data: Data, to url: URL) throws {

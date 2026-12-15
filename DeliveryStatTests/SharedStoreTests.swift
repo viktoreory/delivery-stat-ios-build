@@ -100,4 +100,30 @@ final class SharedStoreTests: XCTestCase {
             XCTFail("a missing file is not a corrupt file")
         }
     }
+
+    func testUnreadableStoreIsSetAsideSoSavingCanContinue() throws {
+        let fileURL = directory.appendingPathComponent(SharedConfig.stateFileName)
+        try Data("this is not json".utf8).write(to: fileURL)
+
+        // The loader retries, then reports the corruption.
+        switch SharedStore.loadResult() {
+        case .success:
+            XCTFail("a corrupt file must not decode")
+        case .failure:
+            break
+        }
+
+        // The broken file is moved aside instead of being overwritten, so the
+        // session can keep saving (#26).
+        XCTAssertTrue(SharedStore.preserveUnreadableStore())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
+        XCTAssertTrue(SharedStore.save(SharedState(), reloadWidgets: false))
+
+        switch SharedStore.loadResult() {
+        case .success(let reloaded):
+            XCTAssertNotNil(reloaded)
+        case .failure(let error):
+            XCTFail("the fresh store must load, got \(error)")
+        }
+    }
 }
