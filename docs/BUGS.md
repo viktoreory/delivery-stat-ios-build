@@ -3,7 +3,13 @@
 > Teljes projektátvizsgálás: 2026-12-13. A lista a bejelentett hibákkal kezdődik,
 > majd a kód, a Supabase-oldal, a widget, az előnézet és a dokumentáció
 > átnézésekor talált hibák következnek. Minden tételnél külön javítási javaslat
-> szerepel. A kódban semmi nem lett módosítva.
+> szerepel.
+>
+> **Állapot:** a #1–#21 és a 2026-12-15-i második kör (#22–#41) tételei
+> javítva. Ahol a tételnél `**Állapot:** javítva (dátum)` és `**Javítás:**`
+> blokk szerepel, ott a javítás meg is történt (a CI `xcodebuild test`
+> futtatja a hozzá tartozó teszteket). A javítás nélküli tételek a lista
+> végén, a „Javasolt javítási sorrend" alatt vannak összefoglalva.
 
 ---
 
@@ -993,6 +999,7 @@ tartalmazza, ezért a „Bevétel/óra" futás közben folyamatosan csökken, am
 **Súlyosság:** alacsony
 **Hely:** `docs/SUPABASE_SYNC_DEPLOY.md` 64–66., 70., 85. sor;
 `README.md` 142–203. sor; `docs/BUGS.md` 3–6. sor
+**Állapot:** javítva (2026-12-15)
 
 **Ok:**
 - A SUPABASE_SYNC_DEPLOY szerint „az app a helyi műszakokat szándékosan
@@ -1008,12 +1015,29 @@ tartalmazza, ezért a „Bevétel/óra" futás közben folyamatosan csökken, am
 **Javítási javaslat:** frissítsd a három dokumentumot a jelenlegi viselkedésre,
 és a README-ben említsd meg a tesztcélt és a `xcodebuild test` lépést.
 
+**Javítás:**
+- `docs/SUPABASE_SYNC_DEPLOY.md`: a fióktörlés pont már a valós viselkedést írja
+  (a helyi műszakok is törlődnek), a §4 a *Confirm email OFF – kötelező*
+  állapotot rögzíti, a §5 merge-szabálya az egy-óra elvet írja le
+  (`journal.uploadedUpdatedAt`), és új bekezdés szól a fiókváltás
+  karanténjáról; a §3 a POST-only + `ALLOWED_ORIGIN` viselkedést írja le.
+- `README.md`: a fájllista tartalmazza a `DeliveryStatTests/` könyvtárat, a két
+  `PrivacyInfo.xcprivacy`-t, a `docs/BUGS.md`-t és a
+  `.github/workflows/ios-ci.yml`-t.
+- `docs/IOS_BUILD_SHIP.md`: *(Route D)* a CI a teszteket is futtatja, a runner
+  `macos-15-intel`, a teszt destination dinamikus; a ~15–20 perces futásidő és
+  az „arm64 pool telített” tapasztalat is le van írva. Külön „Privacy manifest”
+  szakasz a #22-höz.
+- `docs/BUGS.md`: a fejléc már nem állítja, hogy a kód változatlan; a lista
+  végén állapot-összefoglaló van (mi van javítva, mi maradt nyitva: #37).
+
 ---
 
 ### 35. `delete-account` Edge Function bármilyen HTTP-metódust elfogad
 
 **Súlyosság:** alacsony (biztonság/higiénia)
-**Hely:** `supabase/functions/delete-account/index.ts` 18–23. sor
+**Hely:** `supabase/functions/delete-account/index.ts` 18-23. sor
+**Állapot:** javítva (2026-12-15)
 
 **Ok:** csak az `OPTIONS`-t kezeli külön; egy `GET`/`PUT` kérés is végrehajtja
 a felhasználó törlését, ha érvényes JWT van a fejlécben. A CORS
@@ -1024,6 +1048,19 @@ naiv kliensnél.
 **Javítási javaslat:**
 - Csak `POST`-ot fogadj el (egyébként 405), szűkítsd a CORS origin-t az
   app sémájára, és naplózd a törléseket (`console.log` + Supabase logs).
+
+**Javítás:**
+- A függvény csak `POST`-ot fogad el; `GET`/`PUT`/stb. `405 Method not allowed`
+  (az `OPTIONS` marad a CORS preflight).
+- A CORS nem `*`: `ALLOWED_ORIGIN` env nélkül nincs `Access-Control-Allow-Origin`
+  fejléc (az iOS app natív kliens, nem küld Origin-t). Ha be van állítva, csak
+  azzal az egy originnal egyező kérés kap engedélyt, `Vary: Origin` mellett.
+  Az `Access-Control-Allow-Methods` most `POST, OPTIONS`.
+- Naplózás: sikeres törlés `console.log`-gal (`event: "delete-account"`,
+  `userId`, ISO időbélyeg), hiba esetén `console.error`
+  (`event: "delete-account-failed"`).
+- `docs/SUPABASE_SYNC_DEPLOY.md`: a §3 leírja a POST-only viselkedést és az
+  opcionális `ALLOWED_ORIGIN` beállítást.
 
 ---
 
@@ -1197,11 +1234,20 @@ hosszú előzménynél ez több száz kérés és nagy adatforgalom lehet.
 
 ---
 
-## Javasolt javítási sorrend (új tételek)
+## Állapot összefoglaló (2026-12-15)
 
-1. **#22** privacy manifest – App Store-blokkoló, független.
-2. **#23** fiókváltás karantén – adatkeveredés, a #3 javítását egészíti ki.
-3. **#24** GPS-batch, **#26** írásvédett munkamenet – adatvesztés.
-4. **#25** helyőrző-felismerés, **#27** halott gomb, **#29** üzenet.
-5. **#28**, **#30–#33**, **#36–#38** – minőség/teljesítmény.
-6. **#34**, **#35**, **#39**, **#40**, **#41** – higiénia és egyszeri migráció.
+**Javítva:** #1–#36, #38–#41 (a javítás leírása az egyes tételeknél).
+
+**Nyitva:** **#37** – `persist` szinkron fájl-I/O a fő szálon. Szándékosan
+nyitva maradt:
+- a #36 javítása után a `persist` csak tényleges állapotváltozásra fut, és a
+  merge-olvasás is elmarad, ha a `changeToken` nem változott;
+- a tipikus állapot (néhány száz pont) kódolása ~5–15 ms, ami nem indokol egy
+  aszinkron író sort a hozzá tartozó versenyhelyzet-kockázatért (a merge
+  sorrendje és a `locallyDeletedShiftIDs` törlése a fő szálhoz kötött);
+- több ezer pontos műszaknál érdemes mérni (Instruments), és csak akkor
+  aszinkron írni, ha tényleg látszik akadás; a méréshez a `persist` körül
+  signpost kell.
+
+A **CI** minden pushra lefuttatja a teszteket (`xcodebuild test`,
+`DeliveryStatTests`), a Debug szimulátor buildet és a Release device buildet.

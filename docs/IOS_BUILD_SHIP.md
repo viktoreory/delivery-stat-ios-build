@@ -135,14 +135,22 @@ to GitHub and let CI archive; you rarely need the Mac afterwards.
 
 `.github/workflows/ios-ci.yml` does two things:
 
-- **On every push/PR:** compiles Debug (simulator) and Release (device, unsigned)
-  on a `macos-15` runner. No secrets, no Apple account needed. This is your
-  "does it still build?" gate.
+- **On every push/PR:** compiles Debug (simulator), runs the unit tests
+  (`xcodebuild test`), then compiles Release (device, unsigned) on a
+  `macos-15-intel` runner. No secrets, no Apple account needed. This is your
+  "does it still build and do the tests pass?" gate.
 - **On manual dispatch, when enabled:** archives and exports a signed `.ipa`.
+
+The runner label is `macos-15-intel` (x64) on purpose: the arm64 `macos-15` pool
+is heavily contended and jobs there were dropped with "The job was not acquired
+by Runner of type hosted" after ~15 minutes. The Intel pool has the same Xcode
+16.x and iOS 18 simulator set. The test destination is not hard-coded: a
+`simctl` step picks an available iPhone and exports its UDID, and the test step
+runs verbosely so `XCTAssert` failures are visible in the log.
 
 Free-tier math: macOS minutes bill at **10×**. Private repo allowance of
 2,000 min/month ≈ **200 macOS minutes**. Public repos are free. Each run here
-takes ~2–4 minutes.
+takes ~15–20 minutes (dependency resolution included).
 
 ### Get it onto GitHub
 
