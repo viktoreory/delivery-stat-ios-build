@@ -79,10 +79,13 @@ enum SupabaseConfig {
 /// hCaptcha sheet starts with a fake sitekey, and every e-mail sign-in fails
 /// with a misleading error (#25).
 enum ConfigValidation {
+    /// Markers used by `Secrets.example.xcconfig`. Deliberately *not* a plain
+    /// "example" substring: a legitimate project or host may contain that word
+    /// (`https://example.supabase.co`), and rejecting it would disable a real
+    /// configuration.
     static func isPlaceholder(_ value: String) -> Bool {
         let upper = value.uppercased()
         return upper.contains("YOUR")
-            || upper.contains("EXAMPLE")
             || upper.contains("CHANGE_ME")
             || upper.contains("XXXX")
             || value.contains("$(")

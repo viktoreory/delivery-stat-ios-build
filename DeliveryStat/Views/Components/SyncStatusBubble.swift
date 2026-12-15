@@ -3,29 +3,33 @@ import SwiftUI
 // MARK: - Sync status bubble
 
 /// Faint status bubble shown at the top of the main app on a cold launch.
+///
+/// The unsigned-in case is not an error: the app is fully usable without an
+/// account, so it gets a neutral "local mode" message instead of a red
+/// "sign-in failed" one (#28).
 struct SyncStatusBubble: View {
     let isSignedIn: Bool
     let onTap: @MainActor () -> Void
 
-    private var tint: Color { isSignedIn ? AppTheme.green : AppTheme.danger }
-    private var icon: String { isSignedIn ? "checkmark.circle.fill" : "xmark.circle.fill" }
+    private var tint: Color { isSignedIn ? AppTheme.green : AppTheme.amber }
+    private var icon: String { isSignedIn ? "checkmark.circle.fill" : "icloud.slash" }
 
     private var title: String {
         if isSignedIn {
             return "Sikeres bejelentkezés! Mentés és szinkronizálás aktív! ✅"
         }
-        return "Sikertelen bejelentkezés! Mentés és szinkronizálás inaktív! 🚫"
+        return "Helyi mód – az adatok ezen az eszközön vannak 🔒"
     }
 
     private var detail: String {
-        "A mentés és szinkronizálás aktiválásához, kérlek jelentkezz be! ( Beállítások ⚙️ -> Felhasználó 💼 -> Regisztráció/Bejelentkezés 🔐)"
+        "Ha felhőben is szeretnéd menteni, jelentkezz be: Beállítások → Felhasználó → Bejelentkezés."
     }
 
     private var accessibilityText: String {
         if isSignedIn {
             return "Sikeres bejelentkezés. Mentés és szinkronizálás aktív."
         }
-        return "Sikertelen bejelentkezés. Mentés és szinkronizálás inaktív. A mentés és szinkronizálás aktiválásához jelentkezz be a Beállítások, Felhasználó menüpontban."
+        return "Helyi mód. Az adatok ezen az eszközön vannak, felhőmentés nincs bekapcsolva. Jelentkezz be a Beállítások, Felhasználó menüpontban."
     }
 
     var body: some View {
@@ -38,13 +42,13 @@ struct SyncStatusBubble: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(isSignedIn ? AppTheme.green : AppTheme.danger)
+                    .foregroundStyle(tint)
                     .fixedSize(horizontal: false, vertical: true)
 
                 if !isSignedIn {
                     Text(detail)
                         .font(.system(size: 11, weight: .medium, design: .rounded))
-                        .foregroundStyle(AppTheme.danger.opacity(0.92))
+                        .foregroundStyle(AppTheme.amber.opacity(0.92))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

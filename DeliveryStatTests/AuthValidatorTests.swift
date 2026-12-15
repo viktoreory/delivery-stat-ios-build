@@ -72,6 +72,8 @@ final class ConfigValidationTests: XCTestCase {
         XCTAssertTrue(ConfigValidation.isPlaceholder("XXXX-XXXX"))
         XCTAssertTrue(ConfigValidation.isPlaceholder("$(SUPABASE_URL)"))
         XCTAssertFalse(ConfigValidation.isPlaceholder("10000000-ffff-ffff-ffff-000000000001"))
+        // "example" alone is not a placeholder marker: a real host may contain it.
+        XCTAssertFalse(ConfigValidation.isPlaceholder("https://example.supabase.co"))
     }
 
     func testGoogleClientIDMustLookLikeOne() {
