@@ -689,7 +689,8 @@ pontokból számol).
 ### 25. A minta-konfig helyőrzőit a Google/hCaptcha „valódi" értéknek veszi
 
 **Súlyosság:** közepes (néma auth-hiba, rossz üzenet)
-**Hely:** `Services/SupabaseConfig.swift` – `string(for:)` (61–66. sor)
+**Hely:** `Services/SupabaseConfig.swift` - `string(for:)` (61-66. sor)
+**Állapot:** javítva (2026-12-15)
 
 **Ok:** a szűrés csak a `YOUR_` mintát ismeri fel. A `Secrets.example.xcconfig`
 helyőrzői viszont kötőjelesek:
@@ -705,6 +706,19 @@ emailes bejelentkezést elront — pontosan a #11 tünete.
 - Formátumellenőrzés: Google kliens ID `…apps.googleusercontent.com` végződés,
   hCaptcha sitekey UUID alak, Supabase URL valódi host.
 - A minta-fájlban használj `YOUR_` stílusú helyőrzőt a könnyebb felismeréshez.
+
+**Javítás:**
+- Új, tesztelhető `ConfigValidation` helper: `isPlaceholder` (`YOUR`, `EXAMPLE`,
+  `CHANGE_ME`, `XXXX`, `$(`), `isGoogleClientID` (`.apps.googleusercontent.com`
+  végződés), `isCaptchaSiteKey` (UUID alak: 8-4-4-4-12 hex), `isHTTPURL`
+  (nem üres host).
+- A `SupabaseConfig.string(for:)` a `ConfigValidation.isPlaceholder`-t használja,
+  az `isGoogleConfigured` / `isCaptchaConfigured` / `isConfigured` pedig a
+  formátum-ellenőrzést is.
+- Így egy kitöltetlen `Secrets.example.xcconfig`-ból buildelt app pontosan úgy
+  viselkedik, mint a kulcsok nélküli: nincs Google gomb, nincs hamis sitekey-jel
+  induló captcha, és az e-mailes belépés nem a #11 hibáját produkálja.
+- Tesztek: `ConfigValidationTests` (a `AuthValidatorTests.swift`-ben).
 
 ---
 
@@ -753,8 +767,9 @@ bevételét elveszíti, csak egy figyelmeztetés jelenik meg.
 ### 27. Az „Inkább bejelentkezem" gomb nem csinál semmit
 
 **Súlyosság:** közepes (UX-zsákutca)
-**Hely:** `Views/Auth/AuthView.swift` 186–190. sor (`onSignIn: {}`),
-`Views/Auth/OfflineWarningSheet.swift` 35–42. sor
+**Hely:** `Views/Auth/AuthView.swift` 186-190. sor (`onSignIn: {}`),
+`Views/Auth/OfflineWarningSheet.swift` 35-42. sor
+**Állapot:** javítva (2026-12-15)
 
 **Ok:** a figyelmeztető sheet „Inkább bejelentkezem ✅" gombja csak bezárja a
 sheetet (`dismiss()`), az `onSignIn` closure üres. A felhasználó visszakerül a
@@ -764,6 +779,13 @@ formra, de semmi nem történik (nincs fókusz, nincs magyarázat).
 - `onSignIn: { focusedField = .email }` (és opcionálisan görgetés az űrlapra).
 - A szövegben jelezd: „Jelentkezz be a folytatáshoz" — a gomb után a kurzor
   már az e-mail mezőben legyen.
+
+**Javítás:**
+- Az `onSignIn` closure már nem üres: ha regisztrációs módban voltunk,
+  visszavált bejelentkezésre, majd 250 ms múlva (a sheet bezárása után)
+  `focusedField = .email`, a kurzor az e-mail mezőben landol.
+- A késleltetés azért kell, mert a sheet `dismiss()`-e aszinkron; a fókusz
+  azonnali beállítása elveszne.
 
 ---
 
@@ -824,6 +846,7 @@ a végfelhasználónak.
 **Súlyosság:** alacsony (teljesítmény)
 **Hely:** `Theme.swift` – `AppFormat` (55–189. sor); `Shared/ShiftEngine.swift` –
 `Payout.format`
+**Állapot:** javítva (2026-12-15)
 
 **Ok:** az `AppFormat` minden hívásnál új `DateFormatter`/`NumberFormatter`
 példányt készít. Az előzménylista soronként több ilyen hívást végez
@@ -834,6 +857,19 @@ A `Payout.format` ugyanezt teszi.
 - Statikus, egyszer inicializált formatterek vagy modern, `Sendable`
   `Date.FormatStyle` / `IntegerFormatStyle` használata.
 - A `Payout.format` használja ugyanazt a közös formázót.
+
+**Javítás:**
+- `AppFormat` minden formattere **egyszer** jön létre (`private static let`,
+  `makeDateFormatter` / `makeNumberFormatter` gyárakkal): `timeFormatter`,
+  `dateTimeFormatter`, `clockFormatter`, `dayMonthFormatter`,
+  `weekdayFormatter`, `monthYearFormatter`, `fullDateFormatter`,
+  `weekdayLetterFormatter`, `kilometerFormatter`, `moneyFormatter`,
+  `hourRateFormatter`.
+- A formázó függvények ezeket használják, így az előzménylista soronként nem
+  épít 4–6 új példányt.
+- A formatterek csak a fő szálon futó UI-kódból használtak (a widget külön
+  process), ezért a megosztott példány biztonságos.
+- A `Payout.format` saját cache-elt `NumberFormatter`-t kapott (lásd #38).
 
 ---
 
@@ -988,6 +1024,7 @@ rögzítésekor.
 **Súlyosság:** alacsony (kozmetika)
 **Hely:** `Shared/ShiftEngine.swift` – `Payout.format`; `Theme.swift` –
 `AppFormat.money`
+**Állapot:** javítva (2026-12-15)
 
 **Ok:** a `Payout.format` normál szóközt állít be
 (`formatter.groupingSeparator = " "`), az `AppFormat.money` a `hu_HU` locale
@@ -998,12 +1035,23 @@ nem törhető szóközét használja. A felületen a payout „1 234”, a több
 érték nélkül, vagy közös `NumberFormatter`), és a teszt a formázó kimenetét
 ellenőrizze literál helyett.
 
+**Javítás:**
+- `Payout.format` a `hu_HU` locale-t használja (cache-elt `NumberFormatter`),
+  a kézi `groupingSeparator = " "` beállítás törölve, tehát ugyanazt a nem
+  törhető szóközt adja, mint az `AppFormat.money`.
+- `AppFormat.grouped(_:)` lett a közös, pénzjel nélküli formázó; a `money`
+  ezt használja, így a két út nem tud elcsúszni.
+- A teszt (`testFormatGroupsLikeTheMoneyLabels`) már nem literál szóközt
+  ellenőriz: a `Payout.format` kimenetét az `AppFormat.grouped`-hoz hasonlítja,
+  és külön ellenőrzi a számjegyeket.
+
 ---
 
 ### 39. Preview: a szolgáltató gombok validáció nélkül beléptetnek
 
 **Súlyosság:** alacsony (mock)
 **Hely:** `preview/index.html` – `mockSignIn` kezelés (kb. 5128. sor)
+**Állapot:** javítva (2026-12-15)
 
 **Ok:** az Apple/Google gomb továbbra is azonnal `completeMockSignIn`-t hív,
 miközben az email űrlap már validál és a regisztráció megerősítést szimulál.
@@ -1013,6 +1061,15 @@ belépés bármikor működik.
 **Javítási javaslat:** a szolgáltatói gombok is menjenek át egy „szimulált
 fiók” lépésen (pl. legalább egy toast: „előnézet – szimulált fiók”), vagy
 legyenek letiltva, ha a mock konfig nincs kitöltve.
+
+**Javítás:**
+- A `completeMockSignIn(notice)` opcionális üzenetet kap; a szolgáltatói gombok
+  mostantól „Előnézet: szimulált Apple-belépés · szinkron aktív” (illetve
+  Google) toastot adnak, tehát nem sugallják, hogy valódi szolgáltatói
+  belépés történt.
+- Az e-mail űrlap validációja továbbra is kimarad, mert a szolgáltatói
+  belépésnek nincs e-mail jelszava – ez nem hiba, hanem helyes viselkedés.
+- A preview `<script>` szintaxisa `node --check`-kel ellenőrizve.
 
 ---
 

@@ -64,22 +64,64 @@ enum AppFormat {
         return calendar
     }
 
-    static func km(_ meters: Double) -> String {
+    // MARK: Cached formatters (#30)
+
+    // The history list formats several values per row, so building a
+    // `DateFormatter`/`NumberFormatter` for every call showed up as scroll
+    // hiccups. These instances are created once, and the app formats on the
+    // main thread only.
+    private static let kilometerFormatter = makeNumberFormatter {
+        $0.minimumFractionDigits = 1
+        $0.maximumFractionDigits = 1
+    }
+    private static let moneyFormatter = makeNumberFormatter {
+        $0.maximumFractionDigits = 0
+    }
+    private static let hourRateFormatter = makeNumberFormatter {
+        $0.minimumFractionDigits = 0
+        $0.maximumFractionDigits = 1
+    }
+
+    private static let timeFormatter = makeDateFormatter("HH:mm")
+    private static let dateTimeFormatter = makeDateFormatter("yyyy. MMMM d., HH:mm:ss")
+    private static let clockFormatter = makeDateFormatter("HH:mm:ss")
+    private static let dayMonthFormatter = makeDateFormatter("MMM d.")
+    private static let weekdayFormatter = makeDateFormatter("EEEE")
+    private static let monthYearFormatter = makeDateFormatter("yyyy. MMMM")
+    private static let fullDateFormatter = makeDateFormatter("yyyy. MMMM d., EEEE")
+    private static let weekdayLetterFormatter = makeDateFormatter("EEE")
+
+    private static func makeDateFormatter(_ format: String) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = timeZone
+        formatter.dateFormat = format
+        return formatter
+    }
+
+    private static func makeNumberFormatter(
+        _ configure: (NumberFormatter) -> Void
+    ) -> NumberFormatter {
         let formatter = NumberFormatter()
         formatter.locale = locale
-        formatter.minimumFractionDigits = 1
-        formatter.maximumFractionDigits = 1
-        let value = formatter.string(from: NSNumber(value: meters / 1000)) ?? "0"
+        formatter.numberStyle = .decimal
+        configure(formatter)
+        return formatter
+    }
+
+    static func km(_ meters: Double) -> String {
+        let value = kilometerFormatter.string(from: NSNumber(value: meters / 1000)) ?? "0"
         return "\(value) km"
     }
 
     static func money(_ value: Int) -> String {
-        let formatter = NumberFormatter()
-        formatter.locale = locale
-        formatter.numberStyle = .decimal
-        formatter.maximumFractionDigits = 0
-        let number = formatter.string(from: NSNumber(value: value)) ?? "0"
-        return "\(number) Ft"
+        "\(grouped(value)) Ft"
+    }
+
+    /// Grouped digits without the currency suffix, e.g. 1 234. Shared with the
+    /// payout field so both group the same way (#38).
+    static func grouped(_ value: Int) -> String {
+        moneyFormatter.string(from: NSNumber(value: value)) ?? String(value)
     }
 
     static func duration(_ interval: TimeInterval) -> String {
@@ -110,28 +152,16 @@ enum AppFormat {
     }
 
     static func time(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "HH:mm"
-        return formatter.string(from: date)
+        timeFormatter.string(from: date)
     }
 
     /// Exact timestamp in Hungary local time, including seconds.
     static func hungaryDateTime(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "yyyy. MMMM d., HH:mm:ss"
-        return formatter.string(from: date)
+        dateTimeFormatter.string(from: date)
     }
 
     static func hungaryTime(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "HH:mm:ss"
-        return formatter.string(from: date)
+        clockFormatter.string(from: date)
     }
 
     static func coordinate(_ coordinate: Coordinate) -> String {
@@ -139,51 +169,27 @@ enum AppFormat {
     }
 
     static func dayMonth(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "MMM d."
-        return formatter.string(from: date)
+        dayMonthFormatter.string(from: date)
     }
 
     static func weekday(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "EEEE"
-        return formatter.string(from: date).capitalized
+        weekdayFormatter.string(from: date).capitalized
     }
 
     static func monthYear(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "yyyy. MMMM"
-        return formatter.string(from: date).capitalized
+        monthYearFormatter.string(from: date).capitalized
     }
 
     static func fullDate(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "yyyy. MMMM d., EEEE"
-        return formatter.string(from: date).capitalized
+        fullDateFormatter.string(from: date).capitalized
     }
 
     static func weekdayLetter(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "EEE"
-        return formatter.string(from: date).capitalized
+        weekdayLetterFormatter.string(from: date).capitalized
     }
 
     static func hour(_ value: Double) -> String {
-        let formatter = NumberFormatter()
-        formatter.locale = locale
-        formatter.minimumFractionDigits = 0
-        formatter.maximumFractionDigits = 1
-        let number = formatter.string(from: NSNumber(value: value)) ?? "0"
+        let number = hourRateFormatter.string(from: NSNumber(value: value)) ?? "0"
         return "\(number) Ft/ó"
     }
 }

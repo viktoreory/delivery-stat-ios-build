@@ -4909,7 +4909,7 @@ function showMockBubble(signedIn) {
   mockBubbleTimer = setTimeout(() => bubble.classList.add('hidden'), signedIn ? 6000 : 10000);
 }
 
-function completeMockSignIn() {
+function completeMockSignIn(notice) {
   mockSignedIn = true;
   mockGateDone = true;
   localStorage.setItem('ds-mock-signed-in', '1');
@@ -4918,7 +4918,7 @@ function completeMockSignIn() {
   $('#authGate').classList.add('hidden');
   renderMockAuth();
   showMockBubble(true);
-  showToast('Sikeres bejelentkezés · szinkron aktív');
+  showToast(notice || 'Sikeres bejelentkezés · szinkron aktív');
 }
 
 function mockEmailAuth() {
@@ -5051,7 +5051,15 @@ document.addEventListener('click', event => {
       if (state.haptics) haptic();
       renderSettings();
       break;
-    case 'mockSignIn': completeMockSignIn(); break;
+    case 'mockSignIn': {
+      // The preview has no real provider behind these buttons: say so instead
+      // of implying that any provider login succeeds instantly (#39). The
+      // e-mail form's validation is deliberately skipped – a provider login
+      // does not use it.
+      const provider = button.dataset.provider === 'google' ? 'Google' : 'Apple';
+      completeMockSignIn(`Előnézet: szimulált ${provider}-belépés · szinkron aktív`);
+      break;
+    }
     case 'mockEmailAuth': mockEmailAuth(); break;
     case 'toggleMockSignUp':
       mockSignUp = !mockSignUp;

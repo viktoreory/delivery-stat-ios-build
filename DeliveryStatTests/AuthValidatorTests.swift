@@ -61,3 +61,35 @@ final class AuthValidatorTests: XCTestCase {
         XCTAssertNil(AuthValidator.passwordConfirmationError(password: "abcdefgh", confirmation: "abcdefgh"))
     }
 }
+
+/// Config values coming from `Secrets.xcconfig` (#25).
+final class ConfigValidationTests: XCTestCase {
+    func testExampleConfigValuesCountAsMissing() {
+        XCTAssertTrue(ConfigValidation.isPlaceholder("YOUR_"))
+        XCTAssertTrue(ConfigValidation.isPlaceholder("YOUR-IOS-CLIENT-ID.apps.googleusercontent.com"))
+        XCTAssertTrue(ConfigValidation.isPlaceholder("YOUR_SITEKEY"))
+        XCTAssertTrue(ConfigValidation.isPlaceholder("CHANGE_ME"))
+        XCTAssertTrue(ConfigValidation.isPlaceholder("XXXX-XXXX"))
+        XCTAssertTrue(ConfigValidation.isPlaceholder("$(SUPABASE_URL)"))
+        XCTAssertFalse(ConfigValidation.isPlaceholder("10000000-ffff-ffff-ffff-000000000001"))
+    }
+
+    func testGoogleClientIDMustLookLikeOne() {
+        XCTAssertFalse(ConfigValidation.isGoogleClientID("YOUR-IOS-CLIENT-ID.apps.googleusercontent.com"))
+        XCTAssertFalse(ConfigValidation.isGoogleClientID("1234.example.com"))
+        XCTAssertTrue(ConfigValidation.isGoogleClientID("1234-abc.apps.googleusercontent.com"))
+    }
+
+    func testCaptchaSiteKeyMustBeUUIDShaped() {
+        XCTAssertFalse(ConfigValidation.isCaptchaSiteKey("YOUR-SITEKEY"))
+        XCTAssertFalse(ConfigValidation.isCaptchaSiteKey("not-a-key"))
+        XCTAssertTrue(ConfigValidation.isCaptchaSiteKey("10000000-ffff-ffff-ffff-000000000001"))
+    }
+
+    func testSupabaseURLNeedsAHost() {
+        XCTAssertFalse(ConfigValidation.isHTTPURL(""))
+        XCTAssertFalse(ConfigValidation.isHTTPURL("YOUR-PROJECT"))
+        XCTAssertFalse(ConfigValidation.isHTTPURL("not a url"))
+        XCTAssertTrue(ConfigValidation.isHTTPURL("https://example.supabase.co"))
+    }
+}

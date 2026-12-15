@@ -262,14 +262,20 @@ enum Payout {
         return format(value)
     }
 
-    static func format(_ value: Int) -> String {
+    /// One cached formatter so the payout field groups exactly like the money
+    /// labels in the UI (#38). `ShiftEngine` is linked into the widget, which
+    /// cannot see the app's `AppFormat`, hence the locale duplicated here.
+    private static let groupingFormatter: NumberFormatter = {
         let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "hu_HU")
         formatter.numberStyle = .decimal
         formatter.usesGroupingSeparator = true
-        formatter.groupingSeparator = " "
-        formatter.groupingSize = 3
         formatter.maximumFractionDigits = 0
-        return formatter.string(from: NSNumber(value: value)) ?? String(value)
+        return formatter
+    }()
+
+    static func format(_ value: Int) -> String {
+        groupingFormatter.string(from: NSNumber(value: value)) ?? String(value)
     }
 }
 
