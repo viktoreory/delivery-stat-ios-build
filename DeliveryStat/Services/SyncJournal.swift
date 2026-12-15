@@ -44,7 +44,7 @@ struct SyncJournal: Codable {
         migratedUserIDs = try container.decodeIfPresent(Set<UUID>.self, forKey: .migratedUserIDs) ?? []
         lastUserID = try container.decodeIfPresent(UUID.self, forKey: .lastUserID)
         uploadedUpdatedAt = try container.decodeIfPresent([UUID: Date].self, forKey: .uploadedUpdatedAt) ?? [:]
-        localOnlyShiftIDs = try container.decodeIfPresent(Set<UUID>.self, forKey: .localOnlyShiftIDs) ?? [:]
+        localOnlyShiftIDs = try container.decodeIfPresent(Set<UUID>.self, forKey: .localOnlyShiftIDs) ?? []
     }
 }
 
