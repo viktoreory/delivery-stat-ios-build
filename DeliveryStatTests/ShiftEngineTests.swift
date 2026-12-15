@@ -138,10 +138,17 @@ final class ShiftEngineTests: XCTestCase {
         let id = UUID()
         let start = Date().addingTimeInterval(-3600)
 
+        // The same physical point, saved by both processes: mergeActive dedupes
+        // on TrackPoint.id, so the shared instance must survive only once.
+        let sharedPoint = TrackPoint(latitude: 47.50, longitude: 19.04, timestamp: start)
+        let newerPoint = TrackPoint(
+            latitude: 47.51,
+            longitude: 19.05,
+            timestamp: start.addingTimeInterval(60)
+        )
+
         var memoryShift = Shift(id: id, startDate: start)
-        memoryShift.points = [
-            TrackPoint(latitude: 47.50, longitude: 19.04, timestamp: start)
-        ]
+        memoryShift.points = [sharedPoint]
         var memory = SharedState()
         memory.activeShift = memoryShift
 
@@ -151,10 +158,7 @@ final class ShiftEngineTests: XCTestCase {
             startLatitude: 47.50,
             startLongitude: 19.04
         )
-        storedShift.points = [
-            TrackPoint(latitude: 47.50, longitude: 19.04, timestamp: start),
-            TrackPoint(latitude: 47.51, longitude: 19.05, timestamp: start.addingTimeInterval(60))
-        ]
+        storedShift.points = [sharedPoint, newerPoint]
         storedShift.events = [
             OrderEvent(kind: .pickup, coordinate: Coordinate(latitude: 47.51, longitude: 19.05), timestamp: start.addingTimeInterval(60))
         ]

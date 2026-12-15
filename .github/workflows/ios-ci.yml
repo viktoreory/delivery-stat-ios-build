@@ -74,6 +74,9 @@ jobs:
       - name: Run unit tests
         # Unit tests cover the pure logic (payout parsing, state merge, shared
         # store integrity, auth validation). They do not need secrets.
+        # Deliberately verbose (no -quiet): the console log must carry the
+        # XCTAssert failure messages, otherwise a red run only says "Failing
+        # tests:" and the actual expectation is invisible.
         run: |
           xcodebuild test \
             -project "$PROJECT" \
@@ -81,7 +84,6 @@ jobs:
             -configuration Debug \
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
             -derivedDataPath build \
-            -quiet \
             CODE_SIGNING_ALLOWED=NO
 
       - name: Build for device (Release, unsigned)
