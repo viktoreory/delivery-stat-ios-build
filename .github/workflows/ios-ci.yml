@@ -5,6 +5,14 @@ name: iOS build
 #
 # Free quota note: macOS runners bill at 10x minutes. The free private-repo
 # allowance (2,000 min/month) is therefore ~200 macOS minutes/month.
+#
+# Runner label: `macos-15` is the arm64 (M1, 3-core) standard image, and the
+# arm64 pool is heavily contended: two runs in a row were dropped after ~15 min
+# with "The job was not acquired by Runner of type hosted". `macos-15-intel`
+# is a separate x64 standard pool (4-core) with the same image family (Xcode
+# 16.0-16.3, iOS 18 simulators), still free on public repositories, and the
+# host architecture does not affect the builds: the simulator build is
+# arch-native, the device build targets arm64 regardless.
 
 on:
   push:
@@ -23,7 +31,8 @@ env:
 jobs:
   compile:
     name: Compile (no signing)
-    runs-on: macos-15
+    # Separate x64 pool: same Xcode/simulator set, far less queue contention.
+    runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +53,24 @@ jobs:
             -quiet \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Pick an available iPhone simulator
+        # Never hard-code the device name: the image's installed simulator set
+        # changes between runner image revisions. Print the inventory so a
+        # failure is diagnosable from the log alone, then export the UDID of
+        # the newest-preferred available iPhone.
+        run: |
+          xcrun simctl list devices available
+          UDID=$(xcrun simctl list devices available -j \
+            | jq -r '[.devices[][] | select(.name | startswith("iPhone"))]
+                     | (map(select(.name == "iPhone 16")) + .)
+                     | first | .udid')
+          if [ -z "$UDID" ] || [ "$UDID" = "null" ]; then
+            echo "No available iPhone simulator found." >&2
+            exit 1
+          fi
+          echo "Using simulator UDID: $UDID"
+          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
+
       - name: Run unit tests
         # Unit tests cover the pure logic (payout parsing, state merge, shared
         # store integrity, auth validation). They do not need secrets.
@@ -52,7 +79,7 @@ jobs:
             -project "$PROJECT" \
             -scheme "$SCHEME" \
             -configuration Debug \
-            -destination 'platform=iOS Simulator,name=iPhone 16' \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
             -derivedDataPath build \
             -quiet \
             CODE_SIGNING_ALLOWED=NO
@@ -86,7 +113,7 @@ jobs:
     name: Archive + export .ipa
     if: github.event_name == 'workflow_dispatch' && vars.IOS_SIGNING_ENABLED == 'true'
     needs: compile
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 45
     env:
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
