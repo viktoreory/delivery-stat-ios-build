@@ -219,6 +219,31 @@ final class ShiftEngineTests: XCTestCase {
         XCTAssertEqual(merged.activeShift?.distanceMeters, 900)
     }
 
+    func testMergeKeepsQuarantinedShiftsSeparate() {
+        let quarantined = Shift(
+            id: UUID(),
+            startDate: Date().addingTimeInterval(-7200),
+            endDate: Date().addingTimeInterval(-3600)
+        )
+        let memory = SharedState()
+        var stored = SharedState()
+        stored.quarantinedShifts = [quarantined]
+
+        // A stale store must not push another account's shift into the visible
+        // list, but it must not lose it either.
+        let merged = SharedStateMerge.merge(memory: memory, stored: stored)
+        XCTAssertEqual(merged.quarantinedShifts.map(\.id), [quarantined.id])
+        XCTAssertTrue(merged.shifts.isEmpty)
+
+        // Deleting it locally keeps it deleted.
+        let afterDelete = SharedStateMerge.merge(
+            memory: memory,
+            stored: stored,
+            locallyDeletedIDs: [quarantined.id]
+        )
+        XCTAssertTrue(afterDelete.quarantinedShifts.isEmpty)
+    }
+
     func testMergeTakesTheHigherChangeToken() {
         var memory = SharedState()
         memory.changeToken = 3

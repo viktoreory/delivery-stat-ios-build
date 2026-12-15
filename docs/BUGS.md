@@ -592,8 +592,9 @@ neki is kell saját manifest.
 **Súlyosság:** magas (adatkeveredés, néma szinkronhiba)
 **Hely:** `Services/SyncCoordinator.swift` – `handleSessionChange`
 (160–190. sor), `discardQuarantinedShifts` (247–257. sor);
-`Services/SyncJournal.swift` – `localOnlyShiftIDs`; `Services/AppState.swift` –
-`applySyncedShifts` (601–616. sor)
+`Services/SyncJournal.swift` - `localOnlyShiftIDs`; `Services/AppState.swift` -
+`applySyncedShifts` (601-616. sor)
+**Állapot:** javítva (2026-12-15)
 
 **Ok:** a #3 javítása a korábbi fiók sorait `localOnlyShiftIDs`-be teszi, de
 nem tárolja, melyik fiókhoz tartoznak:
@@ -621,6 +622,30 @@ nem tárolja, melyik fiókhoz tartoznak:
   vagy tedd külön „archívum" állapotba, amíg a felhasználó nem dönt.
 - Teszt: A → B → A váltás után A helyi módosítása felkerül a felhőbe, B
   felületén pedig nem jelenik meg A műszakja.
+
+**Javítás:** a karantén kikerült a journalból a közös állapotba, így egyetlen
+igazságforrás van, és a rejtés nem nézet-szűrés kérdése:
+- `SharedState.quarantinedShifts: [Shift]` – új, backward-compatible mező. Mivel
+  `allShifts` = `[activeShift] + shifts`, a karanténos műszakok **automatikusan**
+  nem jelennek meg az előzményekben, a statisztikában, a térképen és a
+  „műszakok száma" sorban sem.
+- `SyncJournal.localOwnerUserID: UUID?` – a karanténba tett sorok gazdája.
+  Belépéskor, ha `signedInUserID == localOwnerUserID`, a karantén **feloldódik**
+  (`AppState.restoreQuarantinedShifts`), és a `reconcileLocalShifts` a helyi
+  módosításokat dirty-nek jelöli, tehát felmennek a felhőbe. A döntés ilyenkor
+  `.reuseCurrentAccount`, nem történik vendég-migráció.
+- A pull/merge automatikusan gyógyít: ha egy karanténos id a **jelenlegi** user
+  felhőjében létezik (a lekérdezés RLS-sel user-re szűrt), a sor visszakerül a
+  látható listába. Ez fedi az A-ból B-be, majd C-be, majd vissza A-ba esetet is,
+  ahol a `localOwnerUserID` már a B-t mutatja.
+- Fiókváltáskor a futó műszak lezárul (`ShiftEngine.stopShift`) és a karanténba
+  kerül, mert a régi fiókhoz tartozik; így a B fiók nem kapja meg A aktív
+  útvonalát.
+- A `journal.localOnlyShiftIDs` csak legacy dekódolásra maradt (schema < 2), a
+  `JournalMigration` egyszer átmozgatja a state-be.
+- Tesztek: `testMergeKeepsQuarantinedShiftsSeparate`,
+  `testLegacyJournalMovesTheQuarantineAndSeedsTheStamps`,
+  `testMigrationRunsOnlyOnce`.
 
 ---
 
@@ -979,8 +1004,9 @@ jelezze a „nincs pozíció” állapotot.
 ### 41. Frissítés után minden lezárt műszak újra feltöltődik
 
 **Súlyosság:** alacsony-közepes (adatforgalom, lassú szinkron)
-**Hely:** `Services/SyncCoordinator.swift` – `reconcileLocalShifts`
-(226–240. sor)
+**Hely:** `Services/SyncCoordinator.swift` - `reconcileLocalShifts`
+(226-240. sor)
+**Állapot:** javítva (2026-12-15)
 
 **Ok:** az `uploadedUpdatedAt` új journal-mező. A korábbi verzióról frissítő
 felhasználónál a mező üres, ezért a `reconcileLocalShifts` minden lezárt
@@ -994,6 +1020,23 @@ hosszú előzménynél ez több száz kérés és nagy adatforgalom lehet.
   `journal.schemaVersion`-t.
 - A migráció után a widget által hidegen létrehozott műszakokat a
   `reconcileLocalShifts` úgyis megtalálja.
+
+**Javítás:**
+- Új `SyncJournal.schemaVersion` (`currentSchemaVersion = 2`); a mező nélküli
+  fájl 0-ként dekódolódik, tehát a migráció pontosan egyszer fut.
+- `JournalMigration.migrate(_:localShiftStamps:)` tiszta függvény: ha
+  `lastSyncedAt != nil` és a `uploadedUpdatedAt` üres, a helyi lezárt műszakok
+  `syncTimestamp`-jét beírja feltöltöttként – így a frissítés utáni első
+  szinkron nem tölti fel újra a teljes előzményt.
+- A migráció hívása a `SyncCoordinator.bind(appState:accountStore:)`-ban, egyszer
+  (`didBind`), a session-kezelés előtt; utána `SyncJournalStore.save`.
+- Ha még sosem volt szinkron (`lastSyncedAt == nil`), nem lesz minden „feltöltött",
+  mert akkor tényleg mindent fel kell tölteni.
+- A widget által hidegen létrehozott műszakokat továbbra is a
+  `reconcileLocalShifts` találja meg (a stamp nem egyezik a felhővel).
+- Tesztek: `testLegacyJournalMovesTheQuarantineAndSeedsTheStamps`,
+  `testMigrationWithoutAnySyncHistoryDoesNotPretendRowsAreUploaded`,
+  `testMigrationRunsOnlyOnce`.
 
 ---
 

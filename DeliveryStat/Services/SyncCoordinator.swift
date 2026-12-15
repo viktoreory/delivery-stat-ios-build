@@ -28,9 +28,6 @@ final class SyncCoordinator: ObservableObject {
     @Published private(set) var status: Status = .disabled
     @Published private(set) var progress: Double?
     @Published private(set) var lastSyncedAt: Date?
-    /// Number of shifts left on the device by a previous account. They are
-    /// visible locally but never uploaded to the current account.
-    @Published private(set) var quarantinedShiftCount = 0
 
     private let client: SupabaseClient?
     private weak var appState: AppState?
@@ -46,7 +43,6 @@ final class SyncCoordinator: ObservableObject {
         self.client = client
         journal = SyncJournalStore.load()
         lastSyncedAt = journal.lastSyncedAt
-        quarantinedShiftCount = journal.localOnlyShiftIDs.count
     }
 
     var isConfigured: Bool { client != nil }
@@ -59,6 +55,10 @@ final class SyncCoordinator: ObservableObject {
 
         guard !didBind else { return }
         didBind = true
+
+        // One-time journal upgrade: hand the legacy quarantine over to the
+        // shared state and seed the per-row stamps.
+        migrateJournal(appState: appState)
 
         appState.syncShiftChanged = { [weak self] id in
             _ = Task { @MainActor [weak self] in
@@ -106,10 +106,6 @@ final class SyncCoordinator: ObservableObject {
     }
 
     func markDirty(_ id: UUID) {
-        // Rows left behind by another account are device-only: editing them
-        // must never upload them into the current account.
-        guard !journal.localOnlyShiftIDs.contains(id) else { return }
-
         journal.dirtyShiftIDs.insert(id)
         journal.deletedShiftIDs.removeValue(forKey: id)
         SyncJournalStore.save(journal)
@@ -117,31 +113,16 @@ final class SyncCoordinator: ObservableObject {
 
     func markDeleted(_ id: UUID) {
         journal.dirtyShiftIDs.remove(id)
-
-        if journal.localOnlyShiftIDs.contains(id) {
-            // A local-only row has no cloud counterpart for this account.
-            journal.localOnlyShiftIDs.remove(id)
-            SyncJournalStore.save(journal)
-            refreshQuarantinedCount()
-            return
-        }
-
         journal.deletedShiftIDs[id] = Date()
         SyncJournalStore.save(journal)
     }
 
     func markAllDeleted(_ ids: Set<UUID>) {
         for id in ids {
-            if journal.localOnlyShiftIDs.contains(id) {
-                // No cloud counterpart for the current account.
-                journal.localOnlyShiftIDs.remove(id)
-                continue
-            }
             journal.dirtyShiftIDs.remove(id)
             journal.deletedShiftIDs[id] = Date()
         }
         SyncJournalStore.save(journal)
-        refreshQuarantinedCount()
     }
 
     // MARK: Auth changes
@@ -155,7 +136,7 @@ final class SyncCoordinator: ObservableObject {
 
         let userID = session.user.id
         let previousUserID = journal.lastUserID
-        let decision = AccountSwitchPolicy.decision(
+        var decision = AccountSwitchPolicy.decision(
             signedInUserID: userID,
             previousUserID: previousUserID,
             hasMigratedBefore: !journal.migratedUserIDs.isEmpty
@@ -171,27 +152,54 @@ final class SyncCoordinator: ObservableObject {
             journal.lastSyncedAt = nil
             lastSyncedAt = nil
 
-            switch decision {
-            case .quarantineLocalData:
-                // The rows on this device belong to another account. Keep them
-                // local, but never upload them into this account: the dirty
-                // queue is dropped and the ids are quarantined.
-                let localIDs = Set(appState?.state.shifts.map { $0.id } ?? [])
-                journal.localOnlyShiftIDs.formUnion(localIDs)
+            if journal.localOwnerUserID == userID {
+                // A -> B -> A: the quarantined rows belong to this account, so
+                // hand them back. They are then reconciled against the cloud
+                // like any other local shift, which is what makes a local edit
+                // made before the switch reach the cloud instead of being lost.
+                decision = .reuseCurrentAccount
+                appState?.restoreQuarantinedShifts()
+                journal.localOwnerUserID = nil
                 journal.dirtyShiftIDs = []
-            case .migrateGuestData, .reuseCurrentAccount:
-                journal.localOnlyShiftIDs = []
+            } else {
+                switch decision {
+                case .quarantineLocalData:
+                    // The rows on this device belong to another account. Keep
+                    // them local, but never upload them into this account: the
+                    // dirty queue is dropped and the shifts leave the visible
+                    // list.
+                    appState?.quarantineAllLocalShifts()
+                    journal.localOwnerUserID = previousUserID
+                    journal.dirtyShiftIDs = []
+                case .migrateGuestData, .reuseCurrentAccount:
+                    journal.localOwnerUserID = nil
+                }
             }
 
             SyncJournalStore.save(journal)
         }
 
-        refreshQuarantinedCount()
-
         status = .idle
         Task { [weak self] in
             await self?.syncAfterSignIn(userID: userID, decision: decision)
         }
+    }
+
+    /// One-time upgrade of the journal. Runs once, right after binding.
+    private func migrateJournal(appState: AppState) {
+        let stamps = Dictionary(
+            appState.state.shifts.map { ($0.id, $0.syncTimestamp) },
+            uniquingKeysWith: { _, newest in newest }
+        )
+
+        let (migrated, quarantineIDs) = JournalMigration.migrate(journal, localShiftStamps: stamps)
+        journal = migrated
+
+        if !quarantineIDs.isEmpty {
+            appState.quarantineShifts(ids: quarantineIDs)
+        }
+
+        SyncJournalStore.save(journal)
     }
 
     private func syncAfterSignIn(userID: UUID, decision: AccountSwitchPolicy.Decision) async {
@@ -219,7 +227,7 @@ final class SyncCoordinator: ObservableObject {
         guard let appState else { return }
 
         var changed = false
-        for shift in appState.state.shifts where !journal.localOnlyShiftIDs.contains(shift.id) {
+        for shift in appState.state.shifts {
             if journal.uploadedUpdatedAt[shift.id] != shift.syncTimestamp {
                 journal.dirtyShiftIDs.insert(shift.id)
                 changed = true
@@ -233,28 +241,24 @@ final class SyncCoordinator: ObservableObject {
 
     private func markAllClosedShiftsDirty() {
         guard let appState else { return }
-        for shift in appState.state.shifts where !journal.localOnlyShiftIDs.contains(shift.id) {
+        for shift in appState.state.shifts {
             journal.dirtyShiftIDs.insert(shift.id)
         }
     }
 
     // MARK: Quarantined local data
 
-    private func refreshQuarantinedCount() {
-        quarantinedShiftCount = journal.localOnlyShiftIDs.count
-    }
-
     /// Deletes the shifts left behind by a previous account. They were never
     /// uploaded to the current account, so no tombstones are needed.
     func discardQuarantinedShifts() {
-        let ids = journal.localOnlyShiftIDs
+        guard let appState else { return }
+        let ids = Set(appState.state.quarantinedShifts.map(\.id))
         guard !ids.isEmpty else { return }
 
-        appState?.discardLocalShifts(ids: ids)
-        journal.localOnlyShiftIDs = []
+        appState.discardLocalShifts(ids: ids)
+        journal.localOwnerUserID = nil
         journal.dirtyShiftIDs.subtract(ids)
         SyncJournalStore.save(journal)
-        refreshQuarantinedCount()
     }
 
     /// Drops all local sync bookkeeping. Used after the account (and its cloud
@@ -263,7 +267,6 @@ final class SyncCoordinator: ObservableObject {
     func clearJournal() {
         journal = SyncJournal()
         SyncJournalStore.clear()
-        quarantinedShiftCount = 0
         lastSyncedAt = nil
         status = .disabled
     }
@@ -361,15 +364,10 @@ final class SyncCoordinator: ObservableObject {
         let dirty = journal.dirtyShiftIDs
         guard !dirty.isEmpty else { return }
 
-        // Rows from a previous account are never uploaded.
-        for id in journal.localOnlyShiftIDs {
-            journal.dirtyShiftIDs.remove(id)
-        }
-
+        // Quarantined shifts are not in `state.shifts`, so they can never be
+        // selected here: the filter below is the only gate needed.
         let shifts = appState.state.shifts.filter {
-            dirty.contains($0.id)
-                && $0.endDate != nil
-                && !journal.localOnlyShiftIDs.contains($0.id)
+            dirty.contains($0.id) && $0.endDate != nil
         }
 
         // Remove IDs that no longer exist locally (for example a reset).
@@ -435,6 +433,23 @@ final class SyncCoordinator: ObservableObject {
 
     private func merge(_ remoteRows: [RemoteShift]) {
         guard let appState else { return }
+
+        // The query is scoped to the signed-in user, so a remote row proves the
+        // shift belongs to the current account: a quarantined local copy with
+        // the same id is not foreign after all, hand it back before merging.
+        let remoteIDs = Set(remoteRows.map(\.id))
+        let healedIDs = Set(
+            appState.state.quarantinedShifts
+                .filter { remoteIDs.contains($0.id) && $0.endDate != nil }
+                .map(\.id)
+        )
+        if !healedIDs.isEmpty {
+            appState.restoreQuarantinedShifts(ids: healedIDs)
+            if appState.state.quarantinedShifts.isEmpty {
+                journal.localOwnerUserID = nil
+                SyncJournalStore.save(journal)
+            }
+        }
 
         let activeID = appState.state.activeShift?.id
         var byID = Dictionary(
