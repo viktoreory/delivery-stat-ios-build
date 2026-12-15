@@ -147,14 +147,15 @@ DeliveryStat/
 ├── DeliveryStat/
 │   ├── DeliveryStatApp.swift       # App entry, environment injection
 │   ├── RootView.swift              # Four Hungarian tabs + sync bubble
-│   ├── Theme.swift                 # Palette, formatters, glass surfaces
+│   ├── Theme.swift                 # Palette, cached formatters, glass surfaces
 │   ├── Components.swift            # Headers, badges, metric tiles, rows
+│   ├── PrivacyInfo.xcprivacy       # Required-reason manifest (UserDefaults)
 │   ├── Services/
 │   │   ├── AppState.swift          # Core Location, permissions, persistence
-│   │   ├── SupabaseConfig.swift    # Info.plist -> Supabase client
+│   │   ├── SupabaseConfig.swift    # Info.plist -> Supabase client + validation
 │   │   ├── AccountStore.swift      # Session + auth operations
-│   │   ├── SyncCoordinator.swift   # Local <-> Supabase sync
-│   │   ├── SyncJournal.swift       # Dirty/deleted/pull bookkeeping
+│   │   ├── SyncCoordinator.swift   # Local <-> Supabase sync, account quarantine
+│   │   ├── SyncJournal.swift       # Dirty/deleted/pull bookkeeping, migration
 │   │   ├── RemoteShift.swift       # PostgREST row mapping
 │   │   ├── GoogleSignInCoordinator.swift
 │   │   ├── CaptchaService.swift
@@ -184,8 +185,15 @@ DeliveryStat/
 ├── DeliveryStatWidget/
 │   ├── DeliveryStatWidget.swift    # Small/medium widget layouts
 │   ├── WidgetIntents.swift         # Interactive App Intents
+│   ├── PrivacyInfo.xcprivacy       # Required-reason manifest (UserDefaults)
 │   ├── Info.plist
 │   └── DeliveryStatWidget.entitlements
+├── DeliveryStatTests/              # Unit tests, run by the CI job
+│   ├── AuthValidatorTests.swift    # + ConfigValidationTests
+│   ├── PayoutTests.swift
+│   ├── ShiftEngineTests.swift
+│   ├── SharedStoreTests.swift
+│   └── SyncJournalTests.swift
 ├── Config/
 │   ├── Base.xcconfig
 │   └── Secrets.example.xcconfig
@@ -196,9 +204,11 @@ DeliveryStat/
 │   ├── index.html                  # Interactive browser mock
 │   └── districts.js                # Simplified OSM district boundaries
 ├── docs/
+│   ├── BUGS.md                     # Audit findings and their status
 │   ├── IOS_BUILD_SHIP.md
 │   ├── PHASE0_SETUP.md
 │   └── SUPABASE_SYNC_DEPLOY.md
+├── .github/workflows/ios-ci.yml    # xcodebuild build + test on macOS
 └── scripts/                        # Archive, icon, GitHub helpers
 ```
 

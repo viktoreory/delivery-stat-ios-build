@@ -63,7 +63,20 @@ supabase secrets set \
 
 A függvény a hívó JWT-jét ellenőrzi, majd service role-lal törli az auth
 usert. A `shifts.user_id` FK `on delete cascade`, ezért a felhasználó sorai is
-törlődnek. Az app a helyi műszakokat szándékosan megtartja.
+törlődnek. A fiók törlésekor az app a **helyi** műszakokat is törli
+(`AppState.clearLocalShifts`), hogy ne öröklődjenek a következő fiókhoz; a más
+fióktól származó, karanténban lévő sorok szintén törlődnek.
+
+A függvény csak `POST`-ot fogad el (minden más `405`), a CORS nem `*`:
+`ALLOWED_ORIGIN` beállítása nélkül egyáltalán nincs `Access-Control-Allow-Origin`
+fejléc, mert az iOS app natív kliens (nincs Origin). Böngészős kliens esetén:
+
+```bash
+supabase secrets set ALLOWED_ORIGIN=https://<sajat-origin>
+```
+
+A törlések naplózva vannak (`console.log`, `event: "delete-account"`, user id +
+időbélyeg) – a Supabase Function logs-ban látszanak.
 
 ## 4. Auth beállítások (emlékeztető)
 
@@ -85,10 +98,20 @@ törlődnek. Az app a helyi műszakokat szándékosan megtartja.
 - Lezárt műszak létrejötte/módosítása dirty jelölést kap.
 - Törlés soft delete + tombstone.
 - Sync sorrend: tombstone push → remote pull/merge → dirty push.
-- Konfliktus: a frissebb `updated_at` nyer; egyezésnél a remote.
+- Konfliktus: **egy óra, egy időskála**. A szerver `updated_at`-jét a trigger
+  a saját órájával írja felül, ezért a merge nem a szerver-időbélyeget
+  hasonlítja a helyihez: a journal `uploadedUpdatedAt[id]` mezője tárolja,
+  milyen helyi `updatedAt`-et ismer már a felhő. Ha a helyi stamp ettől
+  eltér, a helyi a frissebb; ha egyezik, a remote nyer. Óraeltérés így nem tud
+  rossz győztest választani.
 - A pull lapozott (40 sor), a route is a sorban utazik 1.0-ban.
 - Hiba esetén a státusz `.error`, a Beállításokban látszik; foregroundon és a
   „Most szinkronizál” gombbal újrapróbálható.
+- Fiókváltás: az első fióknál a vendég-adatok felmennek; minden későbbi
+  fióknál a helyi műszakok **karanténba** kerülnek (`SharedState.
+  quarantinedShifts`), nem jelennek meg a felületen és nem mennek fel a
+  felhőbe. Ha visszalép az eredeti fiók (A → B → A), a karantén feloldódik; a
+  pull akkor is feloldja, ha a sor a jelenlegi fiók felhőjében létezik.
 
 ## 6. Gyors ellenőrzés két tesztuserrel
 
