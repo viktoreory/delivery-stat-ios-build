@@ -672,21 +672,51 @@ final class AppState: NSObject, ObservableObject {
 
     private func handle(locations: [CLLocation]) {
         guard !isDevMode else { return }
-        guard let location = locations.last else { return }
-        guard location.horizontalAccuracy >= 0, location.horizontalAccuracy <= 65 else { return }
-        guard abs(location.timestamp.timeIntervalSinceNow) < 45 else { return }
+        guard !locations.isEmpty else { return }
 
-        currentLocation = location
+        // iOS delivers a batch after the app was in the background (or when
+        // updates were deferred). Handling only `locations.last` drops the
+        // intermediate samples: the map shows one straight jump and the
+        // distance is under-measured, because `appendPoint` sums the distance
+        // between consecutive points.
+        let usable = locations
+            .filter { $0.horizontalAccuracy >= 0 && $0.horizontalAccuracy <= 65 }
+            // A fix from the future means the device clock is off; a small
+            // slack keeps a slightly ahead clock working.
+            .filter { $0.timestamp.timeIntervalSinceNow < 5 }
+            // The batch is not guaranteed to be ordered.
+            .sorted { $0.timestamp < $1.timestamp }
 
-        let coordinate = Coordinate(
-            latitude: location.coordinate.latitude,
-            longitude: location.coordinate.longitude
-        )
+        guard let newest = usable.last else { return }
+        let newestIsFresh = abs(newest.timestamp.timeIntervalSinceNow) < 45
 
         if state.activeShift != nil {
-            ShiftEngine.appendPoint(state: &state, coordinate: coordinate, date: location.timestamp)
-        } else {
-            state.lastLocation = TrackPoint(coordinate: coordinate, timestamp: location.timestamp)
+            ShiftEngine.appendPoints(
+                state: &state,
+                samples: usable.map { location in
+                    (
+                        coordinate: Coordinate(
+                            latitude: location.coordinate.latitude,
+                            longitude: location.coordinate.longitude
+                        ),
+                        date: location.timestamp
+                    )
+                }
+            )
+        } else if newestIsFresh {
+            // Only a fresh fix may become the "current position": a cached
+            // replay from hours ago would put the marker in the wrong place.
+            state.lastLocation = TrackPoint(
+                coordinate: Coordinate(
+                    latitude: newest.coordinate.latitude,
+                    longitude: newest.coordinate.longitude
+                ),
+                timestamp: newest.timestamp
+            )
+        }
+
+        if newestIsFresh {
+            currentLocation = newest
         }
 
         persist(force: false)
