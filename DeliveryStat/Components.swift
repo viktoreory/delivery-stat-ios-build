@@ -88,17 +88,23 @@ struct FilterChip: View {
     var body: some View {
         Text(title)
             .font(.system(size: 12, weight: .semibold, design: .rounded))
-            .foregroundStyle(isSelected ? AppTheme.background : AppTheme.textSecondary)
+            .foregroundStyle(isSelected ? AppTheme.textPrimary : AppTheme.textSecondary)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .background(
-                Capsule()
-                    .fill(isSelected ? AppTheme.green : AppTheme.surface)
+                GlassBackground(
+                    cornerRadius: 999,
+                    tint: isSelected ? AppTheme.green : AppTheme.textSecondary
+                )
             )
             .overlay(
                 Capsule()
-                    .stroke(isSelected ? Color.clear : AppTheme.border, lineWidth: 1)
+                    .stroke(
+                        isSelected ? AppTheme.green.opacity(0.46) : Color.white.opacity(0.12),
+                        lineWidth: 1
+                    )
             )
+            .shadow(color: .black.opacity(0.16), radius: 6, y: 3)
     }
 }
 
@@ -201,59 +207,10 @@ struct SettingsRow: View {
     }
 }
 
-struct StaticSwitch: View {
-    let isOn: Bool
-
-    var body: some View {
-        ZStack(alignment: isOn ? .trailing : .leading) {
-            Capsule()
-                .fill(isOn ? AppTheme.green : AppTheme.surfaceRaised)
-                .frame(width: 44, height: 26)
-
-            Circle()
-                .fill(isOn ? AppTheme.background : AppTheme.textSecondary)
-                .frame(width: 20, height: 20)
-                .padding(3)
-        }
-        .accessibilityHidden(true)
-    }
-}
-
 struct Hairline: View {
     var body: some View {
         Rectangle()
             .fill(AppTheme.border.opacity(0.7))
             .frame(height: 1)
-    }
-}
-
-// MARK: - Search
-
-struct SearchBarPlaceholder: View {
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 14, weight: .semibold))
-
-            Text("Search deliveries, dates or IDs")
-                .font(.system(size: 13, weight: .medium, design: .rounded))
-
-            Spacer()
-
-            Image(systemName: "line.3.horizontal.decrease")
-                .font(.system(size: 13, weight: .semibold))
-        }
-        .foregroundStyle(AppTheme.textTertiary)
-        .padding(.horizontal, 16)
-        .frame(height: 48)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(AppTheme.surface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(AppTheme.border.opacity(0.75), lineWidth: 1)
-        )
-        .accessibilityLabel("Search deliveries placeholder")
     }
 }

@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - Tabs
 
 enum AppTab: String, CaseIterable, Identifiable {
-    case home
+    case map
     case history
     case statistics
     case settings
@@ -12,16 +12,16 @@ enum AppTab: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .home: return "Home"
-        case .history: return "History"
-        case .statistics: return "Statistics"
-        case .settings: return "Settings"
+        case .map: return "Térkép"
+        case .history: return "Előzmények"
+        case .statistics: return "Statisztika"
+        case .settings: return "Beállítások"
         }
     }
 
     var icon: String {
         switch self {
-        case .home: return "house"
+        case .map: return "map"
         case .history: return "clock.arrow.circlepath"
         case .statistics: return "chart.bar"
         case .settings: return "slider.horizontal.3"
@@ -30,7 +30,7 @@ enum AppTab: String, CaseIterable, Identifiable {
 
     var selectedIcon: String {
         switch self {
-        case .home: return "house.fill"
+        case .map: return "map.fill"
         case .history: return "clock.fill"
         case .statistics: return "chart.bar.fill"
         case .settings: return "slider.horizontal.3"
@@ -41,7 +41,14 @@ enum AppTab: String, CaseIterable, Identifiable {
 // MARK: - Root
 
 struct RootView: View {
-    @State private var selectedTab: AppTab = .home
+    @EnvironmentObject private var accountStore: AccountStore
+    @EnvironmentObject private var syncCoordinator: SyncCoordinator
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var selectedTab: AppTab = .map
+    @State private var showSyncBubble = false
+    @State private var didPresentBubble = false
+    @State private var bubbleDismissTask: Task<Void, Never>?
 
     var body: some View {
         ZStack {
@@ -57,14 +64,79 @@ struct RootView: View {
                     .padding(.bottom, 6)
             }
         }
+        .overlay(alignment: .top) {
+            if showSyncBubble {
+                SyncStatusBubble(isSignedIn: accountStore.isSignedIn) {
+                    dismissBubble()
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .zIndex(20)
+            }
+        }
         .preferredColorScheme(.dark)
+        .task {
+            await presentLaunchBubbleIfNeeded()
+        }
+        .onDisappear {
+            bubbleDismissTask?.cancel()
+        }
+    }
+
+    // MARK: Launch bubble
+
+    @MainActor
+    private func presentLaunchBubbleIfNeeded() async {
+        guard !didPresentBubble else { return }
+        didPresentBubble = true
+
+        while accountStore.isRestoring {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+
+        try? await Task.sleep(nanoseconds: 350_000_000)
+        guard !Task.isCancelled else { return }
+
+        showBubble()
+
+        let seconds: UInt64 = accountStore.isSignedIn ? 6 : 10
+        bubbleDismissTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+            guard !Task.isCancelled else { return }
+            dismissBubble()
+        }
+    }
+
+    @MainActor
+    private func showBubble() {
+        if reduceMotion {
+            showSyncBubble = true
+        } else {
+            withAnimation(.easeOut(duration: 0.28)) {
+                showSyncBubble = true
+            }
+        }
+    }
+
+    @MainActor
+    private func dismissBubble() {
+        bubbleDismissTask?.cancel()
+
+        if reduceMotion {
+            showSyncBubble = false
+        } else {
+            withAnimation(.easeInOut(duration: 0.22)) {
+                showSyncBubble = false
+            }
+        }
     }
 
     @ViewBuilder
     private var currentPage: some View {
         switch selectedTab {
-        case .home:
-            HomeView()
+        case .map:
+            MapView()
         case .history:
             HistoryView()
         case .statistics:
@@ -95,14 +167,15 @@ struct CustomTabBar: View {
 
                         Text(tab.title)
                             .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                     .foregroundStyle(selection == tab ? AppTheme.amber : AppTheme.textTertiary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 9)
                     .background {
                         if selection == tab {
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .fill(AppTheme.amber.opacity(0.10))
+                            GlassBackground(cornerRadius: 18, tint: AppTheme.amber)
                         }
                     }
                     .contentShape(Rectangle())
@@ -114,13 +187,11 @@ struct CustomTabBar: View {
         }
         .padding(6)
         .background(
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(AppTheme.surface.opacity(0.97))
-                .shadow(color: .black.opacity(0.28), radius: 20, y: 8)
+            GlassBackground(cornerRadius: 26, tint: AppTheme.amber)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .stroke(AppTheme.border.opacity(0.8), lineWidth: 1)
+                .stroke(AppTheme.amber.opacity(0.18), lineWidth: 1)
         )
     }
 }
@@ -129,4 +200,7 @@ struct CustomTabBar: View {
 
 #Preview {
     RootView()
+        .environmentObject(AppState())
+        .environmentObject(AccountStore(client: nil))
+        .environmentObject(SyncCoordinator(client: nil))
 }

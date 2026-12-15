@@ -1,0 +1,245 @@
+import XCTest
+@testable import DeliveryStat
+
+final class ShiftEngineTests: XCTestCase {
+    func testStartAndStopMovesTheShiftIntoTheClosedList() {
+        var state = SharedState()
+        let start = Date().addingTimeInterval(-3600)
+
+        let shift = ShiftEngine.startShift(
+            state: &state,
+            at: Coordinate(latitude: 47.4979, longitude: 19.0402),
+            date: start
+        )
+        XCTAssertEqual(state.activeShift?.id, shift.id)
+        XCTAssertEqual(state.changeToken, 1)
+
+        let closed = ShiftEngine.stopShift(state: &state, at: start.addingTimeInterval(3600))
+        XCTAssertEqual(closed?.id, shift.id)
+        XCTAssertNil(state.activeShift)
+        XCTAssertEqual(state.shifts.count, 1)
+        XCTAssertEqual(state.changeToken, 2)
+    }
+
+    func testAddEventWithoutAnyLocationReturnsNil() {
+        var state = SharedState()
+        ShiftEngine.startShift(state: &state, at: nil)
+
+        // No GPS fix yet: the widget/UI must be able to tell this apart from
+        // "an event was recorded".
+        XCTAssertNil(ShiftEngine.addEvent(state: &state, kind: .pickup, at: nil))
+    }
+
+    // MARK: Merge
+
+    func testMergeKeepsAWidgetClosedShiftTheAppDoesNotKnow() {
+        let appShift = Shift(
+            id: UUID(),
+            startDate: Date().addingTimeInterval(-7200),
+            endDate: Date().addingTimeInterval(-3600)
+        )
+        let widgetShift = Shift(
+            id: UUID(),
+            startDate: Date().addingTimeInterval(-1800),
+            endDate: Date()
+        )
+
+        var memory = SharedState()
+        memory.shifts = [appShift]
+
+        var stored = SharedState()
+        stored.shifts = [widgetShift]
+        // The widget wrote after the app's last save.
+        stored.changeToken = 1
+
+        let merged = SharedStateMerge.merge(memory: memory, stored: stored)
+
+        XCTAssertEqual(Set(merged.shifts.map { $0.id }), Set([appShift.id, widgetShift.id]))
+    }
+
+    func testMergeAdoptsTheShiftTheWidgetJustClosed() {
+        let id = UUID()
+        let start = Date().addingTimeInterval(-3600)
+
+        var memory = SharedState()
+        memory.activeShift = Shift(id: id, startDate: start)
+
+        var stored = SharedState()
+        stored.shifts = [Shift(id: id, startDate: start, endDate: Date())]
+        stored.changeToken = memory.changeToken + 1
+
+        let merged = SharedStateMerge.merge(memory: memory, stored: stored)
+
+        XCTAssertNil(merged.activeShift)
+        XCTAssertEqual(merged.shifts.map { $0.id }, [id])
+    }
+
+    func testMergeDoesNotResurrectALocallyDeletedShift() {
+        let id = UUID()
+
+        var memory = SharedState()
+        memory.changeToken = 6
+
+        var stored = SharedState()
+        stored.shifts = [Shift(id: id, startDate: Date(), endDate: Date())]
+        stored.changeToken = 6
+
+        let merged = SharedStateMerge.merge(
+            memory: memory,
+            stored: stored,
+            locallyDeletedIDs: [id]
+        )
+        XCTAssertTrue(merged.shifts.isEmpty)
+    }
+
+    func testMergeDoesNotResurrectTheActiveShiftTheUserJustStopped() {
+        let id = UUID()
+        let start = Date().addingTimeInterval(-3600)
+
+        var memory = SharedState()
+        memory.shifts = [Shift(id: id, startDate: start, endDate: Date())]
+        memory.changeToken = 4
+
+        // Stale file: the shift is still the active one there.
+        var stored = SharedState()
+        stored.activeShift = Shift(id: id, startDate: start)
+        stored.changeToken = 3
+
+        let merged = SharedStateMerge.merge(memory: memory, stored: stored)
+
+        XCTAssertNil(merged.activeShift)
+        XCTAssertEqual(merged.shifts.map { $0.id }, [id])
+    }
+
+    func testMergePicksTheNewerVersionOfTheSameClosedShift() {
+        let id = UUID()
+        let older = Shift(
+            id: id,
+            startDate: Date().addingTimeInterval(-7200),
+            endDate: Date().addingTimeInterval(-3600),
+            payout: 1_000,
+            updatedAt: Date().addingTimeInterval(-3600)
+        )
+        var newer = older
+        newer.payout = 9_000
+        newer.updatedAt = Date()
+
+        var memory = SharedState()
+        memory.shifts = [older]
+        var stored = SharedState()
+        stored.shifts = [newer]
+
+        let merged = SharedStateMerge.merge(memory: memory, stored: stored)
+        XCTAssertEqual(merged.shifts.count, 1)
+        XCTAssertEqual(merged.shifts[0].payout, 9_000)
+    }
+
+    func testMergeUnionsPointsAndEventsOfTheActiveShift() {
+        let id = UUID()
+        let start = Date().addingTimeInterval(-3600)
+
+        var memoryShift = Shift(id: id, startDate: start)
+        memoryShift.points = [
+            TrackPoint(latitude: 47.50, longitude: 19.04, timestamp: start)
+        ]
+        var memory = SharedState()
+        memory.activeShift = memoryShift
+
+        var storedShift = Shift(
+            id: id,
+            startDate: start,
+            startLatitude: 47.50,
+            startLongitude: 19.04
+        )
+        storedShift.points = [
+            TrackPoint(latitude: 47.50, longitude: 19.04, timestamp: start),
+            TrackPoint(latitude: 47.51, longitude: 19.05, timestamp: start.addingTimeInterval(60))
+        ]
+        storedShift.events = [
+            OrderEvent(kind: .pickup, coordinate: Coordinate(latitude: 47.51, longitude: 19.05), timestamp: start.addingTimeInterval(60))
+        ]
+        storedShift.distanceMeters = 900
+        var stored = SharedState()
+        stored.activeShift = storedShift
+
+        let merged = SharedStateMerge.merge(memory: memory, stored: stored)
+
+        XCTAssertEqual(merged.activeShift?.id, id)
+        XCTAssertEqual(merged.activeShift?.points.count, 2)
+        XCTAssertEqual(merged.activeShift?.events.count, 1)
+        XCTAssertEqual(merged.activeShift?.distanceMeters, 900)
+    }
+
+    func testMergeTakesTheHigherChangeToken() {
+        var memory = SharedState()
+        memory.changeToken = 3
+        var stored = SharedState()
+        stored.changeToken = 11
+
+        XCTAssertEqual(SharedStateMerge.merge(memory: memory, stored: stored).changeToken, 11)
+        XCTAssertEqual(SharedStateMerge.merge(memory: stored, stored: memory).changeToken, 11)
+    }
+
+    // MARK: One-clock merge decisions (#7)
+
+    func testLocalEditAfterTheLastObservationWins() {
+        let observed = Date().addingTimeInterval(-60)
+        let localEdit = Date()
+
+        XCTAssertFalse(
+            ShiftMerge.shouldTakeRemote(
+                localUpdatedAt: localEdit,
+                uploadedUpdatedAt: observed,
+                remoteUpdatedAt: Date().addingTimeInterval(-3600)
+            )
+        )
+    }
+
+    func testRemoteWinsWhenTheLocalRowPredatesTheObservation() {
+        let observed = Date()
+        let localEdit = observed.addingTimeInterval(-600)
+
+        XCTAssertTrue(
+            ShiftMerge.shouldTakeRemote(
+                localUpdatedAt: localEdit,
+                uploadedUpdatedAt: observed,
+                remoteUpdatedAt: Date()
+            )
+        )
+    }
+
+    func testServerClockSkewCannotOverrideTheObservation() {
+        // The server clock runs a day ahead; the device edited the row a minute
+        // after the last pull. Comparing timestamps directly would pick the
+        // remote row, the observation-based comparison keeps the local edit.
+        let observed = Date()
+        let localEdit = observed.addingTimeInterval(60)
+
+        XCTAssertFalse(
+            ShiftMerge.shouldTakeRemote(
+                localUpdatedAt: localEdit,
+                uploadedUpdatedAt: observed,
+                remoteUpdatedAt: observed.addingTimeInterval(86_400)
+            )
+        )
+    }
+
+    func testFallsBackToTimestampsBeforeTheFirstObservation() {
+        let local = Date().addingTimeInterval(-120)
+
+        XCTAssertFalse(
+            ShiftMerge.shouldTakeRemote(
+                localUpdatedAt: local,
+                uploadedUpdatedAt: nil,
+                remoteUpdatedAt: Date().addingTimeInterval(-600)
+            )
+        )
+        XCTAssertTrue(
+            ShiftMerge.shouldTakeRemote(
+                localUpdatedAt: local,
+                uploadedUpdatedAt: nil,
+                remoteUpdatedAt: Date()
+            )
+        )
+    }
+}

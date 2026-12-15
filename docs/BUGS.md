@@ -1,0 +1,969 @@
+# Ismert hibák
+
+> Teljes projektátvizsgálás: 2026-12-13. A lista a bejelentett hibákkal kezdődik,
+> majd a kód, a Supabase-oldal, a widget, az előnézet és a dokumentáció
+> átnézésekor talált hibák következnek. Minden tételnél külön javítási javaslat
+> szerepel. A kódban semmi nem lett módosítva.
+
+---
+
+## 1. Bejelentett hiba – a regisztráció gomb nem regisztrál, a gombok felcserélődnek
+
+**Tünet:** bejelentkezés nélküli (vendég) használatnál, ha a beállításokból próbál
+bejelentkezni a felhasználó, a regisztráció gomb megnyomása után kijelentkezett
+állapotban marad. Újbóli próbálkozás esetén a login és a register gombok
+felcserélődnek.
+
+**Érintett hely:**
+- `DeliveryStat/Views/Auth/AuthView.swift` – `signInButton` (338–349. sor),
+  `switchModeButton` (351–361. sor), `submitEmail()` (479–522. sor)
+- `DeliveryStat/Views/SettingsView.swift` – a `.settings` módú sheet (90–95. sor)
+- `preview/index.html` – `#mockAuthPrimary` / `#mockAuthToggle` (2538–2539. sor),
+  `renderMockAuth()` (4762–4772. sor), `toggleMockSignUp` kezelés (4959–4962. sor)
+
+**Ok:**
+1. A két gomb (`signInButton`, `switchModeButton`) **teljesen egyforma méretű és
+   stílusú**, ezért a másodlagos gomb is valódi műveletnek látszik. Valójában a
+   „Regisztráció 🔐” gomb csak átbillenti az `isSignUp` kapcsolót, és nem küldi
+   be az űrlapot – ezért a felhasználó továbbra is kijelentkezett marad.
+2. A módváltás után a két gomb felirata felcserélődik (`isSignUp ? … : …`), ami
+   pontosan a bejelentett „gombok felcserélődnek” jelenséget adja.
+3. Ha a Supabase projektben a *Confirm email* be van kapcsolva, a regisztráció
+   `.user` eredménnyel tér vissza, amit az `AccountStore.signUp` hibaként dob
+   (`AccountStore.swift` 176–177. sor) – a felhasználó a formon marad, hibaüzenettel,
+   de a fiókja létezik. Ez erősíti a „nem történt semmi” élményt.
+4. Az előnézet mockja ugyanezt a hibás mintát másolja: a
+   `toggleMockSignUp` csak feliratot cserél, nem regisztrál.
+
+**Javítási javaslat:**
+- Egyetlen elsődleges művelet-gomb maradjon (ami tényleg beküld), a módváltás
+  legyen szöveges link: „Még nincs fiókod? Regisztrálj” / „Már van fiókod?
+  Jelentkezz be”.
+- A kártya tetején legyen egyértelmű cím: „Bejelentkezés” / „Új fiók
+  létrehozása”, és a gomb ne legyen önmagát felcserélő.
+- A regisztráció sikerét ne a formon maradással jelezzük: `AccountStore.signUp`
+  `.user` esetén állítson be egy külön „erősítsd meg az e-mailt” állapotot
+  (vagy kapcsold ki a Supabase-ben a Confirm emailt, és dokumentáld).
+- Az auth sheet csak akkor záródjon be, ha `accountStore.isSignedIn == true`
+  (lásd a 2. hiba javítását is).
+
+---
+
+## 2. Bejelentett hiba – bejelentkezés bármilyen adattal sikeresnek tűnik
+
+**Tünet:** a bejelentkezés mindenfajta regisztráció nélkül, bármilyen adattal
+sikeresnek tűnik: a felhasználó „bejelentkezett” státuszba kerül, és az email
+formátumát sem ellenőrzi kötelezően.
+
+**Érintett hely:**
+- `DeliveryStat/Views/Auth/AuthView.swift` – `canSubmit` (52–58. sor),
+  `submitEmail()` (479–522. sor)
+- `DeliveryStat/Services/AccountStore.swift` – `signIn` (136–156. sor),
+  `signUp` (158–187. sor), `signInWithApple` (191–213. sor),
+  `signInWithGoogle` (215–237. sor)
+- `preview/index.html` – `mockEmailAuth()` (4841–4852. sor),
+  `completeMockSignIn()` (4829–4839. sor), Apple/Google gombok (2518–2530. sor)
+
+**Ok:**
+1. **Az előnézet mockja tényleg bármit elfogad.** A `mockEmailAuth()` csak azt
+   nézi, hogy az e-mail és a jelszó nem üres, majd azonnal `completeMockSignIn()`-t
+   hív, ami beállítja a „bejelentkezett” állapotot, és elmenti a localStorage-ba.
+   Az Apple/Google mock gombok szintén azonnal sikeresnek jelölnek. A bejelentett
+   jelenség tehát az előnézetben reprodukálható; a natív appban a mock nem fut.
+2. A natív appban **nincs kliensoldali e-mail-formátum és jelszóhossz ellenőrzés**:
+   a `canSubmit` csak azt nézi, hogy nem üres. Bármilyen karaktersorozat eljut a
+   hálózati hívásig.
+3. A `signIn`/`signUp`/`signInWithApple`/`signInWithGoogle` elején
+   `guard !isBusy else { return }` áll (`AccountStore.swift` 138., 160., 193.,
+   217. sor). Ez a `throws` függvényből **hiba nélkül, csendben visszatér**, így
+   a `submitEmail` sikeresnek hiszi a műveletet, és `finish(skipped: false)`-jal
+   bezárja az auth képernyőt – rossz esetben bejelentkezés nélkül.
+4. A siker kritériuma a UI-ban nem az, hogy létrejött-e session, hanem hogy a
+   hívás nem dobott hibát (`AuthView.swift` 511–512. sor).
+
+**Javítási javaslat:**
+- Validáld az e-mailt (pl. `NSDataDetector` vagy szigorú regex) és a jelszót
+  (legalább 8 karakter) **a hálózati hívás előtt**, soron belüli hibaszöveggel.
+- A `guard !isBusy` ágak dobjanak `AccountError`-t (pl. `.busy`), ne csendes
+  `return`-nel lépjenek ki.
+- A `finish` csak `accountStore.isSignedIn == true` esetén fusson le; egyébként
+  maradjon nyitva a képernyő és mutasson hibát.
+- Az előnézet mockjában is legyen ugyanaz a validáció, és a mock egyértelműen
+  jelezze, hogy nem valódi bejelentkezés (pl. „előnézet – szimulált auth”).
+- Ellenőrizd a Supabase Auth beállításokat: *Confirm email* és az anonim
+  bejelentkezés ne adjon váratlan „sikeres” választ.
+
+---
+
+## Újonnan feltárt hibák
+
+### 3. Más felhasználó helyi műszakjai feltöltődnek az új fiókba (adatkeveredés)
+
+**Súlyosság:** kritikus (adatbiztonság)
+**Hely:** `DeliveryStat/Services/SyncCoordinator.swift` – `handleSessionChange`
+(123–149. sor), `syncAfterSignIn` (151–159. sor), `markAllClosedShiftsDirty`
+(161–166. sor)
+
+**Ok:** kijelentkezéskor a helyi műszakok szándékosan megmaradnak. Ha ezután egy
+**másik** felhasználó (B) jelentkezik be ugyanazon az eszközön, a B UUID-je még
+nincs benne a `journal.migratedUserIDs`-ben, ezért lefut a
+`markAllClosedShiftsDirty()`, és az **A fiókhoz tartozó összes lezárt műszak**
+is feltöltődik B felhőfiókjába. Ugyanez igaz a törölt fiók után maradt
+`SyncJournal`-ra is (a `deleteAccount` nem üríti).
+
+**Javítási javaslat:**
+- Csak az első, vendég → fiók migrációt engedélyezd (`journal.lastUserID == nil`),
+  illetve a műszakokon tárold a tulajdonos `user_id`-t, és szűrd a feltöltést.
+- Fiókváltáskor kérdezz rá a korábbi fiók helyi adataira (törlés vagy megtartás),
+  és a `SyncJournal`-t (`dirtyShiftIDs`, `deletedShiftIDs`, `lastUserID`)
+  törléskor is ürítsd.
+- Teszteset: A lezár egy műszakot → kijelentkezik → B bejelentkezik → B
+  felhőjében nem jelenhet meg A műszaka.
+
+---
+
+### 4. A widgettel rögzített/leárt műszak hidegindítás után nem szinkronizálódik
+
+**Súlyosság:** kritikus (néma adatvesztés a felhőben)
+**Hely:** `DeliveryStat/Services/AppState.swift` – `init` (50–68. sor),
+`reloadFromStore()` (466–508. sor); `SyncCoordinator.swift` 151–159. sor;
+`DeliveryStatWidget/WidgetIntents.swift` (10–50. sor)
+
+**Ok:** az app indításkor a memóriába már a közös állapotot tölti be. A
+`reloadFromStore()` a memóriabeli állapothoz hasonlít, ezért a widget által
+**az app leállítása alatt** létrehozott vagy lezárt műszak `syncTimestamp`-ja
+„nem változott”, így nem kap `syncShiftChanged` jelölést. A `syncAfterSignIn`
+csak felhasználónként egyszer jelöl mindent piszkosnak, tehát a widget-műszak
+soha nem kerül fel a felhőbe (legfeljebb ha a felhasználó később szerkeszti).
+
+**Javítási javaslat:**
+- Induláskor jelöld piszkosnak az összes lezárt műszakot, amelynek
+  `syncTimestamp > journal.lastSyncedAt` (vagy vezess be műszakonkénti
+  `syncedAt`/revízió mezőt).
+- Alternatív megoldás: a widget az App Groupban írjon egy „outbox” bejegyzést,
+  amit az app induláskor feldolgoz és töröl.
+- Teszt: widgettel lezárt műszak → app force-quit → app indítás → a műszak
+  jelenjen meg a felhőben és egy másik eszközön.
+
+---
+
+### 5. Az app és a widget felülírja egymás teljes állapotát (versenyhelyzet)
+
+**Súlyosság:** magas (adatelvesztés)
+**Hely:** `DeliveryStat/Shared/SharedStore.swift` – `load()` / `save()`
+(23–53. sor); `DeliveryStat/Services/AppState.swift` – `persist()` (449–462. sor);
+`WidgetIntents.swift` (14–24., 32–37., 44–49. sor)
+
+**Ok:** a teljes `SharedState` egyetlen JSON-fájlba íródik, írási zár / merge
+nélkül, két processzből (app + widget). Ha a widget közben leadást rögzít, az app
+egy `force: true` mentése (pl. műszak indítás/leállítás, rendelés) figyelmen
+kívül hagyja a `changeToken` ellenőrzést, és felülírja a widget friss változását.
+Ugyanez fordítva is megtörténhet.
+
+**Javítási javaslat:**
+- Használj `NSFileCoordinator`-t (vagy app-group szintű lockot) az olvasás/írás
+  körül, és írás előtt mindig töltsd be és merge-eld a tárolt állapotot.
+- Műszak/esemény szintű tárolás (külön fájlok rekordonként) kiküszöböli a teljes
+  állapot felülírását.
+- Rövid távon: a `force` mentés is ellenőrizze a `changeToken`-t, és ha eltér,
+  előbb `reloadFromStore()`, majd a strukturális változtatás újraalkalmazása.
+
+---
+
+### 6. Sérült vagy olvashatatlan állapotfájl → néma adatvesztés
+
+**Súlyosság:** magas (adatelvesztés)
+**Hely:** `SharedStore.swift` – `load()` (23–36. sor), `save()` (38–53. sor);
+`AppState.swift` – `reloadFromStore()` (466–508. sor), `persist()`
+
+**Ok:** a `load()` `try?`-tal dekódol, hiba esetén **üres `SharedState()`-et** ad
+vissza. A `reloadFromStore()` ezt átveszi memóriába, majd a következő mentés
+felülírja az eredeti fájlt és a UserDefaults tükröt. Egy pillanatnyi olvasási
+hiba, félkész fájl vagy formátumváltás így az összes műszak elvesztéséhez vezet,
+figyelmeztetés nélkül. A `save()` is `try?`-tal ír, így a sikertelen mentés sem
+látszik.
+
+**Javítási javaslat:**
+- A `load()` adjon vissza opcionálist / `Result`-ot; hiba esetén az app **ne**
+  írja felül a memóriabeli állapotot, és jelezze a felhasználónak.
+- Őrizz meg `deliveryStat-state.bak` másolatot az utolsó sikeres mentésről, és
+  próbáld visszaállítani; a `save()` hibáit naplózd.
+- A `reloadFromStore()` csak sikeres betöltés után cserélje le a `state`-et.
+
+---
+
+### 7. Két különböző óra dönt a last-write-wins konfliktusban
+
+**Súlyosság:** magas (rossz győztes, elveszett módosítás)
+**Hely:** `Shared/SharedModels.swift` – `syncTimestamp` (264. sor);
+`Services/RemoteShift.swift` (40–54. sor); `Services/SyncCoordinator.swift` –
+`merge()` (303–348. sor); `supabase/migrations/20261212000000_create_shifts.sql`
+– `touch_updated_at()` trigger (27–40. sor)
+
+**Ok:** a push a kliens `updated_at` értékét küldi, de a DB trigger minden
+insert/update esetén `now()`-ra írja át (szerveróra). A merge viszont a
+**szerveres** `updated_at`-et hasonlítja a helyi `syncTimestamp`-hoz, ami a
+**készülékórából** származik. Eltérő órák esetén a frissebb helyi módosítás
+„régebbinek” látszódhat, és a régi remote sor nyer.
+
+**Javítási javaslat:**
+- Egy óra legyen a forrás: a merge kizárólag a szerver `updated_at`-jét
+  használja (lokális összehasonlításnál is a legutóbbi ismert szerver-időbélyeg),
+  vagy vezess be külön `revision`/`client_updated_at` mezőt.
+- Optimista zárolás: a push csak akkor írjon, ha a remote `updated_at` megegyezik
+  a pull során látottal; konfliktusnál explicit merge.
+
+---
+
+### 8. Párhuzamos szinkronkérés csendben elveszik
+
+**Súlyosság:** közepes (késleltetett szinkron)
+**Hely:** `SyncCoordinator.swift` – `performSync()` (170–171. sor)
+
+**Ok:** `guard !isSyncing else { return }`. Ha épp fut egy szinkron, a közben
+keletkező kérés (pl. két műszak gyors egymás utáni lezárása, vagy lezárás +
+étterem szerkesztés) nem kerül sorba, csak a következő foreground/manual
+triggerre fut le. Adat nem vész el (a dirty ID megmarad), de a felhő sokáig
+elavult lehet.
+
+**Javítási javaslat:**
+- Vezess be `pendingSync` jelzőt vagy egy `Task`-queue-t: a futó szinkron
+  végén, ha közben érkezett kérés, fusson le még egy kör.
+- Indíts szinkront a `markDirty`/`markDeleted` után is (ne csak a hívónál).
+
+---
+
+### 9. Lejárt vagy visszavont session „bejelentkezve” marad
+
+**Súlyosság:** közepes
+**Hely:** `Services/AccountStore.swift` – `restoreSession()` (93–102. sor)
+
+**Ok:** ha a `client.auth.session` hívás bármilyen okból hibázik, a kód
+megtartja a korábbi `currentSession`-t (hogy offline ne jelentkezzen ki). Ez
+azonban a **visszavont / lejárt refresh token** esetén is így történik: a UI
+bejelentkezettnek látszik, de minden szinkron `.error` lesz, és a felhasználó nem
+kap útmutatást.
+
+**Javítási javaslat:**
+- Különböztesd meg a hálózati hibát (`URLError`) az auth hibától
+  (`AuthError`): utóbbi esetén töröld a sessiont, és jelenjen meg
+  „A munkamenet lejárt, jelentkezz be újra”.
+- Ismételt szinkronhiba esetén a Beállításokban legyen „Újra bejelentkezés” CTA.
+
+---
+
+### 10. E-mail-formátum és jelszóhossz ellenőrzés hiánya; nincs jelszó-megerősítés
+
+**Súlyosság:** közepes
+**Hely:** `AuthView.swift` – `canSubmit` (52–58. sor), `submitEmail()`
+(479–522. sor); `AccountStore.swift` 136–187. sor
+
+**Ok:** a bemenet csak „nem üres” szinten van ellenőrizve. Regisztrációnál nincs
+„Jelszó megerősítése” mező, így egy elírt jelszó után – mivel 1.0-ban nincs
+önkiszolgáló jelszó-visszaállítás – a fiók gyakorlatilag elveszik. A jelszó
+minimális hossza (8) csak szerveroldalon érvényesül.
+
+**Javítási javaslat:**
+- Kliensoldali e-mail-regex / `NSDataDetector`, és legalább 8 karakteres jelszó.
+- Regisztrációnál második jelszómező + egyezés-ellenőrzés.
+- Hibaüzenet a mezők alatt, ne csak a form alján; a gomb addig maradjon
+  letiltva, amíg a bemenet érvénytelen.
+
+---
+
+### 11. A Google gomb akkor is aktív, ha a Google nincs beállítva
+
+**Súlyosság:** közepes (rossz hibaüzenet)
+**Hely:** `AuthView.swift` – `providerButtons` (189–223. sor); a
+`SupabaseConfig.isGoogleConfigured` / `GoogleSignInCoordinator.isConfigured`
+sehol nincs használva a nézetben
+
+**Ok:** a Google gomb csak a Supabase konfigurációtól és a `isBusy`-tól függ.
+Hiányzó `GIDClientID` esetén a felhasználó egy értelmetlen „nincs beállítva”
+hibát kap egy olyan gombra, amit el sem kellett volna érnie.
+
+**Javítási javaslat:**
+- `GoogleSignInCoordinator.isConfigured` alapján rejtsd el vagy tiltsd le a
+  gombot, esetleg magyarázó szöveggel.
+- Ugyanezt fontold meg az Apple gombra, ha az entitlement hiányzik.
+
+---
+
+### 12. Payout és étteremnév minden leütésre mentődik és szinkronizál
+
+**Súlyosság:** közepes (felesleges írás/hálózat, hibás „utolsó módosítás”)
+**Hely:** `Views/HistoryView.swift` – payout `onChange` (336–340. sor),
+`onAppear` (333–335. sor), `restaurantBinding` (541–550. sor);
+`Services/AppState.swift` – `setPayout` (224–232. sor),
+`setEventRestaurant` (211–222. sor)
+
+**Ok:** a payout mező minden karakterre `setPayout`-ot hív, ami
+`persist(force: true)`-t és (lezárt műszaknál) `syncShiftChanged`-et indít.
+Ráadásul a detail nézet megnyitásakor az `onAppear` beállítja a `payoutText`-et,
+ami `onChange`-et vált ki akkor is, ha az érték nem változott – így egy
+előzmény megnyitása máris módosítja az `updatedAt`-et és újra feltölti a
+műszakot. Az étteremnévnél ugyanez karakterenként: minden leütés egy
+pull+push szinkront indít.
+
+**Javítási javaslat:**
+- Különítsd el a szerkesztés alatti szöveget a modelltől; mentés
+  `onSubmit`/fókuszvesztéskor, esetleg 0,5–1 s debounce-szal.
+- A `setPayout`/`setEventRestaurant` legyen no-op, ha az érték nem változott
+  (mélyebb összehasonlítás), és ne növelje a `changeToken`-t feleslegesen.
+- Az `onAppear` ne írjon vissza a modelbe.
+
+---
+
+### 13. Payout túlcsordulás és formázatlan érték
+
+**Súlyosság:** alacsony
+**Hely:** `HistoryView.swift` 336–340. sor; `ShiftEngine.setPayout`
+(137–151. sor)
+
+**Ok:** `Int(digits)` túl hosszú bemenetnél `nil`-t ad, amire a kód **törli** a
+payoutot. A `ShiftEngine` 100 000 000-ra csonkol, de ezt a szövegmező nem tükrözi,
+így a megjelenített és a tárolt érték eltérhet; vezető nullák is megmaradnak.
+
+**Javítási javaslat:**
+- Max. 8 számjegy engedélyezése, a bemenet és a modell azonos csonkolása,
+  ezres elválasztásos megjelenítés szerkesztés közben is.
+
+---
+
+### 14. Térkép: engedélykártya precedenciahiba
+
+**Súlyosság:** alacsony
+**Hely:** `Views/MapView.swift` 34–35. sor
+
+**Ok:** `if !appState.isDevMode, status == .denied || status == .restricted`
+Swiftben `(!isDevMode && denied) || restricted`-ként értékelődik, tehát
+`.restricted` esetén DevMode-ban is megjelenik a „Helyhozzáférés kikapcsolva”
+kártya.
+
+**Javítási javaslat:**
+`if !appState.isDevMode, [.denied, .restricted].contains(appState.authorizationStatus) { … }`
+
+---
+
+### 15. Statisztika: a „Legjobb napok” nem követi a kiválasztott időszakot
+
+**Súlyosság:** alacsony (félrevezető adat)
+**Hely:** `Views/StatisticsView.swift` – `bestDays` (86–109. sor) vs.
+`filteredShifts` (28–43. sor), `dailyStats` (72–84. sor)
+
+**Ok:** a Hét/Hónap/Összes választó a felső kártyákat szűri, de a
+`bestDays` az `appState.state.allShifts`-ból dolgozik, a napi grafikon pedig
+mindig az utolsó 7 napot mutatja. „Hét” kiválasztásakor is egy teljesen más
+időszak rangsora látszik.
+
+**Javítási javaslat:**
+- A `bestDays` a `filteredShifts`-ből számoljon, vagy a kártya címkéje
+  egyértelműen „Összes idő” legyen; a grafikonnál jelezd, hogy „Utolsó 7 nap”.
+
+---
+
+### 16. hCaptcha: párhuzamos hívásnál `nil` token, csendben captcha nélkül
+
+**Súlyosság:** közepes (biztonság)
+**Hely:** `Services/CaptchaService.swift` 23–27. sor
+
+**Ok:** `guard !isPresenting else { return nil }` – ha épp fut egy ellenőrzés,
+a második hívás `nil` tokent ad, amit az auth „nincs captcha” esetként kezel.
+Gyors dupla koppintásnál így a CAPTCHA-védelem kikerülhető; a hiba ráadásul nem
+jelenik meg a felhasználónak.
+
+**Javítási javaslat:**
+- Párhuzamos hívásnál dobj hibát (pl. `.inProgress`), vagy várd meg a futó
+  validációt (`inFlight Task`).
+- A `nil` tokent csak akkor add vissza, ha a buildben tényleg nincs
+  hCaptcha-konfiguráció.
+
+---
+
+### 17. DevMode jelszó a release binárisban
+
+**Súlyosság:** magas (biztonság / App Store)
+**Hely:** `Services/AppState.swift` – `DevControl`
+(11–18. sor), `unlockDevMode` (299–304. sor)
+
+**Ok:** a `Victorka12!` jelszó a forráskódban, ezáltal a kész binárisban van; a
+DevMode bárki számára elérhető, szimulált GPS-t, teleportot és hamis
+rendelésrögzítést tesz lehetővé, és a `UserDefaults`-ban tartósan bekapcsolva
+marad. Éles/App Store buildben ez nem maradhat.
+
+**Javítási javaslat:**
+- Csak `#if DEBUG` buildben legyen elérhető a DevMode és a jelszó; Release-ben
+  a menüpont se jelenjen meg.
+- Ha release-ben is kell tesztmód, kapjon szerveroldali, egyszer használatos
+  kódot, ne fix jelszót a kliensben.
+
+---
+
+### 18. Valódi kulcsok a `Secrets.example.xcconfig` sablonban
+
+**Súlyosság:** közepes (konfiguráció-higiénia)
+**Hely:** `Config/Secrets.example.xcconfig` 9–25. sor; ugyanezek élő értékkel
+szerepelnek a `Config/Secrets.xcconfig`-ban is
+
+**Ok:** a „minta” fájl a valódi Supabase projekt URL-t és publishable kulcsot,
+Google OAuth client ID-kat és hCaptcha sitekey-t tartalmaz (a példa és az élő
+konfiguráció gyakorlatilag azonos). A projekt jelenleg nem git repó, de a
+`.gitignore` csak a `Secrets.xcconfig`-ot zárja ki; a minta commitolása a projekt
+azonosítóit rögzíti, és ha a fájl valaha nyilvánosságra került, a kulcsokat
+érdemes rotálni.
+
+**Javítási javaslat:**
+- A `Secrets.example.xcconfig`-ban `YOUR-PROJECT-REF`, `sb_publishable_...`,
+  `....apps.googleusercontent.com`, `YOUR-SITEKEY` helyőrzők legyenek.
+- Ellenőrizd, hogy a `Config/Secrets.xcconfig` valóban kimarad minden
+  megosztásból; ha bizonytalan, rotáld a publishable kulcsot és a hCaptcha
+  sitekey-t, valamint a Google iOS kliens azonosítót.
+
+---
+
+### 19. Widget pickup/dropoff némán nem csinál semmit, ha nincs pozíció
+
+**Súlyosság:** alacsony (UX)
+**Hely:** `DeliveryStatWidget/WidgetIntents.swift` 28–50. sor;
+`Shared/ShiftEngine.swift` `addEvent` (110–133. sor)
+
+**Ok:** a gombok csak `isActive` alapján engedélyezettek. Ha az aktív műszakhoz
+még nincs `lastLocation`, az `addEvent` `nil`-t ad vissza, a widget pedig nem
+jelez vissza semmit.
+
+**Javítási javaslat:**
+- A widget-intent adjon vissza `dialog`-ot („Nyisd meg az appot, hogy legyen
+  GPS-pozíció”), és a gomb legyen letiltva `lastLocation == nil` esetén.
+
+---
+
+### 20. Dokumentációs pontatlanságok
+
+**Súlyosság:** alacsony
+**Hely:** `docs/IOS_BUILD_SHIP.md` 239. sor; `docs/PHASE0_SETUP.md` 125–129. és
+190–191. sor
+
+**Ok:**
+- Az IOS_BUILD_SHIP azt írja: „The app contains no third-party analytics, ads or
+  network calls.” Valójában van hálózati forgalom: Supabase auth/sync, Overpass
+  (utcarészletek), `CLGeocoder` és `MKDirections`. Ez az App Store adatvédelmi
+  leírásnál is félrevezető.
+- A PHASE0_SETUP szerint a `shifts` tábla „a 4. fázisban készül”, és a hCaptcha
+  kapcsán „itt még nincs Swift kód” – mindkettő elavult, a kód már a repóban van.
+
+**Javítási javaslat:**
+- Pontosítsd a hálózati partnerek listáját és az adatkezelési szöveget.
+- Frissítsd a fázis-táblázatot és a hCaptcha bekezdést a jelenlegi állapotra.
+
+---
+
+### 21. Auth sheet dupla bezárása
+
+**Súlyosság:** alacsony
+**Hely:** `AuthView.swift` – `finish()` (596–606. sor); `SettingsView.swift`
+90–95. sor
+
+**Ok:** `.settings` módban a `finish` maga hívja a `dismiss()`-t, majd az
+`onFinished` closure-ben a `SettingsView` is `showAuth = false`-ra állítja. Ez
+két bezárást indít ugyanarra a sheetre (SwiftUI warning, néha nem záródik be
+megbízhatóan).
+
+**Javítási javaslat:**
+- Egyetlen felelős legyen: vagy a `dismiss()`, vagy a `showAuth = false` (a
+  `finish` csak a closure-t hívja).
+
+---
+
+## Javasolt javítási sorrend
+
+1. **2. hiba** (hamis sikeres bejelentkezés + validáció) – biztonsági és
+   bizalmi kérdés, a mockban is.
+2. **1. hiba** (auth gombok / regisztráció) – ugyanaz a felület.
+3. **3. hiba** (más fiók adatainak feltöltése) – adatszivárgás.
+4. **4. hiba** (widget-műszak nem szinkronizál) – néma adatvesztés.
+5. **6. hiba** (sérült állapot → teljes adatvesztés) és **5. hiba**
+   (app/widget versenyhelyzet).
+6. **7. hiba** (LWW órák), **8. hiba** (sync sor), **9. hiba** (lejárt session).
+7. A többi közepes/alacsony tétel, majd a dokumentáció és a konfigurációs
+   higiénia.
+
+## Megjegyzés a teszteléshez
+
+A projektben nincs tesztcél. A `ShiftEngine` (tiszta állapotátmenetek) és a
+`SyncCoordinator` merge/tombstone logikája unit-teszttel jól lefedhető lenne;
+ezek a fenti 3., 4., 5. és 7. hibák regresszióit is elkapnák.
+
+---
+
+## Javítások állapota (2026-12-15)
+
+A fenti tételek javítása megtörtént. A részletek:
+
+| # | Állapot | Hol |
+|---|---|---|
+| 1 | Javítva – egy elsődleges gomb, szöveges módváltó, cím, jelszó-megerősítés | `AuthView.swift`, `preview/index.html` |
+| 2 | Javítva – kliensoldali validáció, `busy` dob hibát, a sheet csak valódi sessionre zárul | `AuthValidator` (`AccountStore.swift`), `AuthView.swift` |
+| 3 | Javítva – `AccountSwitchPolicy`: migráció csak az első fióknál; fiókváltásnál a korábbi műszakok „quarantine" állapotba kerülnek (soha nem töltődnek fel), a Beállításokban törölhetők; fióktörléskor a journal és a helyi másolatok törlődnek | `ShiftEngine.swift`, `SyncCoordinator.swift`, `SettingsView.swift` |
+| 4 | Javítva – `reconcileLocalShifts()`: a műszak akkor dirty, ha a `syncTimestamp` eltér a felhőben lévő értéktől (nincs óra-összehasonlítás) | `SyncCoordinator.swift` |
+| 5 | Javítva – `NSFileCoordinator` minden olvasás/írás körül, `force` mentés előtt merge a widget állapotával | `SharedStore.swift`, `SharedStateMerge` (`ShiftEngine.swift`), `AppState.swift` |
+| 6 | Javítva – `loadResult()` megkülönbözteti az „üres" és a „sérült" állapotot, `.bak` visszaállítás, olvashatatlan fájl esetén a mentés szünetel | `SharedStore.swift`, `AppState.swift` |
+| 7 | Javítva – a merge a `journal.uploadedUpdatedAt` értékkel hasonlít (azonos értéktér), nem keveredik gépóra és szerveróra; DB-séma változatlan | `ShiftMerge` (`ShiftEngine.swift`), `SyncJournal.swift` |
+| 8 | Javítva – `pendingSync`: a futó kör alatti kérés a kör végén újra lefut | `SyncCoordinator.swift` |
+| 9 | Javítva – csak visszavont/lejárt refresh token jelentkeztet ki; offline indulás megtartja a sessiont; a Beállításokban „munkamenet lejárt" kártya | `AccountStore.swift`, `SettingsView.swift` |
+| 10 | Javítva – e-mail/konszenzus validáció, min. 8 karakter, megerősítő mező, mezőnkénti hiba | `AuthValidator`, `AuthView.swift` |
+| 11 | Javítva – a Google gomb csak beállított kliens mellett jelenik meg | `AuthView.swift` |
+| 12 | Javítva – debounce + fókuszvesztéskori mentés, a setterek no-op-ok változatlan értékre | `HistoryView.swift`, `AppState.swift`, `ShiftEngine.swift` |
+| 13 | Javítva – `Payout.parse`: 8 számjegy, csonkolás, ezres elválasztás | `Payout` (`ShiftEngine.swift`), `HistoryView.swift` |
+| 14 | Javítva – zárójel + `contains` a precedenciahiba helyett | `MapView.swift` |
+| 15 | Javítva – `bestDays` a szűrt műszakokból, a grafikon „Utolsó 7 nap" címkével | `StatisticsView.swift` |
+| 16 | Javítva – párhuzamos hívás a futó validációt várja meg, nem ad `nil` tokent | `CaptchaService.swift` |
+| 17 | Javítva – a DevMode és a jelszó csak `#if DEBUG` buildben létezik | `AppState.swift`, `SettingsView.swift` |
+| 18 | Javítva – a minta-konfig helyőrzőket tartalmaz | `Config/Secrets.example.xcconfig` |
+| 19 | Javítva – a widget gombjai pozíció nélkül letiltva, az intent magyarázó dialógust ad | `DeliveryStatWidget.swift`, `WidgetIntents.swift` |
+| 20 | Javítva – hálózati partnerek, fázis-táblázat, hCaptcha bekezdés | `docs/IOS_BUILD_SHIP.md`, `docs/PHASE0_SETUP.md` |
+| 21 | Javítva – egyetlen felelős zárja a sheetet (`onFinished`), nincs `dismiss()` | `AuthView.swift` |
+
+**Tesztcél:** létrejött a `DeliveryStatTests` target
+(`AuthValidatorTests`, `PayoutTests`, `ShiftEngineTests`, `SharedStoreTests`,
+`SyncJournalTests`), a CI (`ios-ci.yml`) `xcodebuild test`-tel futtatja.
+
+**Supabase oldal:** a „Confirm email” **kötelezően OFF** – az app nem támogat
+megerősítéses folyamatot. Ha a szerver mégis session nélküli usert ad vissza
+(`.user`), a regisztráció hibát jelez, és a logban megmondja, hogy a Confirm
+email be van kapcsolva. A `shifts` tábla sémája nem változott.
+
+---
+
+# Újabb átvizsgálás (2026-12-15)
+
+A javítások utáni teljes újraátvizsgálás. A tételek egy része a javított kódon
+talált hiba (regresszió vagy hiányos javítás), a többi a korábban nem
+részletesen nézett részeken (widget, SQL/Edge Function, CI, dokumentáció). A
+kód ezekben a tételekben **nincs** módosítva, mindegyiknél javítási javaslat
+szerepel.
+
+### 22. Nincs `PrivacyInfo.xcprivacy` – App Store elutasítás
+
+**Súlyosság:** magas (App Store)
+**Hely:** a projektben nincs privacy manifest; `UserDefaults` használat:
+`Services/SyncJournal.swift` 55., 64. sor, `Services/AppState.swift` 86., 358.,
+369. sor, `Views/Auth/LaunchGateView.swift` 10. sor (`@AppStorage`),
+`Shared/SharedStore.swift` 49–50. sor
+
+**Ok:** 2024 májusa óta a feltöltéshez kötelező a privacy manifest az ún.
+required-reason API-khoz; a `UserDefaults` ebbe tartozik (`CA92.1`). Enélkül a
+feltöltés `ITMS-91053` hibát ad. A widget szintén ér `UserDefaults`-ot, tehát
+neki is kell saját manifest.
+
+**Javítási javaslat:**
+- Vegyél fel `DeliveryStat/PrivacyInfo.xcprivacy` és
+  `DeliveryStatWidget/PrivacyInfo.xcprivacy` fájlt, vedd be mindkét target
+  **Copy Bundle Resources** fázisába.
+- Tartalom: `NSPrivacyTracking = false`, `NSPrivacyCollectedDataTypes` üres
+  (vagy e-mail, ha a bejelentkezés kötelezővé válik), valamint
+  `NSPrivacyAccessedAPITypes` → `NSPrivacyAccessedAPICategoryUserDefaults`
+  = `CA92.1`.
+- A privacy manifestet említsd meg az `IOS_BUILD_SHIP.md`-ben is.
+
+---
+
+### 23. Fiókváltás: a karantén nem oldódik fel, és a korábbi fiók adatai látszanak
+
+**Súlyosság:** magas (adatkeveredés, néma szinkronhiba)
+**Hely:** `Services/SyncCoordinator.swift` – `handleSessionChange`
+(160–190. sor), `discardQuarantinedShifts` (247–257. sor);
+`Services/SyncJournal.swift` – `localOnlyShiftIDs`; `Services/AppState.swift` –
+`applySyncedShifts` (601–616. sor)
+
+**Ok:** a #3 javítása a korábbi fiók sorait `localOnlyShiftIDs`-be teszi, de
+nem tárolja, melyik fiókhoz tartoznak:
+
+1. A → B → **A** sorrendnél az „A" is a *másik fiók* ágba esik, ezért A saját
+   helyi műszakjai karanténban maradnak. Amikor A visszalép, a pull a saját
+   felhősoraival az id alapján egyeztet, és mivel a `uploadedUpdatedAt`
+   bejegyzés fiókváltáskor törlődött, a nyers időbélyeg-összehasonlítás lép
+   életbe: a helyi (esetleg szerkesztett) verzió elveszhet, miközben a
+   karantén miatt a helyi változás sosem megy fel a felhőbe.
+2. A karantén csak a *feltöltést* tiltja: A műszakjai továbbra is megjelennek
+   B előzményeiben és statisztikájában, és szerkeszthetők — adatkeveredés a
+   felületen.
+3. A pull nem oldja fel a karantént akkor sem, ha a sor a jelenlegi fiók
+   felhőjében létezik.
+
+**Javítási javaslat:**
+- Vezess be `journal.localOwnerUserID: UUID?` mezőt; karanténba helyezéskor
+  írd be az előző fiók id-jét. Belépéskor, ha
+  `signedInUserID == localOwnerUserID`, oldd fel a karantént (és a dirty
+  jelölést a `reconcileLocalShifts` úgyis elvégzi).
+- A pull/merge során, ha egy remote sor id-je karanténban van **és** a sor a
+  jelenlegi userhez tartozik, vedd ki a karanténból.
+- A karanténos sorokat rejtsd el a UI-ból (előzmények, statisztika, térkép)
+  vagy tedd külön „archívum" állapotba, amíg a felhasználó nem dönt.
+- Teszt: A → B → A váltás után A helyi módosítása felkerül a felhőbe, B
+  felületén pedig nem jelenik meg A műszakja.
+
+---
+
+### 24. Háttérből visszatérve csak az utolsó GPS-minta kerül a műszakba
+
+**Súlyosság:** közepes (útvonal- és távhiba)
+**Hely:** `Services/AppState.swift` – `handle(locations:)` (673–693. sor)
+
+**Ok:** a metódus kizárólag `locations.last`-ot dolgozza fel. Amikor az app
+háttérben volt (vagy a rendszer késleltetve adta át a mintákat), az iOS egy
+batchet ad át; a köztes pontok elvesznek. A térképen egyenes ugrás lesz, a
+`distanceMeters` pedig alulmér (a `ShiftEngine.appendPoint` a szomszédos
+pontokból számol).
+
+**Javítási javaslat:**
+- Iterálj végig a `locations` tömbben, pontonként alkalmazva a jelenlegi
+  szűrést (accuracy ≤ 65 m, timestamp < 45 s).
+- A `currentLocation`-t csak a legvégén állítsd az utolsó mintára.
+- A mentést a ciklus után egyszer hívd (`persist(force: false)`).
+
+---
+
+### 25. A minta-konfig helyőrzőit a Google/hCaptcha „valódi" értéknek veszi
+
+**Súlyosság:** közepes (néma auth-hiba, rossz üzenet)
+**Hely:** `Services/SupabaseConfig.swift` – `string(for:)` (61–66. sor)
+
+**Ok:** a szűrés csak a `YOUR_` mintát ismeri fel. A `Secrets.example.xcconfig`
+helyőrzői viszont kötőjelesek:
+`YOUR-IOS-CLIENT-ID.apps.googleusercontent.com`, `YOUR-WEB-CLIENT-ID…`,
+`YOUR-SITEKEY`. Ezért `isGoogleConfigured` / `isCaptchaConfigured` igaz lesz,
+ha valaki kitöltetlen mintával buildel: a Google gomb megjelenik és
+„nincs beállítva" hibát ad, a captcha pedig hamis sitekey-jel fut, ami minden
+emailes bejelentkezést elront — pontosan a #11 tünete.
+
+**Javítási javaslat:**
+- Egységes `isPlaceholder(_:)` helper: tartalmaz `YOUR`, `EXAMPLE`, `CHANGE`,
+  `XXXX` vagy `$(` részt → `nil`.
+- Formátumellenőrzés: Google kliens ID `…apps.googleusercontent.com` végződés,
+  hCaptcha sitekey UUID alak, Supabase URL valódi host.
+- A minta-fájlban használj `YOUR_` stílusú helyőrzőt a könnyebb felismeréshez.
+
+---
+
+### 26. Sérült állapotfájl esetén az egész munkamenet írásvédett lesz
+
+**Súlyosság:** közepes (a munkamenet adatainak elvesztése)
+**Hely:** `Services/AppState.swift` – `init` (74–105. sor),
+`reloadFromStore` (560–571. sor), `persist` (529–535. sor)
+
+**Ok:** a #6 javítása óta bármely olvasási hiba `storeIsReadOnly = true`-t
+állít, és az app a továbbiakban **egyáltalán nem ment** (a `persist` azonnal
+visszatér). Egy átmeneti hiba (koordinációs ütközés, félig írt fájl a widget
+processzből) így az aktuális munkamenet minden új műszakát, beállítását és
+bevételét elveszíti, csak egy figyelmeztetés jelenik meg.
+
+**Javítási javaslat:**
+- Az olvasást próbáld újra néhányszor (pl. 3×, 50 ms szünettel), mielőtt
+  írásvédettre váltasz.
+- Ha a `.bak` vagy a UserDefaults tükör olvasható, arról indulj tovább, és a
+  hibás elsődleges fájlt ne írd felül (más néven őrizd meg).
+- Csak akkor tiltsd le a mentést, ha minden másolat sérült; ilyenkor kínálj fel
+  „mentés új fájlba" opciót a Beállításokban.
+
+---
+
+### 27. Az „Inkább bejelentkezem" gomb nem csinál semmit
+
+**Súlyosság:** közepes (UX-zsákutca)
+**Hely:** `Views/Auth/AuthView.swift` 186–190. sor (`onSignIn: {}`),
+`Views/Auth/OfflineWarningSheet.swift` 35–42. sor
+
+**Ok:** a figyelmeztető sheet „Inkább bejelentkezem ✅" gombja csak bezárja a
+sheetet (`dismiss()`), az `onSignIn` closure üres. A felhasználó visszakerül a
+formra, de semmi nem történik (nincs fókusz, nincs magyarázat).
+
+**Javítási javaslat:**
+- `onSignIn: { focusedField = .email }` (és opcionálisan görgetés az űrlapra).
+- A szövegben jelezd: „Jelentkezz be a folytatáshoz" — a gomb után a kurzor
+  már az e-mail mezőben legyen.
+
+---
+
+### 28. Vendég indításnál „Sikertelen bejelentkezés!" buborék
+
+**Súlyosság:** alacsony (félrevezető üzenet)
+**Hely:** `RootView.swift` – `presentLaunchBubbleIfNeeded` (89–109. sor);
+`Views/Components/SyncStatusBubble.swift` 13–18. sor
+
+**Ok:** minden hideg indításnál megjelenik a buborék. Ha a felhasználó
+szándékosan bejelentkezés nélkül használja az appot, „Sikertelen
+bejelentkezés!" és „Mentés és szinkronizálás inaktív!" üzenetet kap, mintha
+hiba történt volna — pedig a bejelentkezés opcionális.
+
+**Javítási javaslat:**
+- Három állapot: „szinkron aktív", „nincs fiók (szándékos)", „hiba/lejárt
+  munkamenet". A vendégnek semleges üzenet jár (pl. „Helyi mód – jelentkezz
+  be a felhőmentéshez"), a piros hibaüzenet csak tényleges hiba után.
+- Vagy csak akkor mutasd a buborékot, ha az előző munkamenetben volt fiók vagy
+  volt hiba.
+
+---
+
+### 29. „email not confirmed" üzenet a Confirm email kikapcsolását kéri
+
+**Súlyosság:** alacsony
+**Hely:** `Services/AccountStore.swift` – `message(for:)`; `.user` ág a
+`signUp`-ban; `Views/Auth/AuthView.swift` – „megerősítő e-mail” UI
+**Állapot:** javítva (2026-12-15)
+
+**Ok:** a #1/#2 javítása olyan állapotot vezetett be, ami a projektben nem
+létezik: a regisztráció `.user` válaszra „Elküldtük a megerősítő emailt…”
+képernyőt mutatott. A Supabase projektben a *Confirm email* kötelezően ki van
+kapcsolva, tehát regisztrációnál mindig sessionnek kell jönnie; a megerősítéses
+ág félrevezető halott kód volt, a hibaüzenet pedig üzemeltetői utasítást adott
+a végfelhasználónak.
+
+**Javítás:** a megerősítéses folyamat teljesen kikerült:
+- `AccountStore.pendingConfirmationEmail` mező és minden használata törölve,
+- `.user` válasz esetén `AccountError.serverMisconfigured` dobódik, a logban
+  a pontos okkal (`Confirm email must be OFF`), a felhasználó semleges
+  üzenetet kap („A regisztráció nem fejeződött be. Próbáld újra, vagy jelezd a
+  támogatásnak.”),
+- a `message(for:)` „email not confirmed” ága semleges felhasználói üzenet +
+  `NSLog` diagnosztika,
+- a `AuthView` „megerősítő e-mail” jelző UI-ja és állapota törölve,
+- a preview mock regisztrációja azonnal beléptet (mint élesben),
+- a dokumentáció rögzíti, hogy a *Confirm email* **kötelezően OFF**.
+
+**Javaslat a jövőre:** ha valaha mégis kell megerősítés, azt külön
+állapotgéppel (pending → verified) és saját UX-szel kell bevezetni, nem a
+`.user` válasz „hibaként” való kezelésével.
+
+---
+
+### 30. Formatter-példány minden hívásra
+
+**Súlyosság:** alacsony (teljesítmény)
+**Hely:** `Theme.swift` – `AppFormat` (55–189. sor); `Shared/ShiftEngine.swift` –
+`Payout.format`
+
+**Ok:** az `AppFormat` minden hívásnál új `DateFormatter`/`NumberFormatter`
+példányt készít. Az előzménylista soronként több ilyen hívást végez
+(dátum, hónap, idő, összeg), hosszú listánál ez mérhető görgetési akadást okoz.
+A `Payout.format` ugyanezt teszi.
+
+**Javítási javaslat:**
+- Statikus, egyszer inicializált formatterek vagy modern, `Sendable`
+  `Date.FormatStyle` / `IntegerFormatStyle` használata.
+- A `Payout.format` használja ugyanazt a közös formázót.
+
+---
+
+### 31. RouteSnapper: O(n²) újraszegmentálás és korlátlan cache
+
+**Súlyosság:** alacsony (memória/CPU hosszú műszaknál)
+**Hely:** `Services/RouteSnapper.swift` 33–36. sor (statikus cache),
+38–64. sor (`update`), 76–129. sor (`makeSegments`)
+
+**Ok:** minden új trackponthoz a **teljes** track újraszegmentálódik
+(`update` → `makeSegments`), így egy 2000 pontos műszaknál négyzetes a munka.
+A statikus `cache`/`failures`/`inFlight` élettartama az app teljes futása, és a
+cache sosem ürül — hosszú használat után memóriában marad az összes
+útvonal-grafikon.
+
+**Javítási javaslat:**
+- Inkrementális szegmentálás: csak az utolsó pontot és az utolsó szegmenst
+  dolgozd fel, a korábbiakat tárold.
+- LRU cache felső korláttal (pl. 64 bejegyzés), a `failures` bejegyzések
+  időalapú tisztítása.
+
+---
+
+### 32. StreetDetailService eldobja a lekérést, ha közben elmozdult a térkép
+
+**Súlyosság:** alacsony (hálózat, Overpass rate limit)
+**Hely:** `Services/StreetDetailService.swift` – `load` (166–199. sor)
+
+**Ok:** a `guard !Task.isCancelled, key == currentKey else { return }` a cache
+írása **előtt** áll, ezért ha a felhasználó a lekérés közben elmozdítja a
+térképet, az eredmény nem kerül a cache-be, és ugyanaz a cella később újra
+letöltődik. Overpassnál ez gyorsan rate limithez vezet (a #20 hálózati
+listájában is szerepel a szolgáltatás).
+
+**Javítási javaslat:**
+- A cache-be írást ne kösd a `currentKey`-hez: mentsd el a `key` alá, és csak
+  a megjelenítést (`apply`) szűrd az aktuális kulcsra.
+- Opcionálisan negatív cache a hibákra rövid lejárattal.
+
+---
+
+### 33. Statisztika: a periódus a kezdődátum alapján szűr, az átnyúló műszakok kimaradnak
+
+**Súlyosság:** alacsony (félrevezető adat)
+**Hely:** `Views/StatisticsView.swift` – `filteredShifts` (28–43. sor),
+`totalDuration` (57–59. sor)
+
+**Ok:** a szűrés `startDate >= periodStart`. Egy vasárnap kezdődött, hétfőn
+zárult műszak nem számít bele a „Hét" összesítésbe, pedig a munka jelentős
+része oda esik. Ráadásul a `totalDuration` az **aktív** műszak idejét is
+tartalmazza, ezért a „Bevétel/óra" futás közben folyamatosan csökken, ami
+összevetve a lezárt műszakok adataival félrevezető.
+
+**Javítási javaslat:**
+- Döntsd el és dokumentáld a szabályt: kezdődátum szerinti besorolás **vagy**
+  átfedés (metszet időtartam). Utóbbi pontosabb, de több számítást igényel.
+- Az órabérnél csak a lezárt műszakokat vedd figyelembe (vagy jelezd
+  „folyamatban" jelöléssel).
+
+---
+
+### 34. Elavult dokumentáció a javítások után
+
+**Súlyosság:** alacsony
+**Hely:** `docs/SUPABASE_SYNC_DEPLOY.md` 64–66., 70., 85. sor;
+`README.md` 142–203. sor; `docs/BUGS.md` 3–6. sor
+
+**Ok:**
+- A SUPABASE_SYNC_DEPLOY szerint „az app a helyi műszakokat szándékosan
+  megtartja” – a fióktörlés már törli őket; a §5 „a frissebb `updated_at`
+  nyer” szabálya már nem igaz (a merge a `journal.uploadedUpdatedAt`-et
+  hasonlítja). A §4 Confirm email pontja közben pontosítva lett: **OFF –
+  kötelező** (ld. #29).
+- A README fájllistájából hiányzik a `DeliveryStatTests/`, a CI tesztlépés és a
+  `docs/BUGS.md`.
+- A BUGS.md fejlécében továbbra is az áll, hogy „A kódban semmi nem lett
+  módosítva”, holott a javítások megtörténtek (lásd a fenti állapottáblát).
+
+**Javítási javaslat:** frissítsd a három dokumentumot a jelenlegi viselkedésre,
+és a README-ben említsd meg a tesztcélt és a `xcodebuild test` lépést.
+
+---
+
+### 35. `delete-account` Edge Function bármilyen HTTP-metódust elfogad
+
+**Súlyosság:** alacsony (biztonság/higiénia)
+**Hely:** `supabase/functions/delete-account/index.ts` 18–23. sor
+
+**Ok:** csak az `OPTIONS`-t kezeli külön; egy `GET`/`PUT` kérés is végrehajtja
+a felhasználó törlését, ha érvényes JWT van a fejlécben. A CORS
+`Access-Control-Allow-Origin: *`, és nincs semmilyen rate limit vagy naplózás.
+Bár JWT kell hozzá, egy beágyazott kép/hivatkozás is kiválthatja a kérést egy
+naiv kliensnél.
+
+**Javítási javaslat:**
+- Csak `POST`-ot fogadj el (egyébként 405), szűkítsd a CORS origin-t az
+  app sémájára, és naplózd a törléseket (`console.log` + Supabase logs).
+
+---
+
+### 36. Minden szinkron `changeToken`-t növel és widgetet tölt újra
+
+**Súlyosság:** alacsony (akkumulátor)
+**Hely:** `Services/AppState.swift` – `applySyncedShifts` (601–616. sor)
+
+**Ok:** a pull a `>= since` miatt minden lezárt műszakot visszaad, az
+`applySyncedShifts` pedig feltétel nélkül `changeToken += 1`-et és
+`persist(force: true)`-t végez. A force mentés `WidgetCenter.reloadAllTimelines()`
+hívást is jelent, így minden előtérbe kerülésnél (akár változatlan adatokkal)
+újratölt a widget.
+
+**Javítási javaslat:**
+- Csak akkor növeld a tokent és persistálj, ha a merge ténylegesen módosított
+  valamit (mélyebb összehasonlítás vagy a merge `changed` jelzője).
+- A widget újratöltést kösd a tényleges állapotváltozáshoz.
+
+---
+
+### 37. `persist` szinkron fájl-I/O a fő szálon
+
+**Súlyosság:** alacsony (UI-akadás)
+**Hely:** `Services/AppState.swift` – `persist` (529–555. sor);
+`Shared/SharedStore.swift` – `loadResult`/`save`
+
+**Ok:** minden force mentés a main threaden dekódolja a tárolt JSON-t
+(merge-hez), majd `NSFileCoordinator`-ral ír. Nagy útvonal esetén (több ezer
+pont) ez érezhető akadást okoz műszak indításakor/leállásakor és rendelés
+rögzítésekor.
+
+**Javítási javaslat:**
+- A merge-hez csak a szükséges metaadatot olvasd (token + shift id/kulcsok),
+  a teljes dekódolást végezd háttérsoron.
+- Írás: snapshot készítés a main threaden, tényleges I/O háttérsoron, majd
+  visszahívás.
+
+---
+
+### 38. A payout ezres elválasztója eltér a többi összegtől
+
+**Súlyosság:** alacsony (kozmetika)
+**Hely:** `Shared/ShiftEngine.swift` – `Payout.format`; `Theme.swift` –
+`AppFormat.money`
+
+**Ok:** a `Payout.format` normál szóközt állít be
+(`formatter.groupingSeparator = " "`), az `AppFormat.money` a `hu_HU` locale
+nem törhető szóközét használja. A felületen a payout „1 234”, a többi összeg
+„1 234” (más karakter), másoláskor és keresésnél eltér.
+
+**Javítási javaslat:** egyetlen közös formázó (pl. `AppFormat.money`
+érték nélkül, vagy közös `NumberFormatter`), és a teszt a formázó kimenetét
+ellenőrizze literál helyett.
+
+---
+
+### 39. Preview: a szolgáltató gombok validáció nélkül beléptetnek
+
+**Súlyosság:** alacsony (mock)
+**Hely:** `preview/index.html` – `mockSignIn` kezelés (kb. 5128. sor)
+
+**Ok:** az Apple/Google gomb továbbra is azonnal `completeMockSignIn`-t hív,
+miközben az email űrlap már validál és a regisztráció megerősítést szimulál.
+A #2 javításának szellemével ellentétes, és azt sugallja, hogy a szolgáltatói
+belépés bármikor működik.
+
+**Javítási javaslat:** a szolgáltatói gombok is menjenek át egy „szimulált
+fiók” lépésen (pl. legalább egy toast: „előnézet – szimulált fiók”), vagy
+legyenek letiltva, ha a mock konfig nincs kitöltve.
+
+---
+
+### 40. Widgetből indított műszak koordináta nélkül jöhet létre
+
+**Súlyosság:** alacsony
+**Hely:** `DeliveryStatWidget/WidgetIntents.swift` – `ToggleShiftIntent`
+(14–25. sor); `Shared/ShiftEngine.swift` – `startShift`
+
+**Ok:** ha az app még sosem kapott GPS-fixet (`lastLocation == nil`), a widget
+koordináta nélkül indít műszakot. A térkép nem tud kezdőpontot rajzolni, a
+pickup/dropoff gombok letiltva maradnak (#19 javítása óta), és a felhasználó
+nem érti, miért nem működik semmi.
+
+**Javítási javaslat:** ilyenkor a `ToggleShiftIntent` adjon `dialog`-ot
+(„Nyisd meg az appot a műszak indításához”), vagy indítson, de a widget
+jelezze a „nincs pozíció” állapotot.
+
+---
+
+### 41. Frissítés után minden lezárt műszak újra feltöltődik
+
+**Súlyosság:** alacsony-közepes (adatforgalom, lassú szinkron)
+**Hely:** `Services/SyncCoordinator.swift` – `reconcileLocalShifts`
+(226–240. sor)
+
+**Ok:** az `uploadedUpdatedAt` új journal-mező. A korábbi verzióról frissítő
+felhasználónál a mező üres, ezért a `reconcileLocalShifts` minden lezárt
+műszakot dirty-nek jelöl, és az első szinkron az összeset újra feltölti —
+hosszú előzménynél ez több száz kérés és nagy adatforgalom lehet.
+
+**Javítási javaslat:**
+- Egyszeri migráció: ha `lastSyncedAt != nil` és a `uploadedUpdatedAt` üres,
+  tekintsd a meglévő sorokat feltöltöttnek (a `reconcile` csak a
+  `lastSyncedAt` utáni módosításokat jelölje), vagy vezess be
+  `journal.schemaVersion`-t.
+- A migráció után a widget által hidegen létrehozott műszakokat a
+  `reconcileLocalShifts` úgyis megtalálja.
+
+---
+
+## Javasolt javítási sorrend (új tételek)
+
+1. **#22** privacy manifest – App Store-blokkoló, független.
+2. **#23** fiókváltás karantén – adatkeveredés, a #3 javítását egészíti ki.
+3. **#24** GPS-batch, **#26** írásvédett munkamenet – adatvesztés.
+4. **#25** helyőrző-felismerés, **#27** halott gomb, **#29** üzenet.
+5. **#28**, **#30–#33**, **#36–#38** – minőség/teljesítmény.
+6. **#34**, **#35**, **#39**, **#40**, **#41** – higiénia és egyszeri migráció.

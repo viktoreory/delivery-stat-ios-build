@@ -1,0 +1,751 @@
+import Combine
+import CoreLocation
+import Foundation
+import SwiftUI
+import UIKit
+
+// MARK: - Dev control
+
+/// Hidden developer tooling used to test tracking, pickups and drop-offs
+/// without moving in the real world.
+enum DevControl {
+    /// Whether the developer tooling exists in this build. A hard-coded
+    /// password must never ship in a release binary, so the whole switch is
+    /// compiled out of Release builds.
+    static var isAvailable: Bool {
+        #if DEBUG
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    #if DEBUG
+    /// Password for the current test phase. Debug builds only.
+    static let testPhasePassword = "Victorka12!"
+    #endif
+
+    static let enabledDefaultsKey = "deliveryStat.devMode.enabled"
+
+    /// Fallback position when no location is available yet.
+    static let fallbackLocation = Coordinate(latitude: 47.4979, longitude: 19.0402)
+}
+
+enum DevMoveDirection {
+    case north
+    case south
+    case east
+    case west
+}
+
+// MARK: - App state
+
+/// Owns the live shift, the Core Location stream and all persisted state.
+final class AppState: NSObject, ObservableObject {
+    @Published private(set) var state: SharedState
+    @Published private(set) var currentLocation: CLLocation?
+    @Published private(set) var authorizationStatus: CLAuthorizationStatus
+    @Published private(set) var isDevMode: Bool
+    /// Simulated position while `isDevMode` is on. Replaces the real GPS
+    /// stream for tracking, pickups and drop-offs.
+    @Published private(set) var devLocation: Coordinate?
+    @Published var toast: String?
+    /// Non-nil when the state file could not be read; the UI shows a warning and
+    /// saving is paused so a transient read error cannot wipe the shifts.
+    @Published private(set) var stateLoadError: String?
+
+    // Sync hooks. `SyncCoordinator` fills these in; AppState stays free of
+    // Supabase types so the widget target could keep using the shared code.
+    var syncShiftChanged: ((UUID) -> Void)?
+    var syncShiftDeleted: ((UUID) -> Void)?
+    var syncShiftsReset: ((Set<UUID>) -> Void)?
+
+    private let manager = CLLocationManager()
+    private var lastSavedAt = Date.distantPast
+    private var didRequestAlways = false
+    /// True when the stored state could not be decoded at launch. The app keeps
+    /// working in memory but must not save, otherwise the (recoverable) file
+    /// would be replaced by an empty state.
+    private var storeIsReadOnly = false
+    /// Ids deleted in this session. The store merge uses this set so a stale
+    /// copy written by the widget cannot resurrect a deleted shift.
+    private var locallyDeletedShiftIDs: Set<UUID> = []
+
+    override init() {
+        switch SharedStore.loadResult() {
+        case .success(let stored):
+            state = stored ?? SharedState()
+        case .failure(let error):
+            NSLog("[AppState] state unreadable: \(error.localizedDescription)")
+            state = SharedState()
+            storeIsReadOnly = true
+        }
+
+        authorizationStatus = .notDetermined
+        isDevMode = DevControl.isAvailable
+            && UserDefaults.standard.bool(forKey: DevControl.enabledDefaultsKey)
+        super.init()
+
+        if storeIsReadOnly {
+            stateLoadError = "A mentett állapot most nem olvasható. A mentés szünetel, hogy ne vesszen el adat; indítsd újra az appot."
+        }
+
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyBest
+        manager.distanceFilter = 4
+        manager.activityType = .otherNavigation
+        manager.pausesLocationUpdatesAutomatically = false
+
+        authorizationStatus = manager.authorizationStatus
+        currentLocation = manager.location
+
+        if isDevMode {
+            devLocation = seedDevLocation()
+        }
+    }
+
+    // MARK: Derived values
+
+    var activeShift: Shift? { state.activeShift }
+
+    var isShiftActive: Bool { state.activeShift != nil }
+
+    var settings: AppSettings { state.settings }
+
+    var allShifts: [Shift] {
+        state.allShifts.sorted { $0.startDate > $1.startDate }
+    }
+
+    var isAuthorized: Bool {
+        authorizationStatus == .authorizedAlways || authorizationStatus == .authorizedWhenInUse
+    }
+
+    var permissionTitle: String {
+        switch authorizationStatus {
+        case .authorizedAlways: return "Mindig engedélyezve"
+        case .authorizedWhenInUse: return "Használat közben"
+        case .denied: return "Letiltva"
+        case .restricted: return "Korlátozva"
+        case .notDetermined: return "Nincs megadva"
+        @unknown default: return "Ismeretlen"
+        }
+    }
+
+    /// Coordinate the map and the UI should treat as the current position.
+    /// In developer mode this is the simulated position instead of GPS.
+    var displayCoordinate: Coordinate? {
+        if isDevMode {
+            return devLocation
+        }
+
+        guard let location = currentLocation else { return nil }
+        return Coordinate(
+            latitude: location.coordinate.latitude,
+            longitude: location.coordinate.longitude
+        )
+    }
+
+    // MARK: Lifecycle
+
+    func activate() {
+        authorizationStatus = manager.authorizationStatus
+        if currentLocation == nil {
+            currentLocation = manager.location
+        }
+
+        if isDevMode {
+            if devLocation == nil {
+                devLocation = seedDevLocation()
+            }
+            manager.stopUpdatingLocation()
+            return
+        }
+
+        if state.activeShift != nil, isAuthorized {
+            startTracking()
+        }
+    }
+
+    func handleScenePhase(_ phase: ScenePhase) {
+        switch phase {
+        case .active:
+            reloadFromStore()
+            if isDevMode {
+                manager.stopUpdatingLocation()
+            } else if state.activeShift != nil, isAuthorized {
+                startTracking()
+            } else {
+                manager.stopUpdatingLocation()
+            }
+        case .inactive, .background:
+            persist(force: true)
+        @unknown default:
+            break
+        }
+    }
+
+    // MARK: Shift actions
+
+    func startShift() {
+        guard state.activeShift == nil else { return }
+
+        if !isDevMode {
+            requestPermissionIfNeeded()
+        }
+
+        let coordinate = currentCoordinate() ?? state.lastLocation?.coordinate
+        ShiftEngine.startShift(state: &state, at: coordinate)
+        persist(force: true)
+        haptic(.medium)
+        showToast("Műszak elindítva")
+
+        if !isDevMode, isAuthorized {
+            startTracking()
+        }
+    }
+
+    func stopShift() {
+        guard state.activeShift != nil else { return }
+
+        let finishedShift = ShiftEngine.stopShift(state: &state)
+        persist(force: true)
+        manager.stopUpdatingLocation()
+        haptic(.heavy)
+
+        if let finishedShift {
+            syncShiftChanged?(finishedShift.id)
+        }
+
+        if let finished = state.shifts.first, finished.hasPayout {
+            showToast("Műszak lezárva · \(AppFormat.money(finished.earnings))")
+        } else {
+            showToast("Műszak lezárva · bevétel megadható az előzményekben")
+        }
+    }
+
+    func addOrder(_ kind: OrderKind) {
+        guard state.activeShift != nil else {
+            showToast("Először indíts műszakot")
+            return
+        }
+
+        let coordinate = currentCoordinate() ?? state.lastLocation?.coordinate
+
+        guard let event = ShiftEngine.addEvent(state: &state, kind: kind, at: coordinate) else {
+            showToast("Nincs GPS pozíció – nyisd meg a térképet")
+            return
+        }
+
+        persist(force: true)
+        haptic(kind == .pickup ? .medium : .heavy)
+        showToast(kind == .pickup ? "Felvétel rögzítve" : "Leadás rögzítve")
+
+        resolveRestaurantName(for: event)
+    }
+
+    // MARK: Settings
+
+    func setEventRestaurant(_ restaurant: String?, eventID: UUID) {
+        let closedShiftID = state.shifts.first {
+            $0.events.contains { $0.id == eventID }
+        }?.id
+
+        // No-op when the value did not change: an `onAppear` refresh must not
+        // touch `updatedAt` or trigger a pull+push sync.
+        guard ShiftEngine.setEventRestaurant(eventID: eventID, restaurant: restaurant, state: &state) else {
+            return
+        }
+        persist(force: true)
+
+        if let closedShiftID {
+            syncShiftChanged?(closedShiftID)
+        }
+    }
+
+    func setPayout(_ payout: Int?, shiftID: UUID) {
+        let wasClosed = state.shifts.contains { $0.id == shiftID }
+        guard ShiftEngine.setPayout(payout, for: shiftID, state: &state) else { return }
+        persist(force: true)
+
+        if wasClosed {
+            syncShiftChanged?(shiftID)
+        }
+    }
+
+    private func resolveRestaurantName(for event: OrderEvent) {
+        let location = CLLocation(
+            latitude: event.coordinate.latitude,
+            longitude: event.coordinate.longitude
+        )
+
+        CLGeocoder().reverseGeocodeLocation(location, preferredLocale: AppFormat.locale) { [weak self] placemarks, _ in
+            guard let self, let placemark = placemarks?.first else { return }
+            guard let name = Self.restaurantName(from: placemark) else { return }
+
+            Task { @MainActor in
+                let current = self.state.allShifts
+                    .flatMap(\.events)
+                    .first { $0.id == event.id }
+
+                // Never overwrite a name the user already typed.
+                guard current?.restaurant == nil else { return }
+
+                ShiftEngine.setEventRestaurant(
+                    eventID: event.id,
+                    restaurant: name,
+                    state: &self.state
+                )
+                self.persist(force: true)
+            }
+        }
+    }
+
+    private static func restaurantName(from placemark: CLPlacemark) -> String? {
+        let excluded = Set(
+            [
+                placemark.thoroughfare,
+                placemark.subThoroughfare,
+                placemark.locality,
+                placemark.subLocality,
+                placemark.administrativeArea,
+                placemark.country
+            ]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        )
+
+        let candidates = [placemark.areasOfInterest?.first, placemark.name]
+
+        for candidate in candidates {
+            guard let candidate else { continue }
+            let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, !excluded.contains(trimmed) {
+                return trimmed
+            }
+        }
+
+        return nil
+    }
+
+    func setHaptics(_ enabled: Bool) {
+        state.settings.hapticsEnabled = enabled
+        state.changeToken += 1
+        persist(force: true)
+    }
+
+    // MARK: DevMode
+
+    /// Validates the test-phase password and turns developer mode on.
+    /// Returns false when the password is wrong.
+    @discardableResult
+    func unlockDevMode(password: String) -> Bool {
+        guard DevControl.isAvailable else { return false }
+
+        #if DEBUG
+        guard password == DevControl.testPhasePassword else { return false }
+        #endif
+
+        enableDevMode()
+        return true
+    }
+
+    func enableDevMode() {
+        guard DevControl.isAvailable else { return }
+        guard !isDevMode else { return }
+
+        devLocation = seedDevLocation()
+        isDevMode = true
+        UserDefaults.standard.set(true, forKey: DevControl.enabledDefaultsKey)
+        manager.stopUpdatingLocation()
+        haptic(.medium)
+        showToast("DevMode aktiválva")
+    }
+
+    func quitDevMode() {
+        guard isDevMode else { return }
+
+        isDevMode = false
+        devLocation = nil
+        UserDefaults.standard.set(false, forKey: DevControl.enabledDefaultsKey)
+        haptic(.medium)
+        showToast("DevMode kikapcsolva")
+
+        if state.activeShift != nil {
+            if isAuthorized {
+                startTracking()
+            } else {
+                requestPermissionIfNeeded()
+            }
+        }
+    }
+
+    /// Moves the simulated position in one compass direction. The step is
+    /// recorded on the active shift exactly like a real GPS point.
+    func devMove(_ direction: DevMoveDirection, stepMeters: Double) {
+        guard isDevMode else { return }
+
+        let current = devLocation ?? seedDevLocation()
+        var next = current
+
+        let latitudePerMeter = 1.0 / 111_320.0
+        let longitudePerMeter = 1.0 / max(111_320.0 * cos(current.latitude * .pi / 180), 1)
+
+        switch direction {
+        case .north: next.latitude += stepMeters * latitudePerMeter
+        case .south: next.latitude -= stepMeters * latitudePerMeter
+        case .east: next.longitude += stepMeters * longitudePerMeter
+        case .west: next.longitude -= stepMeters * longitudePerMeter
+        }
+
+        applyDevLocation(next, countsDistance: true, isJump: false, persistNow: false)
+    }
+
+    /// Jumps the simulated position to an arbitrary coordinate. The jump is
+    /// not counted toward the measured distance and is marked so the map can
+    /// render it as a separate, road-snapped segment.
+    func devTeleport(to coordinate: Coordinate) {
+        guard isDevMode else { return }
+        applyDevLocation(coordinate, countsDistance: false, isJump: true, persistNow: true)
+        showToast("Teleportálva · \(AppFormat.coordinate(coordinate))")
+    }
+
+    private func applyDevLocation(
+        _ coordinate: Coordinate,
+        countsDistance: Bool,
+        isJump: Bool,
+        persistNow: Bool
+    ) {
+        devLocation = coordinate
+        ShiftEngine.appendSimulatedPoint(
+            state: &state,
+            coordinate: coordinate,
+            date: Date(),
+            countsDistance: countsDistance,
+            isJump: isJump
+        )
+        persist(force: persistNow)
+        haptic(countsDistance ? .light : .medium)
+    }
+
+    private func seedDevLocation() -> Coordinate {
+        if let location = manager.location {
+            return Coordinate(
+                latitude: location.coordinate.latitude,
+                longitude: location.coordinate.longitude
+            )
+        }
+
+        return state.lastLocation?.coordinate
+            ?? state.activeShift?.startCoordinate
+            ?? DevControl.fallbackLocation
+    }
+
+    func deleteShift(id: UUID) {
+        let wasActive = state.activeShift?.id == id
+        let wasClosed = state.shifts.contains { $0.id == id }
+        ShiftEngine.deleteShift(id: id, state: &state)
+        locallyDeletedShiftIDs.insert(id)
+
+        if wasActive {
+            manager.stopUpdatingLocation()
+        }
+
+        persist(force: true)
+
+        if wasClosed {
+            syncShiftDeleted?(id)
+        }
+
+        showToast("Műszak törölve")
+    }
+
+    func resetShifts() {
+        let closedIDs = Set(state.shifts.map(\.id))
+        locallyDeletedShiftIDs.formUnion(closedIDs)
+        if let activeID = state.activeShift?.id {
+            locallyDeletedShiftIDs.insert(activeID)
+        }
+        ShiftEngine.resetShifts(state: &state)
+        manager.stopUpdatingLocation()
+        persist(force: true)
+
+        if !closedIDs.isEmpty {
+            syncShiftsReset?(closedIDs)
+        }
+
+        showToast("Minden műszak törölve")
+    }
+
+    /// Clears the device-local shifts without creating cloud tombstones. Used
+    /// when the account is deleted: the rows belonged to that account and must
+    /// not survive to be migrated into the next account on this device.
+    func clearLocalShifts() {
+        locallyDeletedShiftIDs.formUnion(state.shifts.map(\.id))
+        if let activeID = state.activeShift?.id {
+            locallyDeletedShiftIDs.insert(activeID)
+        }
+        ShiftEngine.resetShifts(state: &state)
+        manager.stopUpdatingLocation()
+        persist(force: true)
+        showToast("A fiók helyi műszakjai törölve")
+    }
+
+    /// Removes locally quarantined shifts (left behind by another account).
+    func discardLocalShifts(ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+
+        locallyDeletedShiftIDs.formUnion(ids)
+        if let active = state.activeShift, ids.contains(active.id) {
+            state.activeShift = nil
+            manager.stopUpdatingLocation()
+        }
+        state.shifts.removeAll { ids.contains($0.id) }
+        state.changeToken += 1
+        persist(force: true)
+    }
+
+    func requestPermissionIfNeeded() {
+        switch manager.authorizationStatus {
+        case .notDetermined:
+            manager.requestWhenInUseAuthorization()
+        case .authorizedWhenInUse:
+            requestAlwaysIfNeeded()
+        case .authorizedAlways:
+            break
+        case .denied, .restricted:
+            showToast("Engedélyezd a helyhozzáférést a Beállításokban")
+        @unknown default:
+            break
+        }
+    }
+
+    func openSystemSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
+    }
+
+    // MARK: Persistence
+
+    private func persist(force: Bool) {
+        let now = Date()
+        guard force || now.timeIntervalSince(lastSavedAt) > 6 else { return }
+
+        // A state file we could not read must never be overwritten.
+        guard !storeIsReadOnly else { return }
+
+        // A widget action may have changed the shared state while the app was
+        // tracking in the background. Adopt its changes before writing – for
+        // structural saves too, otherwise a `force` save silently drops them.
+        if SharedStore.currentChangeToken() != state.changeToken,
+           case .success(let loaded) = SharedStore.loadResult(),
+           let stored = loaded {
+            state = SharedStateMerge.merge(
+                memory: state,
+                stored: stored,
+                locallyDeletedIDs: locallyDeletedShiftIDs
+            )
+        }
+
+        lastSavedAt = now
+        if SharedStore.save(state, reloadWidgets: force) {
+            locallyDeletedShiftIDs.removeAll()
+        } else {
+            NSLog("[AppState] save failed")
+        }
+    }
+
+    /// Re-reads the store after the widget (or another process) changed it.
+    /// Route points collected in memory are merged back into the same shift.
+    /// A failed read never replaces the in-memory state.
+    func reloadFromStore() {
+        let stored: SharedState
+        switch SharedStore.loadResult() {
+        case .success(let loaded):
+            guard let loaded else { return }
+            stored = loaded
+        case .failure(let error):
+            NSLog("[AppState] reload failed: \(error.localizedDescription)")
+            storeIsReadOnly = true
+            stateLoadError = "A mentett állapot most nem olvasható. A mentés szünetel, hogy ne vesszen el adat."
+            return
+        }
+
+        let previousClosed = Dictionary(
+            state.shifts.map { ($0.id, $0.syncTimestamp) },
+            uniquingKeysWith: { _, newest in newest }
+        )
+
+        state = SharedStateMerge.merge(
+            memory: state,
+            stored: stored,
+            locallyDeletedIDs: locallyDeletedShiftIDs
+        )
+
+        // Closed shifts created or edited by the widget must join the sync
+        // queue. The combined callback marks the row dirty and starts a sync.
+        for shift in state.shifts {
+            if let previous = previousClosed[shift.id],
+               abs(previous.timeIntervalSince(shift.syncTimestamp)) < 0.001 {
+                continue
+            }
+            syncShiftChanged?(shift.id)
+        }
+
+        if state.activeShift == nil {
+            manager.stopUpdatingLocation()
+        }
+    }
+
+    /// Replaces the closed shifts with a merged local/remote list. The active
+    /// shift is preserved and is never overwritten by a remote row.
+    func applySyncedShifts(_ remoteShifts: [Shift], deletedIDs: Set<UUID>) {
+        var kept = state.shifts.filter { !deletedIDs.contains($0.id) }
+        let activeID = state.activeShift?.id
+
+        for shift in remoteShifts where shift.id != activeID {
+            if let index = kept.firstIndex(where: { $0.id == shift.id }) {
+                kept[index] = shift
+            } else {
+                kept.append(shift)
+            }
+        }
+
+        state.shifts = kept.sorted { $0.startDate > $1.startDate }
+        state.changeToken += 1
+        persist(force: true)
+    }
+
+    // MARK: Location handling
+
+    private func requestAlwaysIfNeeded() {
+        guard !didRequestAlways else { return }
+        didRequestAlways = true
+        manager.requestAlwaysAuthorization()
+    }
+
+    private func startTracking() {
+        guard !isDevMode else { return }
+
+        guard CLLocationManager.locationServicesEnabled() else {
+            showToast("A helymeghatározás ki van kapcsolva")
+            return
+        }
+
+        // Setting this without the location background mode raises an
+        // exception, so verify the generated Info.plist first.
+        manager.allowsBackgroundLocationUpdates = supportsBackgroundLocation
+        manager.showsBackgroundLocationIndicator = supportsBackgroundLocation
+        manager.pausesLocationUpdatesAutomatically = false
+        manager.startUpdatingLocation()
+    }
+
+    private var supportsBackgroundLocation: Bool {
+        let value = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes")
+
+        if let modes = value as? [String] {
+            return modes.contains("location")
+        }
+
+        if let mode = value as? String {
+            return mode.contains("location")
+        }
+
+        return false
+    }
+
+    private func currentCoordinate() -> Coordinate? {
+        if isDevMode {
+            return devLocation
+        }
+
+        guard let location = currentLocation,
+              location.horizontalAccuracy >= 0,
+              location.horizontalAccuracy < 100 else {
+            return nil
+        }
+
+        return Coordinate(
+            latitude: location.coordinate.latitude,
+            longitude: location.coordinate.longitude
+        )
+    }
+
+    private func handle(locations: [CLLocation]) {
+        guard !isDevMode else { return }
+        guard let location = locations.last else { return }
+        guard location.horizontalAccuracy >= 0, location.horizontalAccuracy <= 65 else { return }
+        guard abs(location.timestamp.timeIntervalSinceNow) < 45 else { return }
+
+        currentLocation = location
+
+        let coordinate = Coordinate(
+            latitude: location.coordinate.latitude,
+            longitude: location.coordinate.longitude
+        )
+
+        if state.activeShift != nil {
+            ShiftEngine.appendPoint(state: &state, coordinate: coordinate, date: location.timestamp)
+        } else {
+            state.lastLocation = TrackPoint(coordinate: coordinate, timestamp: location.timestamp)
+        }
+
+        persist(force: false)
+    }
+
+    private func authorizationChanged(to status: CLAuthorizationStatus) {
+        authorizationStatus = status
+
+        switch status {
+        case .authorizedAlways:
+            if state.activeShift != nil, !isDevMode {
+                startTracking()
+            }
+        case .authorizedWhenInUse:
+            if state.activeShift != nil, !isDevMode {
+                startTracking()
+                requestAlwaysIfNeeded()
+            }
+        case .denied, .restricted:
+            manager.stopUpdatingLocation()
+        case .notDetermined:
+            break
+        @unknown default:
+            break
+        }
+    }
+
+    // MARK: Feedback
+
+    private func haptic(_ style: UIImpactFeedbackGenerator.FeedbackStyle) {
+        guard state.settings.hapticsEnabled else { return }
+        UIImpactFeedbackGenerator(style: style).impactOccurred()
+    }
+
+    private func showToast(_ message: String) {
+        toast = message
+
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard let self, self.toast == message else { return }
+            self.toast = nil
+        }
+    }
+}
+
+// MARK: - CLLocationManagerDelegate
+
+extension AppState: CLLocationManagerDelegate {
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        authorizationChanged(to: manager.authorizationStatus)
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        handle(locations: locations)
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        if (error as? CLError)?.code == .denied {
+            showToast("A helyhozzáférés le van tiltva")
+        }
+    }
+}

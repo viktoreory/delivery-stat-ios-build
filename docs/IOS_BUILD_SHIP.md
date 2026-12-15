@@ -15,7 +15,8 @@ This document is the shortest honest path from here to the app on your iPhone.
 |---|---|---|
 | A macOS build host | `xcodebuild` + iOS SDK + code signing exist only on macOS | Borrowed Mac, cloud Mac, or CI runner |
 | An Apple ID | Signing identity and provisioning profile | Free Apple ID works for personal installs |
-| A unique bundle identifier | Identifies *your* app to Apple | Set to `com.negahadan.deliverystat`; change it in Xcode or in `project.pbxproj` |
+| A unique bundle identifier | Identifies *your* app to Apple | App: `com.negahadan.deliverystat`; widget: `com.negahadan.deliverystat.widget` |
+| An App Group | The app and widget extension share shifts, orders and settings | `group.com.negahadan.deliverystat`, enabled on **both** targets |
 
 No Windows tool (AltStore, Sideloadly, 3uTools, iMazing) can replace the macOS
 step — they install **already-built** `.ipa` files. Something with Xcode has to
@@ -55,14 +56,21 @@ If you refuse to pay, route A works, but you must re-install from a Mac every
    **Signing & Capabilities**.
 3. Tick **Automatically manage signing**, set **Team** to `Your Name (Personal Team)`.
 4. Set **Bundle Identifier** to something unique (`com.negahadan.deliverystat`).
-5. Plug in the iPhone, unlock it, tap **Trust**, enable **Developer Mode**
+5. Add the **App Groups** capability and enable
+   `group.com.negahadan.deliverystat`. If Xcode offers to register it, accept.
+6. Select the **DeliveryStatWidget** target and repeat steps 3–5 with the same
+   Team and the same App Group. Its bundle ID is
+   `com.negahadan.deliverystat.widget`.
+7. Plug in the iPhone, unlock it, tap **Trust**, enable **Developer Mode**
    (Settings → Privacy & Security → Developer Mode → restart).
-6. Select the phone as the run destination and press **Run**.
-7. First launch fails with "Untrusted Developer": Settings → General →
+8. Select the phone as the run destination and press **Run**.
+9. First launch fails with "Untrusted Developer": Settings → General →
    VPN & Device Management → trust your Apple ID certificate.
 
 Limits with a free account: **7-day** provisioning, max **3 apps** and 10 App IDs
 per 7 days, no TestFlight, no Ad Hoc, no push/associated-domains entitlements.
+App Groups work with a free account, but every re-install still has the 7-day
+expiry.
 
 ---
 
@@ -74,7 +82,10 @@ per 7 days, no TestFlight, no Ad Hoc, no push/associated-domains entitlements.
 2. In **App Store Connect → Apps → +** create a new app:
    - Platform iOS, name `DeliveryStat` (must be globally unique; `DeliveryStat NHD` works),
    - Primary language, SKU (any string), **Bundle ID** = the one in the project.
-3. Note your **Team ID** (Membership details page, 10 characters).
+3. In **Developer portal → Identifiers → App Groups**, create
+   `group.com.negahadan.deliverystat` and assign it to both the app ID and the
+   widget app ID. Xcode's automatic signing can also do this for you.
+4. Note your **Team ID** (Membership details page, 10 characters).
 
 ### Producing and uploading a build
 
@@ -110,8 +121,9 @@ Internal testers: up to 100, builds expire after 90 days.
 | AWS EC2 `mac2.metal` | ~$0.65/hr, 24h minimum | VNC / SSH |
 | Scaleway Apple silicon | ~€0.10/hr | VNC / SSH |
 
-Pick a macOS image with **Xcode 15 or newer** preinstalled (macOS 14 + Xcode 16
-is ideal; Xcode 16 supports iOS 17 deployment targets). Upload this folder with
+Pick a macOS image with **Xcode 16.3 or newer** preinstalled (required by
+`supabase-swift` 2.55.8, which needs Swift 6.1; Xcode 16 supports iOS 17
+deployment targets). Upload this folder with
 `scp`/Git, sign in with your Apple ID in Xcode, then follow Route A or B steps.
 
 Budget tip: do the fiddly signing setup once on a paid hour, then push commits
@@ -134,7 +146,15 @@ takes ~2–4 minutes.
 
 ### Get it onto GitHub
 
-The project is already a git repo with an initial commit. From the project root:
+If this folder is not a git repository yet, initialise it first:
+
+```powershell
+git init
+git add .
+git commit -m "DeliveryStat"
+```
+
+Then, from the project root:
 
 ```powershell
 ./scripts/publish-to-github.ps1
@@ -142,6 +162,10 @@ The project is already a git repo with an initial commit. From the project root:
 
 That signs you in with `gh` (browser), creates a **private** repo, pushes `main`,
 and opens it. Then watch **Actions → iOS build** for the first compile.
+
+> The workflow builds the app **and** the embedded widget extension. If signing
+> fails only for the widget, the App Group or the widget bundle ID is missing on
+> the Apple Developer portal.
 
 ### Enable signed builds
 
@@ -179,12 +203,18 @@ Get-ChildItem -Recurse -Filter *.json | ForEach-Object {
 
 # every source file referenced by the project exists
 $p = Get-Content DeliveryStat.xcodeproj\project.pbxproj -Raw
-[regex]::Matches($p, 'path = ([^;]+\.swift);') |
-  ForEach-Object { $_.Groups[1].Value.Trim('"') } |
-  Where-Object { -not (Test-Path "DeliveryStat\$_") -and -not (Test-Path "DeliveryStat\Views\$_") } |
+$names = [regex]::Matches($p, 'path = "?([^";]+\.swift)"?;') |
+  ForEach-Object { $_.Groups[1].Value.Trim('"') }
+$onDisk = Get-ChildItem -Recurse -Filter *.swift | Select-Object -ExpandProperty Name
+$names | Where-Object { $onDisk -notcontains (Split-Path $_ -Leaf) } |
   ForEach-Object { "MISSING: $_" }
 
-# design reference
+# entitlements and widget Info.plist are valid XML
+Get-ChildItem -Recurse -Include *.entitlements,Info.plist | ForEach-Object {
+  [xml](Get-Content $_.FullName -Raw) | Out-Null; "ok $($_.Name)"
+}
+
+# interactive design reference
 start preview\index.html
 ```
 
@@ -192,10 +222,33 @@ start preview\index.html
 
 ## App Store submission (only if you want it public)
 
-Not required for personal use. If you do want it listed: the app currently
-contains **static placeholder content** (see README) — App Review rejects
-"app appears incomplete / no real functionality". Real features, a privacy
-policy URL, and screenshots are required first.
+Not required for personal use. The app is functional, so the review work is
+mostly metadata and privacy:
+
+- Add a **privacy policy URL** explaining that location and shift data stay on
+  the device and are not uploaded.
+- Explain the **Always** location request: the route is recorded in the
+  background only while a shift is active.
+- Prepare screenshots for the map, history, statistics and the Home Screen
+  widget.
+- The widget bundle ID is embedded in the app; it does **not** need a separate
+  App Store Connect app record.
+- Test background location and the interactive widget on a physical iPhone
+  before submitting.
+
+The app has no third-party analytics or ads. It does make these network calls,
+which the App Store privacy answers must reflect:
+
+- **Supabase** (`https://<project>.supabase.co`) — email/Apple/Google sign-in,
+  session refresh and shift sync (including optional hCaptcha validation).
+- **Google** (`accounts.google.com`, `oauth2.googleapis.com`) — only when the
+  user chooses "Sign in with Google"; Apple's servers handle Sign in with Apple.
+- **Overpass API** — street-detail lookups for the recorded route.
+- **Apple MapKit** (`CLGeocoder`, `MKDirections`) — reverse geocoding and road
+  routing; handled by Apple.
+
+All shift data stays on the device unless the user signs in, in which case the
+closed shifts are backed up to their own Supabase rows (RLS-scoped per user).
 
 ---
 
@@ -205,6 +258,11 @@ policy URL, and screenshots are required first.
 |---|---|
 | `No signing certificate "iOS Development" found` | Add the Apple ID in Xcode → Accounts, or pass `-allowProvisioningUpdates` (CI script already does) |
 | `Failed to register bundle identifier` | Bundle ID already taken by another team — pick a new one |
+| `Provisioning profile doesn't include the App Groups entitlement` | Create `group.com.negahadan.deliverystat` on the Developer portal and enable the App Groups capability on **both** the app and widget targets |
+| Widget target fails to sign | Give the widget the same Team and App Group as the app; its bundle ID must be `com.negahadan.deliverystat.widget` |
+| Widget buttons do nothing / no data | Open the app once so a last location exists; confirm the App Group is enabled on both targets |
+| Background route stops when the screen locks | Grant **Always** location, keep the `location` background mode, and allow Background App Refresh |
+| App Group container is `nil` in the simulator | Sign in with your Team and enable the App Group; the app falls back to a `UserDefaults` mirror but the widget may not see it |
 | `Untrusted Developer` on launch | Trust the cert under Settings → General → VPN & Device Management |
 | Phone doesn't appear in Xcode | Unlock it, tap Trust, same Wi-Fi/USB, Developer Mode on (iOS 16+) |
 | App launches then dies after 7 days | Free provisioning expired — install again with a paid account or TestFlight |

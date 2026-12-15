@@ -44,6 +44,19 @@ jobs:
             -quiet \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Run unit tests
+        # Unit tests cover the pure logic (payout parsing, state merge, shared
+        # store integrity, auth validation). They do not need secrets.
+        run: |
+          xcodebuild test \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration Debug \
+            -destination 'platform=iOS Simulator,name=iPhone 16' \
+            -derivedDataPath build \
+            -quiet \
+            CODE_SIGNING_ALLOWED=NO
+
       - name: Build for device (Release, unsigned)
         # Catches whole-module-optimisation and device-only errors that a
         # simulator build hides. Signing is disabled, so this needs no secrets.

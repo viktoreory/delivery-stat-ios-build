@@ -1,0 +1,98 @@
+import XCTest
+@testable import DeliveryStat
+
+final class SharedStoreTests: XCTestCase {
+    private var directory: URL!
+    private var defaults: UserDefaults {
+        UserDefaults(suiteName: SharedConfig.appGroupID) ?? .standard
+    }
+
+    override func setUpWithError() throws {
+        directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DeliveryStatTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        SharedStore.overrideDirectory = directory
+        defaults.removeObject(forKey: SharedConfig.stateKey)
+        defaults.removeObject(forKey: SharedConfig.changeTokenKey)
+    }
+
+    override func tearDownWithError() throws {
+        SharedStore.overrideDirectory = nil
+        defaults.removeObject(forKey: SharedConfig.stateKey)
+        defaults.removeObject(forKey: SharedConfig.changeTokenKey)
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    func testMissingStoreLoadsAsEmpty() throws {
+        switch SharedStore.loadResult() {
+        case .success(let state):
+            XCTAssertNil(state)
+        case .failure(let error):
+            XCTFail("expected an empty state, got \(error)")
+        }
+    }
+
+    func testSaveAndLoadRoundTrip() throws {
+        var state = SharedState()
+        state.changeToken = 7
+
+        XCTAssertTrue(SharedStore.save(state, reloadWidgets: false))
+
+        switch SharedStore.loadResult() {
+        case .success(let loaded):
+            XCTAssertEqual(loaded?.changeToken, 7)
+        case .failure(let error):
+            XCTFail("expected a loadable state, got \(error)")
+        }
+    }
+
+    func testCorruptPrimaryFileFallsBackToTheBackup() throws {
+        var first = SharedState()
+        first.changeToken = 1
+        XCTAssertTrue(SharedStore.save(first, reloadWidgets: false))
+
+        // The second save keeps the first as the rollback copy.
+        var second = SharedState()
+        second.changeToken = 2
+        XCTAssertTrue(SharedStore.save(second, reloadWidgets: false))
+
+        // Also drop the UserDefaults mirror so the file chain is what is tested.
+        defaults.removeObject(forKey: SharedConfig.stateKey)
+
+        let fileURL = directory.appendingPathComponent(SharedConfig.stateFileName)
+        try Data("{ this is not json".utf8).write(to: fileURL)
+
+        switch SharedStore.loadResult() {
+        case .success(let loaded):
+            XCTAssertEqual(loaded?.changeToken, 1, "the last good copy should win")
+        case .failure(let error):
+            XCTFail("expected the backup to be restored, got \(error)")
+        }
+    }
+
+    func testUnreadableStoreWithoutFallbackIsAFailure() throws {
+        // No backup, no UserDefaults mirror: the app must be told that data
+        // exists but cannot be read, so it does not overwrite it.
+        let fileURL = directory.appendingPathComponent(SharedConfig.stateFileName)
+        try Data("{ this is not json".utf8).write(to: fileURL)
+
+        switch SharedStore.loadResult() {
+        case .success(let state):
+            XCTFail("expected a failure, got state \(String(describing: state))")
+        case .failure:
+            break
+        }
+    }
+
+    func testEmptyStateIsNotTreatedAsStoredData() throws {
+        let fileURL = directory.appendingPathComponent(SharedConfig.stateFileName)
+        try FileManager.default.removeItem(at: fileURL)
+
+        switch SharedStore.loadResult() {
+        case .success(let state):
+            XCTAssertNil(state)
+        case .failure:
+            XCTFail("a missing file is not a corrupt file")
+        }
+    }
+}

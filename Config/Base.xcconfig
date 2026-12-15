@@ -1,0 +1,7 @@
+// Shared, non-secret build configuration.
+//
+// Secrets live in Config/Secrets.xcconfig, which is gitignored. The optional
+// include keeps builds working on a fresh clone (CI included) when that file
+// does not exist yet. Copy Config/Secrets.example.xcconfig to
+// Config/Secrets.xcconfig and fill in your project values.
+#include? "Secrets.xcconfig"

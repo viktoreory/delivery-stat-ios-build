@@ -1,0 +1,117 @@
+# Supabase DB, sync és Edge Function – üzembe helyezés
+
+Ez a dokumentum a kód elkészülte utáni kézi lépéseket tartalmazza. A Swift
+kliens, a szinkron és az auth UI már a repóban van; itt a Supabase oldali
+dolgokat kell egyszer beállítani.
+
+## 1. Migráció alkalmazása
+
+A séma:
+
+`supabase/migrations/20261212000000_create_shifts.sql`
+
+Két lehetőség:
+
+### Supabase CLI
+
+```bash
+supabase link --project-ref <project-ref>
+supabase db push
+```
+
+### SQL Editor
+
+Nyisd meg a Supabase dashboard **SQL Editor** oldalát, másold be a migráció
+tartalmát, és futtasd le.
+
+Ez létrehozza:
+
+- a `public.shifts` táblát,
+- a `user_id + started_at` és `user_id + updated_at` indexeket,
+- az `updated_at` triggert,
+- az RLS policy-ket,
+- az explicit `authenticated` grantokat, és elveszi az `anon` hozzáférést.
+
+## 2. Data API ellenőrzés
+
+Supabase → **Project Settings → API**:
+
+- a **public** séma legyen az exposed schemák között,
+- az `anon` role **ne** kapjon hozzáférést a `shifts` táblához,
+- a `service_role` kulcs ne kerüljön a mobil appba.
+
+## 3. `delete-account` Edge Function
+
+A függvény:
+
+`supabase/functions/delete-account/index.ts`
+
+Deploy:
+
+```bash
+supabase functions deploy delete-account
+```
+
+Secret beállítás (csak a szerveren):
+
+```bash
+supabase secrets set \
+  SUPABASE_URL=https://<project-ref>.supabase.co \
+  SUPABASE_ANON_KEY=<publishable-or-anon-key> \
+  SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
+```
+
+A függvény a hívó JWT-jét ellenőrzi, majd service role-lal törli az auth
+usert. A `shifts.user_id` FK `on delete cascade`, ezért a felhasználó sorai is
+törlődnek. Az app a helyi műszakokat szándékosan megtartja.
+
+## 4. Auth beállítások (emlékeztető)
+
+- Email provider: ON, **Confirm email OFF – kötelező.** Az app nem támogat
+  megerősítéses folyamatot: regisztrációnál sessiont vár, és ha a szerver mégis
+  „user without session” választ ad, hibát jelez (a logban megmondja, hogy a
+  Confirm email be van kapcsolva).
+- Apple provider: Client ID = `com.negahadan.deliverystat` (natív only).
+- Google provider: web client ID első, iOS client ID második, **Skip nonce
+  check ON**.
+- hCaptcha: a sitekey a `Config/Secrets.xcconfig`-ban, a secret a Supabase
+  CAPTCHA beállításában.
+- Amíg a hCaptcha nincs bekötve, a Supabase CAPTCHA-t hagyd kikapcsolva, különben
+  az emailes auth nem fog menni.
+
+## 5. Sync működése röviden
+
+- Az aktív műszak mindig device-local; lezárás után kerül fel.
+- Lezárt műszak létrejötte/módosítása dirty jelölést kap.
+- Törlés soft delete + tombstone.
+- Sync sorrend: tombstone push → remote pull/merge → dirty push.
+- Konfliktus: a frissebb `updated_at` nyer; egyezésnél a remote.
+- A pull lapozott (40 sor), a route is a sorban utazik 1.0-ban.
+- Hiba esetén a státusz `.error`, a Beállításokban látszik; foregroundon és a
+  „Most szinkronizál” gombbal újrapróbálható.
+
+## 6. Gyors ellenőrzés két tesztuserrel
+
+1. Regisztrálj két emailes usert (A és B).
+2. A-val hozz létre egy lezárt műszakot, várd meg a szinkront, majd jelentkezz
+   be B-vel.
+3. B-nek nem szabad látnia A műszakját (RLS).
+4. B-vel hozz létre egy műszakot, majd A-val ellenőrizd, hogy csak a sajátját
+   látja.
+5. Törölj egy műszakot A-val; a remote sor `deleted_at`-et kap, és a másik
+   eszközön eltűnik.
+6. Másold a helyi state-et egy második eszközre / telepítésre, jelentkezz be
+   ugyanazzal a userrel, és ellenőrizd a teljes restore-t.
+
+## 7. Ha valami nem működik
+
+- **Üres Supabase URL/key**: töltsd ki a `Config/Secrets.xcconfig`-ot, majd
+  buildeld újra az appot (`Info.plist` build időben kapja az értékeket).
+- **Email auth captcha hibát ad**: kapcsold ki ideiglenesen a Supabase CAPTCHA-t,
+  vagy állítsd be a hCaptcha sitekey/secret párost.
+- **Apple login nem indul**: az Apple Developer App ID-n engedélyezni kell a
+  Sign in with Apple capability-t, és a provisioning profile-t újra kell
+  generálni. A kód és az entitlement már készen van.
+- **Google login nem indul**: ellenőrizd a Google Cloud iOS client bundle ID-t,
+  a reversed client ID-t és a Supabase provider client ID sorrendjét.
+- **Sync 401/403**: a session lejárt, vagy a migráció/RLS/grant hiányzik.
