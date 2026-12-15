@@ -118,7 +118,7 @@ struct SettingsView: View {
                 signedOutUserRows
             }
 
-            if syncCoordinator.quarantinedShiftCount > 0 {
+            if appState.state.quarantinedShifts.count > 0 {
                 Hairline()
                     .padding(.leading, 47)
 
@@ -137,7 +137,7 @@ struct SettingsView: View {
                             .font(.system(size: 14, weight: .semibold, design: .rounded))
                             .foregroundStyle(AppTheme.textPrimary)
 
-                        Text("\(syncCoordinator.quarantinedShiftCount) műszak ehhez a fiókhoz nem kerül fel a felhőbe. Törölheted őket az eszközről.")
+                        Text("\(appState.state.quarantinedShifts.count) műszak ehhez a fiókhoz nem kerül fel a felhőbe. Törölheted őket az eszközről.")
                             .font(.system(size: 11, weight: .medium, design: .rounded))
                             .foregroundStyle(AppTheme.textTertiary)
                             .fixedSize(horizontal: false, vertical: true)

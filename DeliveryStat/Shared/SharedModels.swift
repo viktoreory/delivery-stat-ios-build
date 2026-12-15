@@ -311,6 +311,11 @@ struct AppSettings: Codable, Hashable {
 struct SharedState: Codable {
     var activeShift: Shift?
     var shifts: [Shift]
+    /// Shifts left on the device by a previous account. They are kept (not
+    /// deleted), but they are not part of `allShifts`: the history, the
+    /// statistics and the map must not show another account's data, and the
+    /// sync must never upload them into the current account.
+    var quarantinedShifts: [Shift]
     var settings: AppSettings
     var lastLocation: TrackPoint?
     /// Incremented by structural changes (start, stop, order, settings) so
@@ -321,12 +326,14 @@ struct SharedState: Codable {
     init(
         activeShift: Shift? = nil,
         shifts: [Shift] = [],
+        quarantinedShifts: [Shift] = [],
         settings: AppSettings = .standard,
         lastLocation: TrackPoint? = nil,
         changeToken: Int = 0
     ) {
         self.activeShift = activeShift
         self.shifts = shifts
+        self.quarantinedShifts = quarantinedShifts
         self.settings = settings
         self.lastLocation = lastLocation
         self.changeToken = changeToken
@@ -335,6 +342,7 @@ struct SharedState: Codable {
     private enum CodingKeys: String, CodingKey {
         case activeShift
         case shifts
+        case quarantinedShifts
         case settings
         case lastLocation
         case changeToken
@@ -344,6 +352,7 @@ struct SharedState: Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         activeShift = try container.decodeIfPresent(Shift.self, forKey: .activeShift)
         shifts = try container.decodeIfPresent([Shift].self, forKey: .shifts) ?? []
+        quarantinedShifts = try container.decodeIfPresent([Shift].self, forKey: .quarantinedShifts) ?? []
         settings = try container.decodeIfPresent(AppSettings.self, forKey: .settings) ?? .standard
         lastLocation = try container.decodeIfPresent(TrackPoint.self, forKey: .lastLocation)
         changeToken = try container.decodeIfPresent(Int.self, forKey: .changeToken) ?? 0

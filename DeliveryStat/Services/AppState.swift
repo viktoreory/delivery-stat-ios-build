@@ -484,7 +484,11 @@ final class AppState: NSObject, ObservableObject {
         if let activeID = state.activeShift?.id {
             locallyDeletedShiftIDs.insert(activeID)
         }
+        // The quarantined rows also belonged to that account: after deleting the
+        // account nothing may be left behind for the next one.
+        locallyDeletedShiftIDs.formUnion(state.quarantinedShifts.map(\.id))
         ShiftEngine.resetShifts(state: &state)
+        state.quarantinedShifts = []
         manager.stopUpdatingLocation()
         persist(force: true)
         showToast("A fiók helyi műszakjai törölve")
@@ -500,8 +504,62 @@ final class AppState: NSObject, ObservableObject {
             manager.stopUpdatingLocation()
         }
         state.shifts.removeAll { ids.contains($0.id) }
+        state.quarantinedShifts.removeAll { ids.contains($0.id) }
         state.changeToken += 1
         persist(force: true)
+    }
+
+    // MARK: Quarantine (#23)
+
+    /// Moves the given closed shifts into the quarantine. They stay on the
+    /// device but are not part of `allShifts` (so the history, the statistics
+    /// and the map do not show them) and the sync never uploads them.
+    @discardableResult
+    func quarantineShifts(ids: Set<UUID>) -> Set<UUID> {
+        guard !ids.isEmpty else { return [] }
+
+        let moved = state.shifts.filter { ids.contains($0.id) }
+        guard !moved.isEmpty else { return [] }
+
+        state.shifts.removeAll { ids.contains($0.id) }
+        state.quarantinedShifts.append(contentsOf: moved)
+        state.quarantinedShifts.sort { $0.startDate > $1.startDate }
+        state.changeToken += 1
+        persist(force: true)
+
+        return Set(moved.map(\.id))
+    }
+
+    /// Moves every local shift into the quarantine, closing a shift that is
+    /// still running: it belongs to the account being left behind, so its route
+    /// must not end up in the next account's cloud.
+    @discardableResult
+    func quarantineAllLocalShifts() -> Set<UUID> {
+        if state.activeShift != nil {
+            ShiftEngine.stopShift(state: &state)
+            manager.stopUpdatingLocation()
+        }
+
+        return quarantineShifts(ids: Set(state.shifts.map(\.id)))
+    }
+
+    /// Hands quarantined shifts back to the regular list. With an empty set
+    /// every quarantined shift is restored.
+    @discardableResult
+    func restoreQuarantinedShifts(ids: Set<UUID> = []) -> Set<UUID> {
+        let restored = ids.isEmpty
+            ? state.quarantinedShifts
+            : state.quarantinedShifts.filter { ids.contains($0.id) }
+        guard !restored.isEmpty else { return [] }
+
+        let restoredIDs = Set(restored.map(\.id))
+        state.quarantinedShifts.removeAll { restoredIDs.contains($0.id) }
+        state.shifts.append(contentsOf: restored)
+        state.shifts.sort { $0.startDate > $1.startDate }
+        state.changeToken += 1
+        persist(force: true)
+
+        return restoredIDs
     }
 
     func requestPermissionIfNeeded() {

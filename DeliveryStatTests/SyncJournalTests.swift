@@ -88,5 +88,56 @@ final class SyncJournalTests: XCTestCase {
         let journal = try JSONDecoder().decode(SyncJournal.self, from: json)
         XCTAssertTrue(journal.localOnlyShiftIDs.isEmpty)
         XCTAssertTrue(journal.uploadedUpdatedAt.isEmpty)
+        // A file written before the field existed must be migrated once.
+        XCTAssertEqual(journal.schemaVersion, 0)
+        XCTAssertNil(journal.localOwnerUserID)
+    }
+
+    // MARK: Migration (#41, #23)
+
+    func testLegacyJournalMovesTheQuarantineAndSeedsTheStamps() {
+        var journal = SyncJournal()
+        journal.schemaVersion = 0
+        journal.lastSyncedAt = Date().addingTimeInterval(-3600)
+
+        let quarantined = UUID()
+        let uploaded = UUID()
+        journal.localOnlyShiftIDs = [quarantined]
+
+        let stamps = [quarantined: Date(), uploaded: Date()]
+        let (migrated, quarantineIDs) = JournalMigration.migrate(journal, localShiftStamps: stamps)
+
+        XCTAssertEqual(quarantineIDs, Set([quarantined]))
+        XCTAssertTrue(migrated.localOnlyShiftIDs.isEmpty)
+        XCTAssertEqual(migrated.schemaVersion, SyncJournal.currentSchemaVersion)
+        // The old version already uploaded these rows: nothing may become dirty.
+        XCTAssertEqual(migrated.uploadedUpdatedAt, stamps)
+        XCTAssertTrue(migrated.dirtyShiftIDs.isEmpty)
+    }
+
+    func testMigrationWithoutAnySyncHistoryDoesNotPretendRowsAreUploaded() {
+        var journal = SyncJournal()
+        journal.schemaVersion = 0
+        journal.lastSyncedAt = nil
+
+        let (migrated, quarantineIDs) = JournalMigration.migrate(
+            journal,
+            localShiftStamps: [UUID(): Date()]
+        )
+
+        XCTAssertTrue(quarantineIDs.isEmpty)
+        XCTAssertTrue(migrated.uploadedUpdatedAt.isEmpty)
+        XCTAssertEqual(migrated.schemaVersion, SyncJournal.currentSchemaVersion)
+    }
+
+    func testMigrationRunsOnlyOnce() {
+        var journal = SyncJournal()
+        journal.schemaVersion = SyncJournal.currentSchemaVersion
+        journal.localOnlyShiftIDs = [UUID()]
+
+        let (migrated, quarantineIDs) = JournalMigration.migrate(journal, localShiftStamps: [:])
+
+        XCTAssertTrue(quarantineIDs.isEmpty)
+        XCTAssertEqual(migrated.localOnlyShiftIDs, journal.localOnlyShiftIDs)
     }
 }

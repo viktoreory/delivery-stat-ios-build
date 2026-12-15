@@ -380,6 +380,27 @@ enum SharedStateMerge {
         }
         result.shifts = closedByID.values.sorted { $0.startDate > $1.startDate }
 
+        // Quarantined rows follow the same rules (newer stamp wins, locally
+        // deleted stays deleted), but they never join the regular list.
+        var quarantinedByID = Dictionary(
+            memory.quarantinedShifts.map { ($0.id, $0) },
+            uniquingKeysWith: { first, second in
+                first.syncTimestamp >= second.syncTimestamp ? first : second
+            }
+        )
+        for shift in stored.quarantinedShifts where !locallyDeletedIDs.contains(shift.id) {
+            if let existing = quarantinedByID[shift.id] {
+                if shift.syncTimestamp > existing.syncTimestamp {
+                    quarantinedByID[shift.id] = shift
+                }
+            } else {
+                quarantinedByID[shift.id] = shift
+            }
+        }
+        result.quarantinedShifts = quarantinedByID.values
+            .filter { closedByID[$0.id] == nil }
+            .sorted { $0.startDate > $1.startDate }
+
         if let memoryActive = result.activeShift {
             if let storedActive = stored.activeShift, storedActive.id == memoryActive.id {
                 result.activeShift = mergeActive(memoryActive, storedActive)
