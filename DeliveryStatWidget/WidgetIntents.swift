@@ -29,7 +29,10 @@ struct PickupIntent: AppIntent {
     static var title: LocalizedStringResource = "Rendelés felvétele"
     static var isDiscoverable: Bool = false
 
-    func perform() async throws -> some IntentResult {
+    // `some IntentResult & ProvidesDialog`: both branches must return the same
+    // concrete IntentResultContainer, so every path carries a dialog. A bare
+    // `.result()` is a different underlying type and breaks the opaque return.
+    func perform() async throws -> some IntentResult & ProvidesDialog {
         var state = SharedStore.load()
 
         guard ShiftEngine.addEvent(state: &state, kind: .pickup, at: nil) != nil else {
@@ -38,7 +41,7 @@ struct PickupIntent: AppIntent {
         }
 
         SharedStore.save(state)
-        return .result()
+        return .result(dialog: "Rendelés felvéve.")
     }
 }
 
@@ -46,7 +49,7 @@ struct DropoffIntent: AppIntent {
     static var title: LocalizedStringResource = "Rendelés leadása"
     static var isDiscoverable: Bool = false
 
-    func perform() async throws -> some IntentResult {
+    func perform() async throws -> some IntentResult & ProvidesDialog {
         var state = SharedStore.load()
 
         guard ShiftEngine.addEvent(state: &state, kind: .dropoff, at: nil) != nil else {
@@ -54,6 +57,6 @@ struct DropoffIntent: AppIntent {
         }
 
         SharedStore.save(state)
-        return .result()
+        return .result(dialog: "Rendelés leadva.")
     }
 }
