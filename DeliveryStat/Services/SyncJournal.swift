@@ -16,7 +16,7 @@ struct SyncJournal: Codable {
     var lastUserID: UUID?
     /// Shifts left behind by a previous account: kept on the device but never
     /// uploaded to the current account.
-    var localOnlyShiftIDs: Set<UUID> = [:]
+    var localOnlyShiftIDs: Set<UUID> = []
     /// The local `updatedAt` stamp the cloud already holds for each shift.
     /// Compared with the local stamp by the merge, so a server clock that runs
     /// ahead or behind cannot pick the wrong winner.
