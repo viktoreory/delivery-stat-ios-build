@@ -250,6 +250,25 @@ which the App Store privacy answers must reflect:
 All shift data stays on the device unless the user signs in, in which case the
 closed shifts are backed up to their own Supabase rows (RLS-scoped per user).
 
+### Privacy manifest (`PrivacyInfo.xcprivacy`)
+
+Both binaries ship one: `DeliveryStat/PrivacyInfo.xcprivacy` and
+`DeliveryStatWidget/PrivacyInfo.xcprivacy`, each in the target's **Copy Bundle
+Resources** phase. Without it, uploads fail with `ITMS-91053`.
+
+Both declare only the UserDefaults required-reason API (`CA92.1`): the sync
+journal, the dev switches, the cached Apple sign-in name and the app-group state
+mirror all live in `UserDefaults`. `NSPrivacyTracking` is `false` — there is no
+advertising SDK and no cross-app tracking.
+
+`NSPrivacyCollectedDataTypes` is intentionally empty: the app collects nothing
+on its own. The cloud sync the user opts into (email, precise location inside the
+uploaded shift) must still be declared in the **App Store Connect privacy
+label**; the manifest and the label are maintained separately.
+
+If a required-reason API is added later (file timestamps, disk space, system
+boot time), its reason code must be added to both manifests.
+
 ---
 
 ## Troubleshooting
