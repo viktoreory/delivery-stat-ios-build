@@ -179,7 +179,16 @@ struct AuthView: View {
         }
         .sheet(isPresented: $showOfflineWarning) {
             OfflineWarningSheet(
-                onSignIn: {},
+                // The sheet only closes; put the cursor in the e-mail field so
+                // the button actually leads somewhere (#27). The short delay
+                // lets SwiftUI restore the form behind the dismissing sheet.
+                onSignIn: {
+                    if isSignUp { isSignUp = false }
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 250_000_000)
+                        focusedField = .email
+                    }
+                },
                 onSkip: { finish(skipped: true) }
             )
         }

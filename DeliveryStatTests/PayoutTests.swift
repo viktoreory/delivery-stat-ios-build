@@ -21,8 +21,12 @@ final class PayoutTests: XCTestCase {
         XCTAssertNil(Payout.parse("   "))
     }
 
-    func testFormatUsesThousandsSeparators() {
-        XCTAssertEqual(Payout.format(1_234_567), "1 234 567")
+    func testFormatGroupsLikeTheMoneyLabels() {
+        // Compare against the shared formatter instead of a literal: the payout
+        // field and the money labels must use the same grouping separator
+        // (#38), and the locale's separator is not a plain space.
+        XCTAssertEqual(Payout.format(1_234_567), AppFormat.grouped(1_234_567))
+        XCTAssertEqual(Payout.format(1_234_567).filter(\.isNumber), "1234567")
         XCTAssertEqual(Payout.format(0), "0")
         XCTAssertEqual(Payout.format(nil), "")
     }
