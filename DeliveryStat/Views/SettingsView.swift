@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 
 // MARK: - Settings
 
@@ -13,6 +14,7 @@ struct SettingsView: View {
     @State private var showDeleteAccountConfirmation = false
     @State private var accountMessage: String?
     @State private var accountError: String?
+    @State private var diagnosticsMessage: String?
 
     private var hapticsBinding: Binding<Bool> {
         Binding(
@@ -68,6 +70,9 @@ struct SettingsView: View {
             .padding(.horizontal, 20)
             .padding(.top, 12)
             .padding(.bottom, 18)
+        }
+        .onAppear {
+            syncCoordinator.refreshDiagnosticsOnAppear()
         }
         .background(AppBackground())
         .confirmationDialog(
@@ -226,7 +231,105 @@ struct SettingsView: View {
                     .padding(.vertical, 10)
                     .fixedSize(horizontal: false, vertical: true)
             }
+
+            diagnosticsBlock
         }
+    }
+
+    // MARK: Diagnostics
+
+    /// Sync + App Group state, shown in the app so a sideloaded build can be
+    /// diagnosed without a Mac (Console.app) or the device log (#43).
+    @ViewBuilder
+    private var diagnosticsBlock: some View {
+        let diagnostics = syncCoordinator.diagnostics
+
+        Hairline()
+            .padding(.leading, 47)
+
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Diagnosztika")
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .foregroundStyle(AppTheme.textPrimary)
+
+            diagnosticLine("App Group", diagnostics.appGroupAvailable ? "elérhető ✅" : "NEM érhető el ❌")
+            diagnosticLine(
+                "Tároló",
+                diagnostics.storeUsesFile ? "közös fájl (App Group)" : "UserDefaults (csak ez az app)"
+            )
+            diagnosticLine("Fiók", shortID(diagnostics.lastUserID))
+            diagnosticLine(
+                "Karantén",
+                "\(diagnostics.quarantinedCount) műszak, \(diagnostics.quarantineOwners.count) gazda-bejegyzés"
+            )
+            diagnosticLine("Dirty", "\(diagnostics.dirtyCount)")
+            diagnosticLine("Feltöltött jelölés", "\(diagnostics.uploadedCount)")
+            diagnosticLine("Utolsó szinkron", diagnostics.lastSyncedAt.map { AppFormat.time($0) } ?? "–")
+            diagnosticLine("Utolsó hiba", diagnostics.lastError ?? "–")
+
+            if let diagnosticsMessage {
+                Text(diagnosticsMessage)
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(AppTheme.green)
+                    .padding(.top, 2)
+            }
+        }
+        .padding(.vertical, 9)
+
+        Hairline()
+            .padding(.leading, 47)
+
+        Button {
+            WidgetCenter.shared.reloadAllTimelines()
+            diagnosticsMessage = "Widget frissítés kérve"
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                diagnosticsMessage = nil
+            }
+        } label: {
+            HStack(spacing: 13) {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(AppTheme.green)
+                    .frame(width: 34, height: 34)
+                    .background(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .fill(AppTheme.green.opacity(0.12))
+                    )
+
+                Text("Widget frissítése most")
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundStyle(AppTheme.textPrimary)
+
+                Spacer()
+            }
+            .padding(.vertical, 9)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func diagnosticLine(_ title: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundStyle(AppTheme.textSecondary)
+                .frame(width: 118, alignment: .leading)
+
+            Text(value)
+                .font(.system(size: 11, weight: .medium, design: .rounded))
+                .foregroundStyle(AppTheme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// First 8 characters of a UUID, enough to tell two accounts apart.
+    private func shortID(_ id: UUID?) -> String {
+        guard let id else { return "–" }
+        return String(id.uuidString.prefix(8))
     }
 
     @ViewBuilder
