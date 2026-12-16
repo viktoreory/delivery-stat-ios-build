@@ -123,21 +123,33 @@ enum ShiftEngine {
         state.activeShift = shift
     }
 
-    @discardableResult
-    static func addEvent(
+    enum OrderEventRejection: Equatable {
+        case noActiveShift
+        case noPosition
+        case noOpenPickup
+    }
+
+    /// Adds a pickup or drop-off. A drop-off is rejected when there is no
+    /// undelivered pickup: `pickupCount >= dropCount >= 0` holds for every
+    /// recorded shift (app, widget, Live Activity and DevMode alike).
+    static func recordEvent(
         state: inout SharedState,
         kind: OrderKind,
         at coordinate: Coordinate?,
         date: Date = Date()
-    ) -> OrderEvent? {
-        guard var shift = state.activeShift else { return nil }
+    ) -> Result<OrderEvent, OrderEventRejection> {
+        guard var shift = state.activeShift else { return .failure(.noActiveShift) }
+
+        if kind == .dropoff, !shift.canDropoff {
+            return .failure(.noOpenPickup)
+        }
 
         let resolved = coordinate
             ?? shift.points.last?.coordinate
             ?? state.lastLocation?.coordinate
             ?? shift.startCoordinate
 
-        guard let resolved else { return nil }
+        guard let resolved else { return .failure(.noPosition) }
 
         let event = OrderEvent(kind: kind, coordinate: resolved, timestamp: date)
         shift.events.append(event)
@@ -145,7 +157,22 @@ enum ShiftEngine {
         state.activeShift = shift
         state.lastLocation = TrackPoint(coordinate: resolved, timestamp: date)
         state.changeToken += 1
-        return event
+        return .success(event)
+    }
+
+    @discardableResult
+    static func addEvent(
+        state: inout SharedState,
+        kind: OrderKind,
+        at coordinate: Coordinate?,
+        date: Date = Date()
+    ) -> OrderEvent? {
+        switch recordEvent(state: &state, kind: kind, at: coordinate, date: date) {
+        case .success(let event):
+            return event
+        case .failure:
+            return nil
+        }
     }
 
     /// Stores the amount the user actually earned during a shift.

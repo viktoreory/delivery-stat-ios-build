@@ -44,8 +44,6 @@ struct SettingsView: View {
 
                 locationSettings
 
-                widgetSettings
-
                 dataSettings
 
                 devSettings
@@ -69,7 +67,7 @@ struct SettingsView: View {
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)
-            .padding(.bottom, 18)
+            .padding(.bottom, AppLayout.scrollBottomInset)
         }
         .onAppear {
             syncCoordinator.refreshDiagnosticsOnAppear()
@@ -680,47 +678,6 @@ struct SettingsView: View {
         case .authorizedAlways, .authorizedWhenInUse: return AppTheme.green
         case .denied, .restricted: return AppTheme.danger
         default: return AppTheme.amber
-        }
-    }
-
-    // MARK: Widget
-
-    private var widgetSettings: some View {
-        SettingsGroup(title: "Widget") {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 13) {
-                    Image(systemName: "square.grid.2x2.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(AppTheme.amber)
-                        .frame(width: 34, height: 34)
-                        .background(
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .fill(AppTheme.amber.opacity(0.12))
-                        )
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Kezdőképernyő widget")
-                            .font(.system(size: 14, weight: .semibold, design: .rounded))
-                            .foregroundStyle(AppTheme.textPrimary)
-
-                        Text("Műszak indítása és rendelésjelölés az app megnyitása nélkül.")
-                            .font(.system(size: 11, weight: .medium, design: .rounded))
-                            .foregroundStyle(AppTheme.textTertiary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-
-                Text("Hosszan nyomd meg a kezdőképernyőt → + → DeliveryStat → válaszd a kicsi vagy közepes méretet.")
-                    .font(.system(size: 10, weight: .medium, design: .rounded))
-                    .foregroundStyle(AppTheme.textTertiary)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(AppTheme.background.opacity(0.5))
-                    )
-            }
-            .padding(.vertical, 10)
         }
     }
 

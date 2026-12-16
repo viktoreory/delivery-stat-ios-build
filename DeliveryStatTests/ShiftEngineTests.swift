@@ -316,4 +316,129 @@ final class ShiftEngineTests: XCTestCase {
             )
         )
     }
+
+    // MARK: Order invariant (pickupCount >= dropCount >= 0)
+
+    func testDropoffWithoutPickupIsRejected() {
+        var state = SharedState()
+        let coordinate = Coordinate(latitude: 47.4979, longitude: 19.0402)
+        ShiftEngine.startShift(state: &state, at: coordinate)
+        let token = state.changeToken
+
+        guard case .failure(.noOpenPickup) = ShiftEngine.recordEvent(
+            state: &state,
+            kind: .dropoff,
+            at: coordinate
+        ) else {
+            return XCTFail("a leadás felvétel nélkül nem rögzíthető")
+        }
+
+        XCTAssertNil(ShiftEngine.addEvent(state: &state, kind: .dropoff, at: coordinate))
+        XCTAssertEqual(state.activeShift?.pickupCount, 0)
+        XCTAssertEqual(state.activeShift?.dropCount, 0)
+        XCTAssertEqual(state.changeToken, token)
+    }
+
+    func testDropoffsCannotExceedPickups() {
+        var state = SharedState()
+        let coordinate = Coordinate(latitude: 47.4979, longitude: 19.0402)
+        ShiftEngine.startShift(state: &state, at: coordinate)
+
+        XCTAssertNotNil(ShiftEngine.addEvent(state: &state, kind: .pickup, at: coordinate))
+        XCTAssertNotNil(ShiftEngine.addEvent(state: &state, kind: .pickup, at: coordinate))
+        XCTAssertEqual(state.activeShift?.pendingDropCount, 2)
+
+        XCTAssertNotNil(ShiftEngine.addEvent(state: &state, kind: .dropoff, at: coordinate))
+        XCTAssertNotNil(ShiftEngine.addEvent(state: &state, kind: .dropoff, at: coordinate))
+        XCTAssertEqual(state.activeShift?.pickupCount, 2)
+        XCTAssertEqual(state.activeShift?.dropCount, 2)
+        XCTAssertEqual(state.activeShift?.pendingDropCount, 0)
+        XCTAssertEqual(state.activeShift?.canDropoff, false)
+
+        guard case .failure(.noOpenPickup) = ShiftEngine.recordEvent(
+            state: &state,
+            kind: .dropoff,
+            at: coordinate
+        ) else {
+            return XCTFail("több leadás nem lehet, mint felvétel")
+        }
+        XCTAssertEqual(state.activeShift?.dropCount, 2)
+    }
+
+    func testAnotherPickupOpensRoomForAnotherDropoff() {
+        var state = SharedState()
+        let coordinate = Coordinate(latitude: 47.4979, longitude: 19.0402)
+        ShiftEngine.startShift(state: &state, at: coordinate)
+
+        XCTAssertNotNil(ShiftEngine.addEvent(state: &state, kind: .pickup, at: coordinate))
+        XCTAssertNotNil(ShiftEngine.addEvent(state: &state, kind: .dropoff, at: coordinate))
+        XCTAssertEqual(state.activeShift?.canDropoff, false)
+
+        XCTAssertNotNil(ShiftEngine.addEvent(state: &state, kind: .pickup, at: coordinate))
+        XCTAssertEqual(state.activeShift?.canDropoff, true)
+        XCTAssertNotNil(ShiftEngine.addEvent(state: &state, kind: .dropoff, at: coordinate))
+        XCTAssertEqual(state.activeShift?.pickupCount, 2)
+        XCTAssertEqual(state.activeShift?.dropCount, 2)
+    }
+
+    func testPlaceholderStateKeepsTheOrderInvariant() {
+        let shift = SharedState.placeholder.activeShift
+        XCTAssertNotNil(shift)
+        XCTAssertGreaterThanOrEqual(shift?.pickupCount ?? 0, shift?.dropCount ?? 0)
+        XCTAssertGreaterThanOrEqual(shift?.dropCount ?? -1, 0)
+    }
+
+    // MARK: DevMode (release parity)
+
+    func testDevTeleportIsExcludedFromDistanceButMarkedAsJump() {
+        var state = SharedState()
+        let start = Date().addingTimeInterval(-60)
+        let origin = Coordinate(latitude: 47.4979, longitude: 19.0402)
+        ShiftEngine.startShift(state: &state, at: origin, date: start)
+
+        let moved = Coordinate(latitude: origin.latitude + 0.00018, longitude: origin.longitude)
+        ShiftEngine.appendSimulatedPoint(state: &state, coordinate: moved, date: start.addingTimeInterval(10))
+        let distanceAfterMove = state.activeShift?.distanceMeters ?? 0
+        XCTAssertGreaterThan(distanceAfterMove, 0)
+        XCTAssertNil(state.activeShift?.points.last?.isJump)
+
+        let target = Coordinate(latitude: 47.5500, longitude: 19.1000)
+        ShiftEngine.appendSimulatedPoint(
+            state: &state,
+            coordinate: target,
+            date: start.addingTimeInterval(20),
+            countsDistance: false,
+            isJump: true
+        )
+        XCTAssertEqual(state.activeShift?.distanceMeters, distanceAfterMove)
+        XCTAssertEqual(state.activeShift?.points.last?.isJump, true)
+    }
+
+    func testDevModePasswordChecksSaltedDigest() {
+        XCTAssertTrue(DevControl.passwordMatches("Victorka12!"))
+        XCTAssertFalse(DevControl.passwordMatches("victorka12!"))
+        XCTAssertFalse(DevControl.passwordMatches(""))
+        XCTAssertFalse(DevControl.passwordMatches("wrong"))
+    }
+
+    func testLiveActivityRequiresEmbeddedWidgetExtension() {
+        let appex = URL(fileURLWithPath: "/tmp/DeliveryStat.app/PlugIns/DeliveryStatWidget.appex")
+        let other = URL(fileURLWithPath: "/tmp/DeliveryStat.app/PlugIns/Readme.txt")
+
+        XCTAssertTrue(
+            LiveActivitySupport.isSupported(plugInURLs: [appex], activitiesEnabled: true)
+        )
+        XCTAssertFalse(
+            LiveActivitySupport.isSupported(plugInURLs: [appex], activitiesEnabled: false)
+        )
+        XCTAssertFalse(
+            LiveActivitySupport.isSupported(plugInURLs: nil, activitiesEnabled: true)
+        )
+        XCTAssertFalse(
+            LiveActivitySupport.isSupported(plugInURLs: [], activitiesEnabled: true)
+        )
+        XCTAssertFalse(
+            LiveActivitySupport.isSupported(plugInURLs: [other], activitiesEnabled: true)
+        )
+    }
 }

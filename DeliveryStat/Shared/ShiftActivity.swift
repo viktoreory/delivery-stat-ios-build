@@ -28,6 +28,9 @@ struct ShiftActivityAttributes: ActivityAttributes {
         /// Short description of the last recorded order event, e.g.
         /// "Felvétel · Diófa utca 18.".
         var lastEvent: String?
+
+        /// A drop-off is only allowed for a previously picked-up order.
+        var canDropoff: Bool { dropoffs < pickups }
     }
 
     /// The shift this activity belongs to.
@@ -118,8 +121,9 @@ enum ShiftActivityActions {
     /// the app process alive until the geocoder answers).
     static func record(kind: OrderKind) async {
         var state = SharedStore.load()
-        guard state.activeShift != nil else { return }
-        guard let event = ShiftEngine.addEvent(state: &state, kind: kind, at: nil) else { return }
+        guard case .success(let event) = ShiftEngine.recordEvent(state: &state, kind: kind, at: nil) else {
+            return
+        }
 
         SharedStore.save(state)
         push(state)

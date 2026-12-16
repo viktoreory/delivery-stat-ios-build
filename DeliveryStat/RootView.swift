@@ -54,15 +54,17 @@ struct RootView: View {
         ZStack {
             AppBackground()
 
-            VStack(spacing: 0) {
-                currentPage
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                CustomTabBar(selection: $selectedTab)
-                    .padding(.horizontal, 18)
-                    .padding(.top, 8)
-                    .padding(.bottom, 6)
-            }
+            // Full-screen page: the map (or any page) runs all the way behind
+            // the floating glass tab bar instead of stopping above a solid
+            // bottom strip.
+            currentPage
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .overlay(alignment: .bottom) {
+            CustomTabBar(selection: $selectedTab)
+                .padding(.horizontal, 18)
+                .padding(.bottom, 6)
+                .zIndex(10)
         }
         .overlay(alignment: .top) {
             if showSyncBubble {
