@@ -32,6 +32,7 @@ produce that file first.
 | **B. Paid Apple Developer + TestFlight** | **$99/yr** | Builds install over the air, valid **90 days**, no Mac after setup | **Recommended** |
 | **C. Cloud Mac** | ~$1/hr or ~$25–100/mo | Full Xcode IDE over VNC/SSH | Active visual iteration |
 | **D. CI only** (already configured here) | $0 within free minutes | Compile check on every push; signed `.ipa` with paid account | Vibe-coding loop |
+| **E. CI unsigned `.ipa` + Sideloadly** | $0 | App on your phone from Windows, free Apple ID, expires every **7 days** | Personal use without a Mac or paid account |
 
 ### What I recommend for a personal-use app
 
@@ -196,6 +197,61 @@ and opens it. Then watch **Actions → iOS build** for the first compile.
 For **Ad Hoc** installs, register your iPhone's UDID first (Developer portal →
 Devices → +; find the UDID with Apple Configurator, Xcode, or a UDID finder site
 for personal use), because Ad Hoc profiles only include registered devices.
+
+---
+
+## Route E — sideload with a free Apple ID (no Mac, no paid account)
+
+If you only need the app on your own phone and do not want to pay for the
+Developer Program, the CI can hand you an **unsigned** `.ipa` that a Windows PC
+signs with a **free Apple ID**.
+
+### Build it
+
+Actions → **iOS build** → *Run workflow*. The `unsigned-ipa` job produces the
+`unsigned-ipa` artifact with two files:
+
+| File | Contents | When to use |
+|---|---|---|
+| `DeliveryStat-unsigned.ipa` | full app **with** the widget | try this first (App Groups is listed as available to free memberships) |
+| `DeliveryStat-unsigned-nowidget.ipa` | same app, widget extension removed | guaranteed to sign: it needs no App Group |
+
+```powershell
+gh run download <run-id> -n unsigned-ipa -D .\ipa
+```
+
+No signing secrets are involved: the archive is built with
+`CODE_SIGNING_ALLOWED=NO`.
+
+### Install it (Windows)
+
+1. Install **iTunes from apple.com** (not the Microsoft Store build) — this
+   provides the USB driver.
+2. Install **Sideloadly** (<https://sideloadly.io>).
+3. Connect the iPhone, tap **Trust this computer**.
+4. On the iPhone: **Settings → Privacy & Security → Developer Mode → on**, then
+   restart the phone. (iOS 16 and newer requires this for a development-signed
+   app.)
+5. Sideloadly: drop the `.ipa` in, enter your **Apple ID + password**, press
+   *Start*. It creates a free provisioning profile and installs the app.
+6. First launch: **Settings → General → VPN & Device Management → Trust** the
+   developer.
+7. Turn on Sideloadly's **Automatic Refresh** so its background daemon re-signs
+   the app before the profile expires.
+
+### What the free membership means
+
+- The profile expires after **7 days**; the app then refuses to launch until it
+  is re-signed. Re-installing over the **same bundle ID** is an upgrade, so the
+  app's local data survives. Sideloadly's daemon can do this automatically while
+  the PC is on.
+- At most **3 App IDs** per free Apple ID (the app + widget extension use 2).
+- **App Groups** and **Background modes** are listed as supported for free
+  memberships in Apple's "Supported capabilities (iOS)" reference, which is why
+  the widget variant is worth trying. If signing fails on the entitlement, use
+  the `-nowidget` file: the app itself falls back to its own `UserDefaults`
+  container and works normally, only the widget is missing.
+- Cloud sync is unaffected: it uses Supabase, not an Apple service.
 
 ---
 

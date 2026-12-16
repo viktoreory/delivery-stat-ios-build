@@ -208,7 +208,7 @@ DeliveryStat/
 │   ├── IOS_BUILD_SHIP.md
 │   ├── PHASE0_SETUP.md
 │   └── SUPABASE_SYNC_DEPLOY.md
-├── .github/workflows/ios-ci.yml    # xcodebuild build + test on macOS
+├── .github/workflows/ios-ci.yml    # build + test, unsigned .ipa for sideload
 └── scripts/                        # Archive, icon, GitHub helpers
 ```
 
