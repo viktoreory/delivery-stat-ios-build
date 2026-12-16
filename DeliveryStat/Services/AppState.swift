@@ -384,7 +384,7 @@ final class AppState: NSObject, ObservableObject {
 
         CLGeocoder().reverseGeocodeLocation(location, preferredLocale: AppFormat.locale) { [weak self] placemarks, _ in
             guard let self, let placemark = placemarks?.first else { return }
-            guard let name = Self.restaurantName(from: placemark) else { return }
+            guard let name = PlacemarkName.restaurant(from: placemark) else { return }
 
             Task { @MainActor in
                 let current = self.state.allShifts
@@ -403,33 +403,6 @@ final class AppState: NSObject, ObservableObject {
                 self.updateLiveActivity(force: true)
             }
         }
-    }
-
-    private static func restaurantName(from placemark: CLPlacemark) -> String? {
-        let excluded = Set(
-            [
-                placemark.thoroughfare,
-                placemark.subThoroughfare,
-                placemark.locality,
-                placemark.subLocality,
-                placemark.administrativeArea,
-                placemark.country
-            ]
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        )
-
-        let candidates = [placemark.areasOfInterest?.first, placemark.name]
-
-        for candidate in candidates {
-            guard let candidate else { continue }
-            let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty, !excluded.contains(trimmed) {
-                return trimmed
-            }
-        }
-
-        return nil
     }
 
     func setHaptics(_ enabled: Bool) {
