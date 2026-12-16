@@ -209,27 +209,11 @@ final class AppState: NSObject, ObservableObject {
 
     // MARK: Live Activity
 
-    private func liveActivityContent(
-        for shift: Shift,
-        endedAt: Date? = nil
-    ) -> ActivityContent<ShiftActivityAttributes.ContentState> {
-        let contentState = ShiftActivityAttributes.ContentState(
-            startedAt: shift.startDate,
-            endedAt: endedAt,
-            distanceMeters: shift.distanceMeters,
-            pickups: shift.events.filter { $0.kind == .pickup }.count,
-            dropoffs: shift.events.filter { $0.kind == .dropoff }.count,
-            lastEvent: liveActivityLastEvent(from: shift)
-        )
-        return ActivityContent(state: contentState, staleDate: nil)
-    }
-
-    private func liveActivityLastEvent(from shift: Shift) -> String? {
-        guard let event = shift.events.last else { return nil }
-        let kind = event.kind == .pickup ? "Felvétel" : "Leadás"
-        let name = event.restaurantName?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return name.isEmpty ? kind : "\(kind) · \(name)"
+    private var activeLiveActivity: Activity<ShiftActivityAttributes>? {
+        if let liveActivity, liveActivity.activityState == .active {
+            return liveActivity
+        }
+        return Activity<ShiftActivityAttributes>.activities.first { $0.activityState == .active }
     }
 
     /// Starts the Live Activity for the running shift, or adopts one left over
@@ -239,9 +223,9 @@ final class AppState: NSObject, ObservableObject {
         guard let shift = state.activeShift else { return }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
 
-        let content = liveActivityContent(for: shift)
+        let content = ShiftActivityAttributes.ContentState.activityContent(for: shift)
 
-        if let existing = Activity<ShiftActivityAttributes>.activities.first {
+        if let existing = activeLiveActivity {
             liveActivity = existing
             Task { await existing.update(content) }
             return
@@ -262,16 +246,14 @@ final class AppState: NSObject, ObservableObject {
     /// arrive every second and the card does not need each of them.
     private func updateLiveActivity(force: Bool = false) {
         guard let shift = state.activeShift else { return }
-        guard let activity = liveActivity ?? Activity<ShiftActivityAttributes>.activities.first else {
-            return
-        }
+        guard let activity = activeLiveActivity else { return }
         liveActivity = activity
 
         let now = Date()
         guard force || now.timeIntervalSince(lastLiveActivityUpdate) >= 3 else { return }
         lastLiveActivityUpdate = now
 
-        let content = liveActivityContent(for: shift)
+        let content = ShiftActivityAttributes.ContentState.activityContent(for: shift)
         Task { await activity.update(content) }
     }
 
@@ -283,7 +265,10 @@ final class AppState: NSObject, ObservableObject {
 
         let finished = state.shifts.first
         let content = finished.map { shift in
-            liveActivityContent(for: shift, endedAt: shift.endDate ?? Date())
+            ShiftActivityAttributes.ContentState.activityContent(
+                for: shift,
+                endedAt: shift.endDate ?? Date()
+            )
         }
 
         Task {
@@ -717,7 +702,7 @@ final class AppState: NSObject, ObservableObject {
         guard !storeIsReadOnly else { return }
 
         // A widget action may have changed the shared state while the app was
-        // tracking in the background. Adopt its changes before writing – for
+        // tracking in the background. Adopt its changes before writing - for
         // structural saves too, otherwise a `force` save silently drops them.
         if SharedStore.currentChangeToken() != state.changeToken,
            case .success(let loaded) = SharedStore.loadResult(),
@@ -727,6 +712,16 @@ final class AppState: NSObject, ObservableObject {
                 stored: stored,
                 locallyDeletedIDs: locallyDeletedShiftIDs
             )
+        }
+
+        // The Live Activity (or the widget) may have stopped the shift while
+        // the app kept tracking in the background. Stop the GPS and finish the
+        // card, otherwise the tracker would run until the app is opened.
+        if state.activeShift == nil, liveActivity != nil {
+            endLiveActivity()
+            manager.stopUpdatingLocation()
+        } else if state.activeShift == nil, !isDevMode {
+            manager.stopUpdatingLocation()
         }
 
         lastSavedAt = now

@@ -347,11 +347,11 @@ struct DeliveryStatWidgetBundle: WidgetBundle {
 
 /// Live Activity for the running shift (Dynamic Island + Lock Screen).
 ///
-/// The card is display-only: it renders the `ContentState` the app pushes via
-/// `Activity.update(...)`. That is what makes it work without an App Group -
-/// the widget extension never reads the app's store. Interactive buttons would
-/// need `LiveActivityIntent`s executed in the app process; they can be added on
-/// top of this without changing the data flow.
+/// The card renders the `ContentState` the app pushes via `Activity.update(...)`;
+/// the widget extension never reads the app's store, which is what makes it
+/// work without an App Group. The buttons use `LiveActivityIntent`s: those run
+/// in the app's process, not in the extension, so they can write the app's own
+/// store directly (#43 follow-up).
 struct ShiftLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ShiftActivityAttributes.self) { context in
@@ -378,7 +378,13 @@ struct ShiftLiveActivityWidget: Widget {
                 }
 
                 DynamicIslandExpandedRegion(.bottom) {
-                    ShiftLiveActivityStats(state: context.state)
+                    VStack(spacing: 8) {
+                        ShiftLiveActivityStats(state: context.state)
+
+                        if context.state.endedAt == nil {
+                            ShiftLiveActivityActions(state: context.state, compact: true)
+                        }
+                    }
                 }
             } compactLeading: {
                 Image(systemName: "location.fill")
@@ -421,9 +427,69 @@ private struct ShiftLiveActivityCard: View {
             }
 
             ShiftLiveActivityStats(state: state)
+
+            if state.endedAt == nil {
+                ShiftLiveActivityActions(state: state, compact: false)
+                    .padding(.top, 2)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+    }
+}
+
+/// The three buttons of the card. They stay buttons (not Links): an
+/// `AppIntent` button in a Live Activity runs without opening the app.
+private struct ShiftLiveActivityActions: View {
+    let state: ShiftActivityAttributes.ContentState
+    var compact: Bool
+
+    var body: some View {
+        HStack(spacing: compact ? 6 : 8) {
+            action(
+                PickupLiveActivityIntent(),
+                title: "Felvétel",
+                icon: "bag.fill",
+                tint: AppTheme.amber
+            )
+            action(
+                DropoffLiveActivityIntent(),
+                title: "Leadás",
+                icon: "checkmark.circle.fill",
+                tint: AppTheme.green
+            )
+            action(
+                StopShiftLiveActivityIntent(),
+                title: "Leállítás",
+                icon: "stop.fill",
+                tint: AppTheme.danger
+            )
+        }
+    }
+
+    private func action<I: AppIntent>(
+        _ intent: I,
+        title: String,
+        icon: String,
+        tint: Color
+    ) -> some View {
+        Button(intent: intent) {
+            if compact {
+                Label(title, systemImage: icon)
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: 15, weight: .bold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 7)
+            } else {
+                Label(title, systemImage: icon)
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+            }
+        }
+        .buttonStyle(.bordered)
+        .tint(tint)
     }
 }
 
