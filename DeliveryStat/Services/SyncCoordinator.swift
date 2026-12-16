@@ -3,6 +3,20 @@ import Supabase
 
 // MARK: - Sync coordinator
 
+/// Read-only snapshot rendered in Settings -> Diagnostics.
+struct SyncDiagnostics: Equatable {
+    var appGroupAvailable = false
+    var storeUsesFile = false
+    var lastUserID: UUID?
+    var quarantineOwners: [UUID: UUID] = [:]
+    var dirtyCount = 0
+    var quarantinedCount = 0
+    var uploadedCount = 0
+    var lastPulledAt: Date?
+    var lastSyncedAt: Date?
+    var lastError: String?
+}
+
 /// Handles the local <-> Supabase shift sync.
 ///
 /// Local-first: the UI never waits for the network. Closed shifts are pushed,
@@ -28,6 +42,8 @@ final class SyncCoordinator: ObservableObject {
     @Published private(set) var status: Status = .disabled
     @Published private(set) var progress: Double?
     @Published private(set) var lastSyncedAt: Date?
+    /// Snapshot shown in Settings -> Diagnostics (sync + App Group state).
+    @Published private(set) var diagnostics = SyncDiagnostics()
 
     private let client: SupabaseClient?
     private weak var appState: AppState?
@@ -38,6 +54,10 @@ final class SyncCoordinator: ObservableObject {
     /// is replayed instead of being silently dropped.
     private var pendingSync = false
     private var didBind = false
+    /// Incremented on every session change. A round that started under another
+    /// account compares its captured value after each await and stops, so an
+    /// in-flight pull/push can never land in the next account's state (#43).
+    private var sessionEpoch = 0
 
     init(client: SupabaseClient?) {
         self.client = client
@@ -93,6 +113,13 @@ final class SyncCoordinator: ObservableObject {
         } else {
             status = .disabled
         }
+
+        refreshDiagnostics()
+    }
+
+    /// Manual "refresh diagnostics" hook for Settings (does not touch the network).
+    func refreshDiagnosticsOnAppear() {
+        refreshDiagnostics()
     }
 
     // MARK: Public sync API
@@ -108,13 +135,13 @@ final class SyncCoordinator: ObservableObject {
     func markDirty(_ id: UUID) {
         journal.dirtyShiftIDs.insert(id)
         journal.deletedShiftIDs.removeValue(forKey: id)
-        SyncJournalStore.save(journal)
+        persistJournal()
     }
 
     func markDeleted(_ id: UUID) {
         journal.dirtyShiftIDs.remove(id)
         journal.deletedShiftIDs[id] = Date()
-        SyncJournalStore.save(journal)
+        persistJournal()
     }
 
     func markAllDeleted(_ ids: Set<UUID>) {
@@ -122,15 +149,19 @@ final class SyncCoordinator: ObservableObject {
             journal.dirtyShiftIDs.remove(id)
             journal.deletedShiftIDs[id] = Date()
         }
-        SyncJournalStore.save(journal)
+        persistJournal()
     }
 
     // MARK: Auth changes
 
     private func handleSessionChange(_ session: Session?) {
+        // Any account change invalidates a round that is still in flight.
+        sessionEpoch += 1
+
         guard let session else {
             status = .disabled
             progress = nil
+            refreshDiagnostics()
             return
         }
 
@@ -151,35 +182,49 @@ final class SyncCoordinator: ObservableObject {
             journal.lastPulledAt = nil
             journal.lastSyncedAt = nil
             lastSyncedAt = nil
+            journal.localOwnerUserID = nil
 
-            if journal.localOwnerUserID == userID {
-                // A -> B -> A: the quarantined rows belong to this account, so
-                // hand them back. They are then reconciled against the cloud
-                // like any other local shift, which is what makes a local edit
-                // made before the switch reach the cloud instead of being lost.
-                decision = .reuseCurrentAccount
-                appState?.restoreQuarantinedShifts()
-                journal.localOwnerUserID = nil
-                journal.dirtyShiftIDs = []
-            } else {
-                switch decision {
-                case .quarantineLocalData:
-                    // The rows on this device belong to another account. Keep
-                    // them local, but never upload them into this account: the
-                    // dirty queue is dropped and the shifts leave the visible
-                    // list.
-                    appState?.quarantineAllLocalShifts()
-                    journal.localOwnerUserID = previousUserID
-                    journal.dirtyShiftIDs = []
-                case .migrateGuestData, .reuseCurrentAccount:
-                    journal.localOwnerUserID = nil
+            let plan = AccountSwitchPlan.plan(
+                enteringUserID: userID,
+                decision: decision,
+                localShiftIDs: Set(appState?.state.shifts.map(\.id) ?? []),
+                quarantineOwners: journal.quarantineOwners
+            )
+
+            // The rows that are visible right now belong to the account being
+            // left behind: they leave the list and are remembered as its rows.
+            // A running shift is closed first, so its route is quarantined too.
+            // The guest migration keeps its rows: they are the ones uploaded.
+            if decision != .migrateGuestData {
+                let moved = appState?.quarantineAllLocalShifts() ?? []
+                if let previousUserID {
+                    for id in moved {
+                        journal.quarantineOwners[id] = previousUserID
+                    }
                 }
             }
 
-            SyncJournalStore.save(journal)
+            // Hand back what belongs to the account being entered (A -> B -> A).
+            // Reconcile then marks the returned rows dirty, so a local edit made
+            // before the switch still reaches the cloud (#23, #43).
+            if !plan.restoringIDs.isEmpty {
+                let restored = appState?.restoreQuarantinedShifts(ids: plan.restoringIDs) ?? []
+                for id in restored {
+                    journal.quarantineOwners.removeValue(forKey: id)
+                }
+            }
+
+            if plan.isReturning {
+                decision = .reuseCurrentAccount
+            }
+
+            // Nothing from the previous account may be uploaded from here on.
+            journal.dirtyShiftIDs = []
+            persistJournal()
         }
 
         status = .idle
+        refreshDiagnostics()
         Task { [weak self] in
             await self?.syncAfterSignIn(userID: userID, decision: decision)
         }
@@ -192,14 +237,18 @@ final class SyncCoordinator: ObservableObject {
             uniquingKeysWith: { _, newest in newest }
         )
 
-        let (migrated, quarantineIDs) = JournalMigration.migrate(journal, localShiftStamps: stamps)
+        let (migrated, quarantineIDs) = JournalMigration.migrate(
+            journal,
+            localShiftStamps: stamps,
+            quarantinedShiftIDs: Set(appState.state.quarantinedShifts.map(\.id))
+        )
         journal = migrated
 
         if !quarantineIDs.isEmpty {
             appState.quarantineShifts(ids: quarantineIDs)
         }
 
-        SyncJournalStore.save(journal)
+        persistJournal()
     }
 
     private func syncAfterSignIn(userID: UUID, decision: AccountSwitchPolicy.Decision) async {
@@ -208,7 +257,7 @@ final class SyncCoordinator: ObservableObject {
         if decision == .migrateGuestData, !journal.migratedUserIDs.contains(userID) {
             journal.migratedUserIDs.insert(userID)
             markAllClosedShiftsDirty()
-            SyncJournalStore.save(journal)
+            persistJournal()
         }
 
         if decision != .quarantineLocalData {
@@ -235,7 +284,7 @@ final class SyncCoordinator: ObservableObject {
         }
 
         if changed {
-            SyncJournalStore.save(journal)
+            persistJournal()
         }
     }
 
@@ -256,9 +305,11 @@ final class SyncCoordinator: ObservableObject {
         guard !ids.isEmpty else { return }
 
         appState.discardLocalShifts(ids: ids)
-        journal.localOwnerUserID = nil
+        for id in ids {
+            journal.quarantineOwners.removeValue(forKey: id)
+        }
         journal.dirtyShiftIDs.subtract(ids)
-        SyncJournalStore.save(journal)
+        persistJournal()
     }
 
     /// Drops all local sync bookkeeping. Used after the account (and its cloud
@@ -269,6 +320,37 @@ final class SyncCoordinator: ObservableObject {
         SyncJournalStore.clear()
         lastSyncedAt = nil
         status = .disabled
+        refreshDiagnostics()
+    }
+
+    // MARK: Journal + diagnostics
+
+    /// Single exit point for journal writes: saves and keeps the Settings
+    /// diagnostics snapshot in sync with it.
+    private func persistJournal() {
+        SyncJournalStore.save(journal)
+        refreshDiagnostics()
+    }
+
+    /// Recomputes the diagnostics snapshot. Safe to call at any time.
+    func refreshDiagnostics() {
+        var errorText: String?
+        if case .error(let message) = status {
+            errorText = message
+        }
+
+        diagnostics = SyncDiagnostics(
+            appGroupAvailable: SharedStore.appGroupAvailable,
+            storeUsesFile: SharedStore.usesFileStore,
+            lastUserID: journal.lastUserID,
+            quarantineOwners: journal.quarantineOwners,
+            dirtyCount: journal.dirtyShiftIDs.count,
+            quarantinedCount: appState?.state.quarantinedShifts.count ?? 0,
+            uploadedCount: journal.uploadedUpdatedAt.count,
+            lastPulledAt: journal.lastPulledAt,
+            lastSyncedAt: journal.lastSyncedAt,
+            lastError: errorText
+        )
     }
 
     // MARK: Sync pipeline
@@ -307,24 +389,33 @@ final class SyncCoordinator: ObservableObject {
         accountStore: AccountStore,
         appState: AppState
     ) async {
+        let epoch = sessionEpoch
+
         do {
             // Refreshes the access token when needed; a stale/expired local
             // session must not reach PostgREST.
             let session = try await client.auth.session
+            // The account may have changed while the token was refreshed: the
+            // round belongs to the old session and must not touch the new one.
+            guard epoch == sessionEpoch else { return }
             let userID = session.user.id
 
             // Tombstones first so a remote pull cannot resurrect a local delete.
             try await pushDeletions(userID: userID, client: client)
+            guard epoch == sessionEpoch else { return }
 
             // Pull before pushing dirty rows, so a newer remote version wins the
             // comparison instead of being overwritten by an older local one.
-            try await pullRemoteShifts(userID: userID, client: client)
-            try await pushDirtyShifts(userID: userID, client: client, appState: appState)
+            try await pullRemoteShifts(userID: userID, client: client, epoch: epoch)
+            guard epoch == sessionEpoch else { return }
+
+            try await pushDirtyShifts(userID: userID, client: client, appState: appState, epoch: epoch)
+            guard epoch == sessionEpoch else { return }
 
             // Device clock on purpose: this is a UI cursor and a local
             // bookkeeping value, never compared against server timestamps.
             journal.lastSyncedAt = Date()
-            SyncJournalStore.save(journal)
+            persistJournal()
             lastSyncedAt = journal.lastSyncedAt
 
             if accountStore.isSignedIn {
@@ -333,9 +424,12 @@ final class SyncCoordinator: ObservableObject {
                 status = .disabled
             }
         } catch {
-            SyncJournalStore.save(journal)
+            guard epoch == sessionEpoch else { return }
+            persistJournal()
             status = .error(AccountStore.message(for: error))
         }
+
+        refreshDiagnostics()
     }
 
     private func pushDeletions(userID: UUID, client: SupabaseClient) async throws {
@@ -352,22 +446,32 @@ final class SyncCoordinator: ObservableObject {
 
             journal.deletedShiftIDs.removeValue(forKey: id)
             journal.uploadedUpdatedAt.removeValue(forKey: id)
-            SyncJournalStore.save(journal)
+            persistJournal()
         }
     }
 
     private func pushDirtyShifts(
         userID: UUID,
         client: SupabaseClient,
-        appState: AppState
+        appState: AppState,
+        epoch: Int
     ) async throws {
+        // A round for a session that is no longer the journal's account must
+        // not clear or push anything.
+        guard journal.lastUserID == userID else { return }
+
         let dirty = journal.dirtyShiftIDs
         guard !dirty.isEmpty else { return }
 
-        // Quarantined shifts are not in `state.shifts`, so they can never be
-        // selected here: the filter below is the only gate needed.
-        let shifts = appState.state.shifts.filter {
-            dirty.contains($0.id) && $0.endDate != nil
+        // Quarantined rows belong to other accounts. They are normally not in
+        // `state.shifts` at all; the explicit checks also cover a state restored
+        // by a racing pull (#43).
+        let quarantinedIDs = Set(appState.state.quarantinedShifts.map(\.id))
+        let shifts = appState.state.shifts.filter { shift in
+            dirty.contains(shift.id)
+                && shift.endDate != nil
+                && !quarantinedIDs.contains(shift.id)
+                && journal.quarantineOwners[shift.id] == nil
         }
 
         // Remove IDs that no longer exist locally (for example a reset).
@@ -376,28 +480,56 @@ final class SyncCoordinator: ObservableObject {
         }
 
         guard !shifts.isEmpty else {
-            SyncJournalStore.save(journal)
+            persistJournal()
             return
         }
 
         for (index, shift) in shifts.enumerated() {
+            guard epoch == sessionEpoch else { return }
+
             let row = RemoteShift(shift: shift, userID: userID)
-            try await client
-                .from("shifts")
-                .upsert(row, onConflict: "id")
-                .execute()
+            do {
+                try await client
+                    .from("shifts")
+                    .upsert(row, onConflict: "id")
+                    .execute()
+            } catch {
+                if Self.isRowLevelSecurityDenied(error) {
+                    // The row id already exists in the cloud under another
+                    // account: Postgres rejects the upsert's UPDATE branch with
+                    // 42501. This copy can never be uploaded by this account, so
+                    // quarantine it and keep the rest of the queue moving (#43).
+                    NSLog("[SyncCoordinator] push denied by RLS for shift \(shift.id), quarantining it")
+                    appState.quarantineShifts(ids: [shift.id])
+                    journal.quarantineOwners.removeValue(forKey: shift.id)
+                    journal.dirtyShiftIDs.remove(shift.id)
+                    journal.uploadedUpdatedAt.removeValue(forKey: shift.id)
+                    persistJournal()
+                    continue
+                }
+                throw error
+            }
+
+            guard epoch == sessionEpoch else { return }
 
             journal.dirtyShiftIDs.remove(shift.id)
             // Remember the local `updatedAt` value the cloud now holds. The
             // merge compares this exact value with the local stamp, so the two
             // clocks never end up in the same comparison.
             journal.uploadedUpdatedAt[shift.id] = shift.syncTimestamp
-            SyncJournalStore.save(journal)
+            persistJournal()
             progress = Double(index + 1) / Double(shifts.count)
         }
     }
 
-    private func pullRemoteShifts(userID: UUID, client: SupabaseClient) async throws {
+    /// PostgREST surfaces Postgres errors as text; 42501 is
+    /// `insufficient_privilege`, and an RLS denial names the policy.
+    private static func isRowLevelSecurityDenied(_ error: Error) -> Bool {
+        let text = "\(String(describing: error)) \(error.localizedDescription)".lowercased()
+        return text.contains("42501") || text.contains("row-level security")
+    }
+
+    private func pullRemoteShifts(userID: UUID, client: SupabaseClient, epoch: Int) async throws {
         let pageSize = 40
         var offset = 0
         var remoteRows: [RemoteShift] = []
@@ -428,6 +560,10 @@ final class SyncCoordinator: ObservableObject {
             offset += pageSize
         }
 
+        // A pull that returns after an account switch belongs to the old
+        // session: merging it would put the previous account's rows back into
+        // the visible list (#43).
+        guard epoch == sessionEpoch else { return }
         merge(remoteRows)
     }
 
@@ -445,10 +581,10 @@ final class SyncCoordinator: ObservableObject {
         )
         if !healedIDs.isEmpty {
             appState.restoreQuarantinedShifts(ids: healedIDs)
-            if appState.state.quarantinedShifts.isEmpty {
-                journal.localOwnerUserID = nil
-                SyncJournalStore.save(journal)
+            for id in healedIDs {
+                journal.quarantineOwners.removeValue(forKey: id)
             }
+            persistJournal()
         }
 
         let activeID = appState.state.activeShift?.id
@@ -501,6 +637,6 @@ final class SyncCoordinator: ObservableObject {
         appState.applySyncedShifts(merged, deletedIDs: deletedIDs)
 
         journal.lastPulledAt = newest ?? Date()
-        SyncJournalStore.save(journal)
+        persistJournal()
     }
 }

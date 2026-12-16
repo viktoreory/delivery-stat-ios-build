@@ -1264,9 +1264,58 @@ a hiba csak a **buildelt bundle** vizsgálatával derült ki.
 
 ---
 
+### 43. B fiókból visszalépve A a B műszakját próbálja feltölteni (RLS 42501)
+
+**Súlyosság:** magas (adatkeveredés + elakadó szinkron)
+**Hely:** `Services/SyncCoordinator.swift` – `handleSessionChange` (lift ág),
+`pushDirtyShifts`, `merge`; `Services/SyncJournal.swift` – `localOwnerUserID`
+**Állapot:** javítva (2026-12-16)
+
+**Ok:** a #23 javítása csak az A -> B irányt kezelte: a `localOwnerUserID`
+egyetlen fiókot tudott megjegyezni. A B -> A visszalépéskor a lift ág
+visszahozta A karanténos műszakjait, de **a kilépő fiók (B) helyi műszakját nem
+tette karanténba**. Így:
+
+1. `state.shifts` = `[A műszaka, B műszaka]` lett,
+2. a `reconcileLocalShifts` mindkettőt dirty-nek jelölte,
+3. a `pushDirtyShifts(userID: A)` a B műszakának id-ját is upsertelte
+   `user_id = A`-val → a sor már létezett `user_id = B`-vel → Postgres
+   `42501 new row violates row-level security policy (USING expression)`.
+
+Ugyanez a felületi tünet: B műszakja megjelent A előzményeiben is.
+
+**Javítás:**
+- `SyncJournal.quarantineOwners: [UUID: UUID]` (műszak id -> fiók id) váltja a
+  `localOwnerUserID`-t; a schema verzió 3, a migráció a régi egy-gazdás jelölést
+  átírja a map-be (`testLegacySingleOwnerBecomesPerShiftOwner`).
+- Új tiszta `AccountSwitchPlan.plan(...)`: minden nem-vendég váltásnál a
+  **kilépő** fiók látható műszakjai karanténba kerülnek (`departingIDs`), a
+  **belépő** fiók karanténos sorai visszajönnek (`restoringIDs`); ha jött vissza
+  sor, a döntés `.reuseCurrentAccount` → a `reconcile` feltölti őket. A
+  vendég-migráció (első fiók) nem karanténoz.
+- A `handleSessionChange` a `quarantineAllLocalShifts()` által ténylegesen
+  átmozgatott id-ket írja be a `quarantineOwners`-be a kilépő fiókhoz.
+- `pushDirtyShifts`: kihagyja a karanténos / gazdával jelölt id-ket, és
+  csak akkor fut, ha `journal.lastUserID == userID`.
+- **42501 öngyógyítás**: ha egy upsert RLS-hibát kap, az a sor nem tölthető fel
+  ezzel a fiókkal → karanténba kerül, a dirty/uploaded jelölés törlődik, a kör
+  folytatódik. Ez a korábban összekeveredett állapotot is rendbe teszi.
+- `sessionEpoch` őr: minden session-váltás növeli; a `runSyncRound`,
+  `pullRemoteShifts` (a `merge` előtt) és a `pushDirtyShifts` minden `await`
+  után ellenőrzi, és a régi fiókra indult kör nem ír az új állapotába.
+- Diagnosztika a Beállításokban: App Group elérhető-e, tároló típusa, fiók,
+  karantén/dirty/feltöltött darabszámok, utolsó szinkron és hiba, valamint
+  „Widget frissítése most” gomb.
+- Tesztek: `testSecondAccountQuarantinesEverythingVisible`,
+  `testReturningToTheOwnerHandsItsRowsBackAndQuarantinesTheOtherAccount`,
+  `testTwoOwnersInTheQuarantineStaySeparate`,
+  `testFirstAccountMigratesTheGuestRowsInsteadOfQuarantiningThem`.
+
+---
+
 ## Állapot összefoglaló (2026-12-16)
 
-**Javítva:** #1–#36, #38–#42 (a javítás leírása az egyes tételeknél).
+**Javítva:** #1–#36, #38–#43 (a javítás leírása az egyes tételeknél).
 
 **Nyitva:** **#37** – `persist` szinkron fájl-I/O a fő szálon. Szándékosan
 nyitva maradt:

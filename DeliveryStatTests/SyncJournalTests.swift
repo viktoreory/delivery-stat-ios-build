@@ -140,4 +140,95 @@ final class SyncJournalTests: XCTestCase {
         XCTAssertTrue(quarantineIDs.isEmpty)
         XCTAssertEqual(migrated.localOnlyShiftIDs, journal.localOnlyShiftIDs)
     }
+
+    // MARK: Account switch plan (#43)
+
+    func testSecondAccountQuarantinesEverythingVisible() {
+        let accountB = UUID()
+        let shiftA = UUID()
+
+        let plan = AccountSwitchPlan.plan(
+            enteringUserID: accountB,
+            decision: .quarantineLocalData,
+            localShiftIDs: [shiftA],
+            quarantineOwners: [:]
+        )
+
+        XCTAssertEqual(plan.departingIDs, [shiftA])
+        XCTAssertTrue(plan.restoringIDs.isEmpty)
+        XCTAssertFalse(plan.isReturning)
+    }
+
+    func testReturningToTheOwnerHandsItsRowsBackAndQuarantinesTheOtherAccount() {
+        let accountA = UUID()
+        let accountB = UUID()
+        let shiftA = UUID()
+        let shiftB = UUID()
+
+        // State after A -> B: A's shift is quarantined with A as its owner,
+        // B's new shift is the only visible row.
+        let plan = AccountSwitchPlan.plan(
+            enteringUserID: accountA,
+            decision: .quarantineLocalData,
+            localShiftIDs: [shiftB],
+            quarantineOwners: [shiftA: accountA]
+        )
+
+        XCTAssertEqual(plan.departingIDs, [shiftB], "B's shift must leave the visible list")
+        XCTAssertEqual(plan.restoringIDs, [shiftA], "A's own shift comes back")
+        XCTAssertTrue(plan.isReturning)
+    }
+
+    func testTwoOwnersInTheQuarantineStaySeparate() {
+        let accountA = UUID()
+        let accountB = UUID()
+        let shiftA = UUID()
+        let shiftB = UUID()
+
+        let plan = AccountSwitchPlan.plan(
+            enteringUserID: accountB,
+            decision: .quarantineLocalData,
+            localShiftIDs: [],
+            quarantineOwners: [shiftA: accountA, shiftB: accountB]
+        )
+
+        XCTAssertEqual(plan.restoringIDs, [shiftB])
+        XCTAssertTrue(plan.isReturning)
+    }
+
+    func testFirstAccountMigratesTheGuestRowsInsteadOfQuarantiningThem() {
+        let accountA = UUID()
+        let shift = UUID()
+
+        let plan = AccountSwitchPlan.plan(
+            enteringUserID: accountA,
+            decision: .migrateGuestData,
+            localShiftIDs: [shift],
+            quarantineOwners: [:]
+        )
+
+        XCTAssertTrue(plan.departingIDs.isEmpty)
+        XCTAssertTrue(plan.restoringIDs.isEmpty)
+        XCTAssertFalse(plan.isReturning)
+    }
+
+    // MARK: Per-shift owners (#43)
+
+    func testLegacySingleOwnerBecomesPerShiftOwner() {
+        var journal = SyncJournal()
+        journal.schemaVersion = 2
+        let owner = UUID()
+        let shift = UUID()
+        journal.localOwnerUserID = owner
+
+        let (migrated, _) = JournalMigration.migrate(
+            journal,
+            localShiftStamps: [:],
+            quarantinedShiftIDs: [shift]
+        )
+
+        XCTAssertEqual(migrated.quarantineOwners, [shift: owner])
+        XCTAssertNil(migrated.localOwnerUserID)
+        XCTAssertEqual(migrated.schemaVersion, SyncJournal.currentSchemaVersion)
+    }
 }

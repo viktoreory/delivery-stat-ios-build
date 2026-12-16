@@ -31,6 +31,16 @@ enum SharedStore {
 
     private static let backupSuffix = ".bak"
 
+    /// True when the App Group container exists. The widget is a separate
+    /// process and can only read the shared state through this container, so
+    /// `false` means the app works but the widget cannot show any data
+    /// (typical when a free provisioning profile lacks the App Group).
+    static var appGroupAvailable: Bool { groupContainerURL != nil }
+
+    /// True when the state is written to the shared JSON file, false when only
+    /// the per-process UserDefaults fallback is available.
+    static var usesFileStore: Bool { stateFileURL != nil }
+
     static var groupContainerURL: URL? {
         if let overrideDirectory { return overrideDirectory }
         return FileManager.default.containerURL(
