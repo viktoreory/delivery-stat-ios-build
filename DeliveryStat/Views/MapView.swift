@@ -536,7 +536,7 @@ struct MapView: View {
                         appState.addOrder(.pickup)
                     }
 
-                    PinActionButton(kind: .dropoff, isEnabled: shift.canDropoff) {
+                    PinActionButton(kind: .dropoff, isEnabled: shift?.canDropoff ?? false) {
                         appState.addOrder(.dropoff)
                     }
                 }
