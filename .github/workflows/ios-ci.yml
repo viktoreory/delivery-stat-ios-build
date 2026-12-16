@@ -121,6 +121,63 @@ jobs:
             build/SourcePackages/workspace-state.json
           if-no-files-found: warn
 
+  # Unsigned device .ipa for a free-Apple-ID sideload (no Mac, no paid account).
+  # The bundle is **not** signed: Sideloadly (Windows) re-signs it with the
+  # user's free Apple ID and installs it over USB, see docs/IOS_BUILD_SHIP.md
+  # "Route E". Two variants come out of one archive:
+  #   - DeliveryStat-unsigned.ipa           full app, widget included
+  #   - DeliveryStat-unsigned-nowidget.ipa  same app without the widget
+  #     extension, so it needs no App Group and signs with any free profile.
+  unsigned-ipa:
+    name: Archive unsigned .ipa (sideload)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Archive (unsigned, device)
+        run: |
+          xcodebuild archive \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/DeliveryStat.xcarchive \
+            -quiet \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package the .ipa files
+        run: |
+          APP="build/DeliveryStat.xcarchive/Products/Applications/DeliveryStat.app"
+          test -d "$APP" || { echo "no .app in the archive" >&2; exit 1; }
+
+          rm -rf build/ipa-full build/ipa-nowidget
+          mkdir -p build/ipa-full/Payload build/ipa-nowidget/Payload
+          cp -R "$APP" build/ipa-full/Payload/
+          cp -R "$APP" build/ipa-nowidget/Payload/
+
+          # The widget extension is the only consumer of the App Group. Without
+          # it the bundle needs no special capability, which removes the only
+          # realistic signing obstacle on a free Apple ID.
+          rm -rf "build/ipa-nowidget/Payload/DeliveryStat.app/PlugIns"
+
+          (cd build/ipa-full && zip -qry DeliveryStat-unsigned.ipa Payload)
+          (cd build/ipa-nowidget && zip -qry DeliveryStat-unsigned-nowidget.ipa Payload)
+
+          ls -lh build/ipa-full/*.ipa build/ipa-nowidget/*.ipa
+
+      - name: Upload the unsigned .ipa files
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-ipa
+          path: |
+            build/ipa-full/*.ipa
+            build/ipa-nowidget/*.ipa
+          if-no-files-found: error
+
   # Real signed .ipa. Requires a paid Apple Developer Program membership plus
   # repo configuration (see docs/IOS_BUILD_SHIP.md):
   #   variable IOS_SIGNING_ENABLED=true, IOS_BUNDLE_ID, IOS_EXPORT_METHOD
