@@ -123,7 +123,7 @@ enum ShiftEngine {
         state.activeShift = shift
     }
 
-    enum OrderEventRejection: Equatable {
+    enum OrderEventRejection: Error, Equatable {
         case noActiveShift
         case noPosition
         case noOpenPickup
