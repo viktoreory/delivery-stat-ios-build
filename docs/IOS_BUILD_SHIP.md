@@ -223,6 +223,31 @@ gh run download <run-id> -n unsigned-ipa -D .\ipa
 No signing secrets are involved: the archive is built with
 `CODE_SIGNING_ALLOWED=NO`.
 
+The job writes `Config/Secrets.xcconfig` from **repository secrets** before
+building, because the file is gitignored and CI would otherwise produce a
+guest-only bundle (no Supabase sign-in, no cloud sync). Add them once:
+
+```powershell
+# from your local Config/Secrets.xcconfig, without printing the values
+$cfg = "Config\Secrets.xcconfig"
+Get-Content $cfg | ForEach-Object {
+  if ($_ -match '^\s*([A-Z_]+)\s*=\s*(.+)$') {
+    $name = $matches[1]
+    $value = $matches[2].Trim().Replace('https:/$()/', 'https://')
+    if ($value -and $value -notmatch 'YOUR') { gh secret set $name --body $value }
+  }
+}
+```
+
+Required: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `GOOGLE_WEB_CLIENT_ID`,
+`GOOGLE_IOS_CLIENT_ID`, `GOOGLE_REVERSED_CLIENT_ID`, `HCAPTCHA_SITE_KEY`,
+`HCAPTCHA_DOMAIN`. Without `SUPABASE_URL` the job logs
+`guest-only bundle` and still succeeds.
+
+The job also verifies the built bundle: `UIBackgroundModes` must contain
+`location`, and the log prints the **length** of each injected value (never the
+value itself).
+
 ### Install it (Windows)
 
 1. Install **iTunes from apple.com** (not the Microsoft Store build) — this
