@@ -1,5 +1,6 @@
 import ActivityKit
 import AppIntents
+import CoreLocation
 import Foundation
 
 // MARK: - Live Activity attributes
@@ -62,6 +63,40 @@ extension ShiftActivityAttributes.ContentState {
     }
 }
 
+// MARK: - Placemark name
+
+/// The "restaurant name" heuristic shared by the app's own `addOrder` path and
+/// the Live Activity actions, so an event recorded on the Lock Screen gets the
+/// same label as one recorded in the app.
+enum PlacemarkName {
+    static func restaurant(from placemark: CLPlacemark) -> String? {
+        let excluded = Set(
+            [
+                placemark.thoroughfare,
+                placemark.subThoroughfare,
+                placemark.locality,
+                placemark.subLocality,
+                placemark.administrativeArea,
+                placemark.country
+            ]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        )
+
+        let candidates = [placemark.areasOfInterest?.first, placemark.name]
+
+        for candidate in candidates {
+            guard let candidate else { continue }
+            let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, !excluded.contains(trimmed) {
+                return trimmed
+            }
+        }
+
+        return nil
+    }
+}
+
 // MARK: - Live Activity actions
 
 /// Implementation of the Live Activity buttons.
@@ -73,13 +108,18 @@ extension ShiftActivityAttributes.ContentState {
 /// the widget intents: the running app merges the change into its memory on the
 /// next save (the change token changed) and on the next foreground.
 enum ShiftActivityActions {
-    static func record(kind: OrderKind) {
+    /// Records the order, pushes it to the card immediately, then resolves the
+    /// address and fills the event name in (the intent awaits that, which keeps
+    /// the app process alive until the geocoder answers).
+    static func record(kind: OrderKind) async {
         var state = SharedStore.load()
         guard state.activeShift != nil else { return }
-        guard ShiftEngine.addEvent(state: &state, kind: kind, at: nil) != nil else { return }
+        guard let event = ShiftEngine.addEvent(state: &state, kind: kind, at: nil) else { return }
 
         SharedStore.save(state)
         push(state)
+
+        await fillRestaurantName(for: event)
     }
 
     static func stopShift() {
@@ -88,6 +128,44 @@ enum ShiftActivityActions {
 
         SharedStore.save(state)
         end(finished: finished)
+    }
+
+    private static func fillRestaurantName(for event: OrderEvent) async {
+        let location = CLLocation(
+            latitude: event.coordinate.latitude,
+            longitude: event.coordinate.longitude
+        )
+
+        guard let placemarks = try? await CLGeocoder().reverseGeocodeLocation(
+            location,
+            preferredLocale: AppFormat.locale
+        ) else {
+            return
+        }
+        guard let placemark = placemarks.first,
+              let name = PlacemarkName.restaurant(from: placemark) else {
+            return
+        }
+
+        var state = SharedStore.load()
+        // Never overwrite a name the user typed; only fill an empty one.
+        guard let current = state.allShifts
+            .flatMap(\.events)
+            .first(where: { $0.id == event.id }),
+            current.restaurant == nil else {
+            return
+        }
+
+        guard ShiftEngine.setEventRestaurant(
+            eventID: event.id,
+            restaurant: name,
+            state: &state
+        ) else {
+            return
+        }
+
+        SharedStore.save(state)
+        push(state)
     }
 
     private static func push(_ state: SharedState) {
@@ -127,7 +205,7 @@ struct PickupLiveActivityIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "Rendelés felvétele"
 
     func perform() async throws -> some IntentResult {
-        ShiftActivityActions.record(kind: .pickup)
+        await ShiftActivityActions.record(kind: .pickup)
         return .result()
     }
 }
@@ -136,7 +214,7 @@ struct DropoffLiveActivityIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "Rendelés leadása"
 
     func perform() async throws -> some IntentResult {
-        ShiftActivityActions.record(kind: .dropoff)
+        await ShiftActivityActions.record(kind: .dropoff)
         return .result()
     }
 }
