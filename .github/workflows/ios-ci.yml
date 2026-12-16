@@ -6,14 +6,13 @@ name: iOS build
 # Free quota note: macOS runners bill at 10x minutes. The free private-repo
 # allowance (2,000 min/month) is therefore ~200 macOS minutes/month.
 #
-# Runner label: both standard macOS 15 images are free on public repositories.
-# The arm64 pool (`macos-15`, M1, 3-core) and the x64 pool (`macos-15-intel`,
-# 4-core) are separate, and either one can be congested at peak times - both
-# have produced "The job was not acquired by Runner of type hosted" after
-# ~15 min in the queue. The jobs currently run on `macos-15` (arm64);
-# `macos-15-intel` is the one-word fallback if the arm pool stalls. The host
-# architecture does not affect the output: the simulator build is arch-native,
-# the device build targets arm64 regardless.
+# Runner label: standard macOS images are free on public repositories, and
+# every pool can be congested at peak times - `macos-15` (arm64), `macos-15-intel`
+# (x64) and later `macos-26` all produced "The job was not acquired by Runner of
+# type hosted" after ~15 min in the queue. The jobs currently run on `macos-26`
+# (arm64, Xcode 26); changing the three `runs-on:` lines to `macos-15-intel` or
+# `macos-15` is the fallback. The host architecture does not affect the output:
+# the simulator build is arch-native, the device build targets arm64 regardless.
 
 on:
   push:
@@ -32,8 +31,8 @@ env:
 jobs:
   compile:
     name: Compile (no signing)
-    # arm64 pool; switch all three jobs to `macos-15-intel` if it stalls.
-    runs-on: macos-15
+    # arm64 macOS 26 image (Xcode 26); one-word fallback: macos-15-intel / macos-15.
+    runs-on: macos-26
     # 30 minutes was hit once (dependency compilation + simulator boot on a slow
     # Intel runner). The build needs ~17-24 minutes, so 45 leaves room.
     timeout-minutes: 45
@@ -148,7 +147,7 @@ jobs:
   unsigned-ipa:
     name: Archive unsigned .ipa (sideload)
     if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -255,7 +254,7 @@ jobs:
     name: Archive + export .ipa
     if: github.event_name == 'workflow_dispatch' && vars.IOS_SIGNING_ENABLED == 'true'
     needs: compile
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     env:
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
