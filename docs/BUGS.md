@@ -1234,9 +1234,39 @@ hosszú előzménynél ez több száz kérés és nagy adatforgalom lehet.
 
 ---
 
-## Állapot összefoglaló (2026-12-15)
+### 42. A `UIBackgroundModes` hiányzik a buildelt bundle-ből – nincs háttér-GPS
 
-**Javítva:** #1–#36, #38–#41 (a javítás leírása az egyes tételeknél).
+**Súlyosság:** magas (a fő funkció: háttérben rögzített útvonal)
+**Hely:** `DeliveryStat/Info.plist`; `project.pbxproj`
+`INFOPLIST_KEY_UIBackgroundModes`
+**Állapot:** javítva (2026-12-16)
+
+**Ok:** a háttér-helymeghatározáshoz szükséges kulcs build settingként volt
+megadva (`INFOPLIST_KEY_UIBackgroundModes = location`), amit az Xcode **csendben
+figyelmen kívül hagy** (nem támogatott `INFOPLIST_KEY_*` kulcs). A Release
+`.app` `Info.plist`-jében emiatt nem volt `UIBackgroundModes`, amiből
+`AppState.supportsBackgroundLocation` false lett, tehát
+`allowsBackgroundLocationUpdates = false`, és az útvonal rögzítése az app
+háttérbe kerülésekor leállt. Fordítási hiba nincs, ezért a CI build zöld volt –
+a hiba csak a **buildelt bundle** vizsgálatával derült ki.
+
+**Javítás:**
+- A kulcs bekerült a `DeliveryStat/Info.plist`-be:
+  `<key>UIBackgroundModes</key><array><string>location</string></array>`.
+- A hatástalan `INFOPLIST_KEY_UIBackgroundModes` sorok törölve a pbxproj-ból
+  (mindkét konfigurációból), hogy senki ne higgye, hogy az működik.
+- A CI mostantól **ellenőrzi a buildelt `Info.plist`-et** a `compile` jobban
+  (Release device build) és az `unsigned-ipa` jobban is, és elbukik, ha a
+  `location` hiányzik – ez a regressziót fordítás nélkül is megfogja.
+- Az `unsigned-ipa` job a repó **secretekből** állítja elő a
+  `Config/Secrets.xcconfig`-ot (Supabase/Google/hCaptcha), különben a
+  sideload build csak vendég módban működne; a log csak a hosszakat írja ki.
+
+---
+
+## Állapot összefoglaló (2026-12-16)
+
+**Javítva:** #1–#36, #38–#42 (a javítás leírása az egyes tételeknél).
 
 **Nyitva:** **#37** – `persist` szinkron fájl-I/O a fő szálon. Szándékosan
 nyitva maradt:
