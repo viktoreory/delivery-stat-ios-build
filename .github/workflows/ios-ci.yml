@@ -33,7 +33,9 @@ jobs:
     name: Compile (no signing)
     # Separate x64 pool: same Xcode/simulator set, far less queue contention.
     runs-on: macos-15-intel
-    timeout-minutes: 30
+    # 30 minutes was hit once (dependency compilation + simulator boot on a slow
+    # Intel runner). The build needs ~17-24 minutes, so 45 leaves room.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
