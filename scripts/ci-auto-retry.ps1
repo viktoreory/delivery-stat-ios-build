@@ -65,12 +65,14 @@ if ($run.status -eq "completed") {
     }
     $switch = $true
 } else {
-    $created = [datetime]::Parse(
+    # `[datetime]::Parse(..., RoundtripKind)` returns Kind=Unspecified for a
+    # trailing Z on this host, and ToUniversalTime() would then treat the UTC
+    # value as local time (one hour of error). DateTimeOffset handles Z.
+    $createdUtc = [datetimeoffset]::Parse(
         $run.createdAt,
-        [System.Globalization.CultureInfo]::InvariantCulture,
-        [System.Globalization.DateTimeStyles]::RoundtripKind
-    )
-    $age = ([datetime]::UtcNow - $created.ToUniversalTime()).TotalSeconds
+        [System.Globalization.CultureInfo]::InvariantCulture
+    ).UtcDateTime
+    $age = ([datetime]::UtcNow - $createdUtc).TotalSeconds
     if ($age -ge $QueueSwitchSeconds) {
         $switch = $true
     } else {
