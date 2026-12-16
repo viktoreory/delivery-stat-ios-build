@@ -99,7 +99,45 @@ enum SharedStore {
             }
         }
 
+        // The App Group container may have just become available (for example
+        // after a provisioning profile that finally includes it). The store in
+        // the group is empty then, while the previous data still sits in
+        // `UserDefaults.standard` because that was the fallback until now.
+        if let migrated = migrateStandardDefaultsIfNeeded() {
+            return .success(migrated)
+        }
+
         return sawStoredData ? .failure(SharedStoreError.unreadableState) : .success(nil)
+    }
+
+    /// Copies the state that was written while the App Group was unavailable
+    /// (`UserDefaults.standard`) into the shared container, once (#44).
+    ///
+    /// Only runs in the real app (`overrideDirectory == nil`), only when the
+    /// group is usable and still empty, and never overwrites existing group
+    /// data. The legacy copy is removed afterwards so it cannot come back.
+    private static func migrateStandardDefaultsIfNeeded() -> SharedState? {
+        guard overrideDirectory == nil,
+              groupContainerURL != nil,
+              stateFileURL.flatMap(fileExists) != true,
+              defaults.data(forKey: SharedConfig.stateKey) == nil,
+              let legacy = UserDefaults.standard.data(forKey: SharedConfig.stateKey),
+              let state = decode(legacy) else {
+            return nil
+        }
+
+        if let data = encode(state) {
+            if let url = stateFileURL {
+                try? writeCoordinated(data, to: url)
+            }
+            defaults.set(data, forKey: SharedConfig.stateKey)
+            defaults.set(state.changeToken, forKey: SharedConfig.changeTokenKey)
+        }
+
+        UserDefaults.standard.removeObject(forKey: SharedConfig.stateKey)
+        UserDefaults.standard.removeObject(forKey: SharedConfig.changeTokenKey)
+        NSLog("[SharedStore] moved the local state from UserDefaults.standard into the App Group container")
+        return state
     }
 
     /// Moves the unreadable copies out of the way so the app can keep saving
@@ -192,6 +230,10 @@ enum SharedStore {
         }
         defaults.removeObject(forKey: SharedConfig.stateKey)
         defaults.removeObject(forKey: SharedConfig.changeTokenKey)
+        // A stale legacy copy in the standard defaults would otherwise be
+        // migrated back into the (now empty) group store on the next launch.
+        UserDefaults.standard.removeObject(forKey: SharedConfig.stateKey)
+        UserDefaults.standard.removeObject(forKey: SharedConfig.changeTokenKey)
         WidgetCenter.shared.reloadAllTimelines()
     }
 
