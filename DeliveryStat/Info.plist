@@ -27,5 +27,16 @@
 	<string>$(SUPABASE_URL)</string>
 	<key>SUPABASE_KEY</key>
 	<string>$(SUPABASE_ANON_KEY)</string>
+	<!--
+	  Background location. This MUST live here, not in
+	  `INFOPLIST_KEY_UIBackgroundModes`: Xcode silently ignores that build
+	  setting, so the key never reached the built bundle and
+	  `AppState.supportsBackgroundLocation` was false - the route stopped
+	  updating as soon as the app went to the background.
+	-->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 </dict>
 </plist>
