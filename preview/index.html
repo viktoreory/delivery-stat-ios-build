@@ -2339,20 +2339,6 @@
               </div>
 
               <div class="settings-group">
-                <div class="settings-label">Widget</div>
-                <div class="settings-card">
-                  <div class="settings-row">
-                    <div class="s-icon" style="color:var(--amber);background:rgba(240,180,74,.12)"><svg class="ic"><use href="#i-widget"/></svg></div>
-                    <div class="s-main">
-                      <b>Kezdőképernyő widget</b>
-                      <small>Műszak indítása és rendelésjelölés az app megnyitása nélkül.</small>
-                    </div>
-                  </div>
-                  <p class="widget-note">Hosszan nyomd meg a kezdőképernyőt → + → DeliveryStat → válaszd a kicsi vagy közepes méretet.</p>
-                </div>
-              </div>
-
-              <div class="settings-group">
                 <div class="settings-label">Adatok</div>
                 <div class="settings-card">
                   <div class="settings-row">
@@ -2849,6 +2835,7 @@ function seed() {
 }
 
 const allShifts = () => (state.active ? [state.active, ...state.shifts] : state.shifts.slice());
+const pickupCount = shift => shift.events.filter(e => e.kind === 'pickup').length;
 const dropCount = shift => shift.events.filter(e => e.kind === 'dropoff').length;
 const earnings = shift => Number(shift.payout) || 0;
 const shiftDuration = shift => (shift.end ? shift.end.getTime() : Date.now()) - shift.start.getTime();
@@ -4693,6 +4680,11 @@ function startShift() {
 function addEvent(kind) {
   if (!state.active) {
     showToast('Először indíts műszakot');
+    return;
+  }
+
+  if (kind === 'dropoff' && dropCount(state.active) >= pickupCount(state.active)) {
+    showToast('Nincs felvett rendelés – előbb vidd fel a rendelést');
     return;
   }
 

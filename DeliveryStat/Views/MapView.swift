@@ -26,7 +26,7 @@ struct MapView: View {
     var body: some View {
         ZStack(alignment: .top) {
             map
-                .ignoresSafeArea(edges: .top)
+                .ignoresSafeArea()
 
             VStack(spacing: 10) {
                 statusCard
@@ -62,7 +62,7 @@ struct MapView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
-            .padding(.bottom, 12)
+            .padding(.bottom, AppLayout.floatingTabBarClearance)
 
             if let toast = appState.toast {
                 toastBanner(toast)
@@ -536,7 +536,7 @@ struct MapView: View {
                         appState.addOrder(.pickup)
                     }
 
-                    PinActionButton(kind: .dropoff) {
+                    PinActionButton(kind: .dropoff, isEnabled: shift.canDropoff) {
                         appState.addOrder(.dropoff)
                     }
                 }
@@ -578,7 +578,7 @@ struct MapView: View {
                 .padding(.horizontal, 18)
                 .padding(.vertical, 11)
                 .glassSurface(cornerRadius: 16, tint: AppTheme.green)
-                .padding(.bottom, appState.isDevMode ? 340 : 196)
+                .padding(.bottom, (appState.isDevMode ? 340 : 196) + AppLayout.floatingTabBarClearance)
         }
         .allowsHitTesting(false)
         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -1305,6 +1305,7 @@ struct SlideToConfirm: View {
 
 struct PinActionButton: View {
     let kind: OrderKind
+    var isEnabled: Bool = true
     let action: () -> Void
 
     var body: some View {
@@ -1350,7 +1351,10 @@ struct PinActionButton: View {
             .padding(.vertical, 13)
         }
         .buttonStyle(GlassCardButtonStyle(tint: kind.tint))
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.4)
         .accessibilityLabel(kind.title)
+        .accessibilityHint(isEnabled ? "" : "Előbb vidd fel a rendelést")
     }
 }
 

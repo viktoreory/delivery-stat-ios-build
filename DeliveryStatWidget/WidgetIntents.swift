@@ -42,13 +42,18 @@ struct PickupIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         var state = SharedStore.load()
 
-        guard ShiftEngine.addEvent(state: &state, kind: .pickup, at: nil) != nil else {
+        switch ShiftEngine.recordEvent(state: &state, kind: .pickup, at: nil) {
+        case .success:
+            SharedStore.save(state)
+            return .result(dialog: "Rendelés felvéve.")
+        case .failure(.noPosition):
             // Do not pretend the button worked: explain how to get a position.
             return .result(dialog: "Nyisd meg az appot, hogy legyen GPS-pozíció a rendelés rögzítéséhez.")
+        case .failure(.noActiveShift):
+            return .result(dialog: "Nincs aktív műszak.")
+        case .failure(.noOpenPickup):
+            return .result(dialog: "A felvétel nem rögzíthető.")
         }
-
-        SharedStore.save(state)
-        return .result(dialog: "Rendelés felvéve.")
     }
 }
 
@@ -59,11 +64,16 @@ struct DropoffIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         var state = SharedStore.load()
 
-        guard ShiftEngine.addEvent(state: &state, kind: .dropoff, at: nil) != nil else {
+        switch ShiftEngine.recordEvent(state: &state, kind: .dropoff, at: nil) {
+        case .success:
+            SharedStore.save(state)
+            return .result(dialog: "Rendelés leadva.")
+        case .failure(.noOpenPickup):
+            return .result(dialog: "Nincs felvett rendelés, amit le lehetne adni.")
+        case .failure(.noPosition):
             return .result(dialog: "Nyisd meg az appot, hogy legyen GPS-pozíció a rendelés rögzítéséhez.")
+        case .failure(.noActiveShift):
+            return .result(dialog: "Nincs aktív műszak.")
         }
-
-        SharedStore.save(state)
-        return .result(dialog: "Rendelés leadva.")
     }
 }

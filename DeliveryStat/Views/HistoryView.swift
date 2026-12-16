@@ -69,7 +69,7 @@ struct HistoryView: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
-                .padding(.bottom, 18)
+                .padding(.bottom, AppLayout.scrollBottomInset)
             }
             .background(AppBackground())
             .toolbar(.hidden, for: .navigationBar)
@@ -297,7 +297,7 @@ struct ShiftDetailView: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
-                .padding(.bottom, 24)
+                .padding(.bottom, AppLayout.scrollBottomInset)
             }
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: focusNonce) { _, _ in

@@ -46,6 +46,11 @@ struct DeliveryStatWidgetEntryView: View {
         return false
     }
 
+    private var canDropoff: Bool {
+        guard canRecordOrder else { return false }
+        return state.activeShift?.canDropoff ?? false
+    }
+
     var body: some View {
         Group {
             if family == .systemMedium {
@@ -127,7 +132,7 @@ struct DeliveryStatWidgetEntryView: View {
                     DropoffIntent(),
                     systemImage: "checkmark.circle.fill",
                     tint: AppTheme.green,
-                    enabled: canRecordOrder
+                    enabled: canDropoff
                 )
             }
         }
@@ -202,7 +207,7 @@ struct DeliveryStatWidgetEntryView: View {
                         DropoffIntent(),
                         systemImage: "checkmark.circle.fill",
                         tint: AppTheme.green,
-                        enabled: canRecordOrder
+                        enabled: canDropoff
                     )
                 }
             }
@@ -456,7 +461,8 @@ private struct ShiftLiveActivityActions: View {
                 DropoffLiveActivityIntent(),
                 title: "Leadás",
                 icon: "checkmark.circle.fill",
-                tint: AppTheme.green
+                tint: AppTheme.green,
+                enabled: state.canDropoff
             )
             action(
                 StopShiftLiveActivityIntent(),
@@ -471,7 +477,8 @@ private struct ShiftLiveActivityActions: View {
         _ intent: I,
         title: String,
         icon: String,
-        tint: Color
+        tint: Color,
+        enabled: Bool = true
     ) -> some View {
         Button(intent: intent) {
             if compact {
@@ -490,6 +497,8 @@ private struct ShiftLiveActivityActions: View {
         }
         .buttonStyle(.bordered)
         .tint(tint)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.4)
     }
 }
 

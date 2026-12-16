@@ -22,6 +22,17 @@ enum AppTheme {
     static let cornerRadius: CGFloat = 24
 }
 
+// MARK: - Layout
+
+enum AppLayout {
+    /// Space to reserve at the bottom of full-screen overlays so their content
+    /// clears the floating glass tab bar.
+    static let floatingTabBarClearance: CGFloat = 84
+    /// Bottom padding for scroll views so the last row can scroll above the
+    /// floating tab bar.
+    static let scrollBottomInset: CGFloat = 112
+}
+
 extension Color {
     init(hex: UInt32, opacity: Double = 1) {
         let red = Double((hex >> 16) & 0xFF) / 255

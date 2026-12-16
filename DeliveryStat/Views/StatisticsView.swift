@@ -188,7 +188,7 @@ struct StatisticsView: View {
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)
-            .padding(.bottom, 18)
+            .padding(.bottom, AppLayout.scrollBottomInset)
         }
         .background(AppBackground())
     }

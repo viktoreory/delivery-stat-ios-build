@@ -397,6 +397,13 @@ DevMode bárki számára elérhető, szimulált GPS-t, teleportot és hamis
 rendelésrögzítést tesz lehetővé, és a `UserDefaults`-ban tartósan bekapcsolva
 marad. Éles/App Store buildben ez nem maradhat.
 
+**Megjegyzés (2026-12-16):** terméktulajdonosi döntésre a Developer Mode az
+éles (Release) buildben is elérhető, hogy a sideloadolt appban ugyanaz a
+tesztműködés legyen (szimulált GPS, teleport, útvonal-igazítás, szín/vonal
+elkülönítés, teleport kihagyása a távolságstatisztikából). A hozzáférés jelszóhoz
+kötött; a binárisban csak sózott SHA-256 digest szerepel, nyílt jelszó nem.
+Ez tudatos eltérés a korábbi „csak `#if DEBUG`” javítástól.
+
 **Javítási javaslat:**
 - Csak `#if DEBUG` buildben legyen elérhető a DevMode és a jelszó; Release-ben
   a menüpont se jelenjen meg.
@@ -523,7 +530,7 @@ A fenti tételek javítása megtörtént. A részletek:
 | 14 | Javítva – zárójel + `contains` a precedenciahiba helyett | `MapView.swift` |
 | 15 | Javítva – `bestDays` a szűrt műszakokból, a grafikon „Utolsó 7 nap" címkével | `StatisticsView.swift` |
 | 16 | Javítva – párhuzamos hívás a futó validációt várja meg, nem ad `nil` tokent | `CaptchaService.swift` |
-| 17 | Javítva – a DevMode és a jelszó csak `#if DEBUG` buildben létezik | `AppState.swift`, `SettingsView.swift` |
+| 17 | Részben – Release-ben is él a DevMode, jelszóval védve (sózott SHA-256 digest a binárisban, nincs nyílt jelszó); a kliensoldali jelszó-védelem gyengébb, mint egy szerveroldali egyszer használatos kód | `AppState.swift`, `SettingsView.swift` |
 | 18 | Javítva – a minta-konfig helyőrzőket tartalmaz | `Config/Secrets.example.xcconfig` |
 | 19 | Javítva – a widget gombjai pozíció nélkül letiltva, az intent magyarázó dialógust ad | `DeliveryStatWidget.swift`, `WidgetIntents.swift` |
 | 20 | Javítva – hálózati partnerek, fázis-táblázat, hCaptcha bekezdés | `docs/IOS_BUILD_SHIP.md`, `docs/PHASE0_SETUP.md` |

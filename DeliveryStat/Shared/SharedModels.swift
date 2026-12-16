@@ -263,11 +263,28 @@ struct Shift: Codable, Identifiable, Hashable {
     /// Timestamp used for last-write-wins comparisons.
     var syncTimestamp: Date { updatedAt ?? endDate ?? startDate }
 
+    /// Number of recorded pickups.
+    var pickupCount: Int {
+        events.reduce(into: 0) { count, event in
+            if event.kind == .pickup { count += 1 }
+        }
+    }
+
     /// Only completed drop-offs are counted. Pickups are map pins only.
     var dropCount: Int {
         events.reduce(into: 0) { count, event in
             if event.kind == .dropoff { count += 1 }
         }
+    }
+
+    /// Pickups that have not been delivered yet. A drop-off is only valid when
+    /// this is positive: `pickupCount >= dropCount >= 0`.
+    var pendingDropCount: Int {
+        max(0, pickupCount - dropCount)
+    }
+
+    var canDropoff: Bool {
+        dropCount < pickupCount
     }
 
     /// Whether the user has entered an amount for this shift.
@@ -376,6 +393,7 @@ struct SharedState: Codable {
         let events = [
             OrderEvent(kind: .pickup, latitude: 47.5012, longitude: 19.0458, timestamp: now.addingTimeInterval(-2600), restaurantName: "Bamba Marha Burger Bar"),
             OrderEvent(kind: .dropoff, latitude: 47.5074, longitude: 19.0512, timestamp: now.addingTimeInterval(-1700), restaurantName: "Vapiano"),
+            OrderEvent(kind: .pickup, latitude: 47.5090, longitude: 19.0540, timestamp: now.addingTimeInterval(-1200), restaurantName: "Menza"),
             OrderEvent(kind: .dropoff, latitude: 47.5121, longitude: 19.0587, timestamp: now.addingTimeInterval(-800), restaurantName: "Menza")
         ]
         let shift = Shift(

@@ -24,7 +24,9 @@ without opening the app.
   reverse geocoding when available and can be edited for every event from the
   shift history.
 - **Only drop-offs count** — pickups are visible on the map and in the shift
-  detail, but the counter and earnings only use drop-offs.
+  detail, but the counter and earnings only use drop-offs. Every drop-off needs
+  a previously recorded pickup: `pickups >= drop-offs >= 0` is enforced in the
+  shared engine, the map, the widget and the Live Activity alike.
 - **History** — shifts grouped by month, `Mind` / `Aktív` / `Lezárt` filters,
   detail screen with an interactive route map, metrics, order list and delete.
   Every shift has an empty **payout** cell: enter the amount you actually earned
@@ -39,9 +41,14 @@ without opening the app.
   uploaded after sign-in; a new device can restore them. Last-write-wins,
   soft delete, and a local-first UI.
 - **Settings** — haptics, location permission status, background-tracking info,
-  widget instructions, account/sync controls, data reset.
+  account/sync controls, data reset, diagnostics and the password-protected
+  **Developer Mode**.
 - **Home Screen widgets** — small and medium WidgetKit widgets with interactive
   buttons for start/stop, pickup and drop-off.
+- **Live Activity** — Lock Screen card and Dynamic Island with pickup/drop-off
+  buttons while a shift runs. Its UI lives in the embedded widget extension, so
+  the `-nowidget` sideload variant skips it instead of showing an empty black
+  card.
 - **Shared state** — the app and widget extension read/write the same App Group
   container, with a `UserDefaults` mirror as a fallback.
 - **Design** — dark grey / green / amber palette, amber pickups, lime drop-offs,
@@ -117,7 +124,19 @@ and interactive widgets are meant for a physical iPhone.
 Widget actions use the **last location saved by the app**, because a widget
 extension cannot reliably request a fresh GPS fix. Open the app once before using
 the widget so a location is available. If no coordinate exists yet, pickup and
-drop-off buttons do nothing; start/stop still works.
+drop-off buttons do nothing; start/stop still works. The drop-off button stays
+disabled until there is an open pickup to deliver.
+
+## Developer Mode
+
+Settings → **Developer Mode** (also available in Release builds, protected by
+the developer password) turns on simulated GPS for testing route recording,
+pickups and drop-offs without moving. It includes arrow-pad movement (5 / 20 /
+100 m steps), tap-to-**Teleport** with a confirmation prompt, a simulated
+position marker, and route snapping via MapKit directions. Normal simulated
+steps count toward distance, while a teleport jump is deliberately **excluded
+from the distance statistics** and drawn as an amber dashed line instead of the
+solid green traveled route. This mirrors the browser preview's test mode.
 
 ## Preview without Xcode
 
@@ -227,6 +246,9 @@ DeliveryStat/
   creation timestamp in Hungary local time (`Europe/Budapest`, with seconds).
 - Route points are filtered: tiny movements (< 4 m) and impossible jumps
   (> 45 m/s) are ignored.
+- Order invariant: `felvett rendelés >= leadott rendelés >= 0`. A drop-off
+  without an undelivered pickup is rejected with a clear message in the app and
+  disabled controls in the widget/Live Activity.
 - Without an account nothing is uploaded; all data stays on the device. When you
   sign in, closed shifts are synced to your Supabase project (see
   [`docs/SUPABASE_SYNC_DEPLOY.md`](docs/SUPABASE_SYNC_DEPLOY.md)). The active

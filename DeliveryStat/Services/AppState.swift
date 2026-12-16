@@ -1,6 +1,7 @@
 import ActivityKit
 import Combine
 import CoreLocation
+import CryptoKit
 import Foundation
 import SwiftUI
 import UIKit
@@ -10,26 +11,51 @@ import UIKit
 /// Hidden developer tooling used to test tracking, pickups and drop-offs
 /// without moving in the real world.
 enum DevControl {
-    /// Whether the developer tooling exists in this build. A hard-coded
-    /// password must never ship in a release binary, so the whole switch is
-    /// compiled out of Release builds.
-    static var isAvailable: Bool {
-        #if DEBUG
-        return true
-        #else
-        return false
-        #endif
-    }
+    /// Developer tooling ships in every build (Debug and Release) and is
+    /// protected by the password prompt. The plaintext password is not stored
+    /// in the binary: `passwordMatches` compares a salted SHA-256 digest.
+    static let isAvailable = true
 
-    #if DEBUG
-    /// Password for the current test phase. Debug builds only.
-    static let testPhasePassword = "Victorka12!"
-    #endif
+    private static let passwordSalt = "DeliveryStat.DevMode.v1:"
+    /// Salted SHA-256 digest of the Developer Mode password.
+    private static let passwordDigest = "bd8caf8a673d38effc4ad5dbfc3ae3e9121a8f6278a9e0244b7a5b5bef9fcc19"
+
+    static func passwordMatches(_ candidate: String) -> Bool {
+        guard !candidate.isEmpty else { return false }
+        let input = Data((passwordSalt + candidate).utf8)
+        let digest = SHA256.hash(data: input)
+        return digest.map { String(format: "%02x", Int($0)) }.joined() == passwordDigest
+    }
 
     static let enabledDefaultsKey = "deliveryStat.devMode.enabled"
 
     /// Fallback position when no location is available yet.
     static let fallbackLocation = Coordinate(latitude: 47.4979, longitude: 19.0402)
+}
+
+// MARK: - Live Activity support
+
+/// A Live Activity has no UI of its own: the card and Dynamic Island layout
+/// live in the embedded widget extension. The `-nowidget` sideload variant
+/// strips that extension, so requesting an activity there only produces an
+/// empty (black) Dynamic Island and no Lock Screen card.
+enum LiveActivitySupport {
+    static var isAvailable: Bool {
+        let plugInsURL = Bundle.main.bundleURL.appendingPathComponent("PlugIns", isDirectory: true)
+        let plugIns = try? FileManager.default.contentsOfDirectory(
+            at: plugInsURL,
+            includingPropertiesForKeys: nil
+        )
+        return isSupported(
+            plugInURLs: plugIns,
+            activitiesEnabled: ActivityAuthorizationInfo().areActivitiesEnabled
+        )
+    }
+
+    static func isSupported(plugInURLs: [URL]?, activitiesEnabled: Bool) -> Bool {
+        guard activitiesEnabled, let plugInURLs else { return false }
+        return plugInURLs.contains { $0.pathExtension.lowercased() == "appex" }
+    }
 }
 
 enum DevMoveDirection {
@@ -167,10 +193,14 @@ final class AppState: NSObject, ObservableObject {
             currentLocation = manager.location
         }
 
-        if state.activeShift != nil {
-            // Adopt a Live Activity that outlived the previous app process, or
-            // create one if the app was launched while a shift is running.
-            startLiveActivityIfNeeded()
+        if LiveActivitySupport.isAvailable {
+            if state.activeShift != nil {
+                // Adopt a Live Activity that outlived the previous app process,
+                // or create one if the app was launched while a shift runs.
+                startLiveActivityIfNeeded()
+            }
+        } else {
+            endUnsupportedLiveActivitiesIfNeeded()
         }
 
         if isDevMode {
@@ -197,8 +227,12 @@ final class AppState: NSObject, ObservableObject {
             } else {
                 manager.stopUpdatingLocation()
             }
-            if state.activeShift != nil {
-                startLiveActivityIfNeeded()
+            if LiveActivitySupport.isAvailable {
+                if state.activeShift != nil {
+                    startLiveActivityIfNeeded()
+                }
+            } else {
+                endUnsupportedLiveActivitiesIfNeeded()
             }
         case .inactive, .background:
             persist(force: true)
@@ -220,6 +254,10 @@ final class AppState: NSObject, ObservableObject {
     /// from an earlier app process. Must be called while the app is in the
     /// foreground, which is the case when a shift is started or the app opens.
     private func startLiveActivityIfNeeded() {
+        guard LiveActivitySupport.isAvailable else {
+            endUnsupportedLiveActivitiesIfNeeded()
+            return
+        }
         guard let shift = state.activeShift else { return }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
 
@@ -245,6 +283,7 @@ final class AppState: NSObject, ObservableObject {
     /// Pushes the current shift into the Live Activity. Throttled: route points
     /// arrive every second and the card does not need each of them.
     private func updateLiveActivity(force: Bool = false) {
+        guard LiveActivitySupport.isAvailable else { return }
         guard let shift = state.activeShift else { return }
         guard let activity = activeLiveActivity else { return }
         liveActivity = activity
@@ -255,6 +294,20 @@ final class AppState: NSObject, ObservableObject {
 
         let content = ShiftActivityAttributes.ContentState.activityContent(for: shift)
         Task { await activity.update(content) }
+    }
+
+    /// Removes any Live Activity left over from a build that had the widget
+    /// extension, when the app now runs without it (`-nowidget` sideload).
+    private func endUnsupportedLiveActivitiesIfNeeded() {
+        let activities = Activity<ShiftActivityAttributes>.activities
+        liveActivity = nil
+        guard !activities.isEmpty else { return }
+
+        Task {
+            for activity in activities {
+                await activity.end(nil, dismissalPolicy: .immediate)
+            }
+        }
     }
 
     /// Shows the final summary for a couple of minutes, then the card goes away.
@@ -334,17 +387,24 @@ final class AppState: NSObject, ObservableObject {
 
         let coordinate = currentCoordinate() ?? state.lastLocation?.coordinate
 
-        guard let event = ShiftEngine.addEvent(state: &state, kind: kind, at: coordinate) else {
+        switch ShiftEngine.recordEvent(state: &state, kind: kind, at: coordinate) {
+        case .success(let event):
+            persist(force: true)
+            updateLiveActivity(force: true)
+            haptic(kind == .pickup ? .medium : .heavy)
+            showToast(kind == .pickup ? "Felvétel rögzítve" : "Leadás rögzítve")
+            resolveRestaurantName(for: event)
+
+        case .failure(.noOpenPickup):
+            haptic(.light)
+            showToast("Nincs felvett rendelés – előbb vidd fel a rendelést")
+
+        case .failure(.noPosition):
             showToast("Nincs GPS pozíció – nyisd meg a térképet")
-            return
+
+        case .failure(.noActiveShift):
+            showToast("Először indíts műszakot")
         }
-
-        persist(force: true)
-        updateLiveActivity(force: true)
-        haptic(kind == .pickup ? .medium : .heavy)
-        showToast(kind == .pickup ? "Felvétel rögzítve" : "Leadás rögzítve")
-
-        resolveRestaurantName(for: event)
     }
 
     // MARK: Settings
@@ -418,10 +478,7 @@ final class AppState: NSObject, ObservableObject {
     @discardableResult
     func unlockDevMode(password: String) -> Bool {
         guard DevControl.isAvailable else { return false }
-
-        #if DEBUG
-        guard password == DevControl.testPhasePassword else { return false }
-        #endif
+        guard DevControl.passwordMatches(password) else { return false }
 
         enableDevMode()
         return true
