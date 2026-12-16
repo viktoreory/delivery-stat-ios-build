@@ -51,7 +51,12 @@ extension ShiftActivityAttributes.ContentState {
         for shift: Shift,
         endedAt: Date? = nil
     ) -> ActivityContent<ShiftActivityAttributes.ContentState> {
-        ActivityContent(state: ContentState(shift: shift, endedAt: endedAt), staleDate: nil)
+        // Inside the extension the nested type has to be qualified; a bare
+        // `ContentState` is not in scope here.
+        ActivityContent(
+            state: ShiftActivityAttributes.ContentState(shift: shift, endedAt: endedAt),
+            staleDate: nil
+        )
     }
 
     private static func lastEventText(in shift: Shift) -> String? {
