@@ -19,6 +19,8 @@
 		CC000000000000000000000A /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000B /* Preview Assets.xcassets */; };
 		CC0000000000000000000035 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000036 /* PrivacyInfo.xcprivacy */; };
 		CC0000000000000000000036 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000037 /* PrivacyInfo.xcprivacy */; };
+		CC0000000000000000000037 /* ShiftActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000038 /* ShiftActivity.swift */; };
+		CC0000000000000000000038 /* ShiftActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000038 /* ShiftActivity.swift */; };
 		CC000000000000000000000B /* SharedModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000C /* SharedModels.swift */; };
 		CC000000000000000000000C /* SharedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000D /* SharedStore.swift */; };
 		CC000000000000000000000D /* ShiftEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000E /* ShiftEngine.swift */; };
@@ -138,6 +140,7 @@
 		AA0000000000000000000035 /* DeliveryStatTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DeliveryStatTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA0000000000000000000036 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		AA0000000000000000000037 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		AA0000000000000000000038 /* ShiftActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShiftActivity.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -256,6 +259,7 @@
 				AA000000000000000000000D /* SharedStore.swift */,
 				AA000000000000000000000E /* ShiftEngine.swift */,
 				AA0000000000000000000016 /* BudapestDistricts.swift */,
+				AA0000000000000000000038 /* ShiftActivity.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -483,6 +487,7 @@
 				CC000000000000000000002A /* ForgotPasswordSheet.swift in Sources */,
 				CC000000000000000000002B /* AppleSignInButton.swift in Sources */,
 				CC000000000000000000002C /* SyncStatusBubble.swift in Sources */,
+				CC0000000000000000000037 /* ShiftActivity.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -496,6 +501,7 @@
 				CC0000000000000000000012 /* ShiftEngine.swift in Sources */,
 				CC0000000000000000000013 /* DeliveryStatWidget.swift in Sources */,
 				CC0000000000000000000014 /* WidgetIntents.swift in Sources */,
+				CC0000000000000000000038 /* ShiftActivity.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

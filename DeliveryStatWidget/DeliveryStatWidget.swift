@@ -1,3 +1,4 @@
+import ActivityKit
 import AppIntents
 import SwiftUI
 import WidgetKit
@@ -338,5 +339,139 @@ struct DeliveryStatWidget: Widget {
 struct DeliveryStatWidgetBundle: WidgetBundle {
     var body: some Widget {
         DeliveryStatWidget()
+        ShiftLiveActivityWidget()
+    }
+}
+
+// MARK: - Live Activity
+
+/// Live Activity for the running shift (Dynamic Island + Lock Screen).
+///
+/// The card is display-only: it renders the `ContentState` the app pushes via
+/// `Activity.update(...)`. That is what makes it work without an App Group -
+/// the widget extension never reads the app's store. Interactive buttons would
+/// need `LiveActivityIntent`s executed in the app process; they can be added on
+/// top of this without changing the data flow.
+struct ShiftLiveActivityWidget: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: ShiftActivityAttributes.self) { context in
+            ShiftLiveActivityCard(state: context.state)
+                .activityBackgroundTint(AppTheme.background)
+                .activitySystemActionForegroundColor(AppTheme.textPrimary)
+        } dynamicIsland: { context in
+            DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) {
+                    Label {
+                        Text("Műszak")
+                            .font(.system(size: 13, weight: .bold, design: .rounded))
+                    } icon: {
+                        Image(systemName: "location.fill")
+                    }
+                    .foregroundStyle(AppTheme.green)
+                }
+
+                DynamicIslandExpandedRegion(.trailing) {
+                    ShiftLiveActivityClock(state: context.state)
+                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(AppTheme.textPrimary)
+                }
+
+                DynamicIslandExpandedRegion(.bottom) {
+                    ShiftLiveActivityStats(state: context.state)
+                }
+            } compactLeading: {
+                Image(systemName: "location.fill")
+                    .foregroundStyle(AppTheme.green)
+            } compactTrailing: {
+                ShiftLiveActivityClock(state: context.state)
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .frame(width: 54)
+            } minimal: {
+                Image(systemName: "location.fill")
+                    .foregroundStyle(AppTheme.green)
+            }
+            .keylineTint(AppTheme.green)
+        }
+    }
+}
+
+private struct ShiftLiveActivityCard: View {
+    let state: ShiftActivityAttributes.ContentState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Label {
+                    Text(state.endedAt == nil ? "Műszak folyamatban" : "Műszak lezárva")
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                } icon: {
+                    Image(systemName: "location.fill")
+                }
+                .foregroundStyle(AppTheme.green)
+
+                Spacer(minLength: 8)
+
+                ShiftLiveActivityClock(state: state)
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(AppTheme.textPrimary)
+            }
+
+            ShiftLiveActivityStats(state: state)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+}
+
+/// Elapsed time while running (a system-driven timer, no app updates needed),
+/// a static length once the shift has ended.
+private struct ShiftLiveActivityClock: View {
+    let state: ShiftActivityAttributes.ContentState
+
+    var body: some View {
+        if let endedAt = state.endedAt {
+            Text(AppFormat.shortDuration(endedAt.timeIntervalSince(state.startedAt)))
+        } else {
+            Text(state.startedAt, style: .timer)
+        }
+    }
+}
+
+private struct ShiftLiveActivityStats: View {
+    let state: ShiftActivityAttributes.ContentState
+
+    var body: some View {
+        HStack(spacing: 12) {
+            stat(icon: "road.lanes", value: AppFormat.km(state.distanceMeters), tint: AppTheme.textPrimary)
+            stat(icon: "bag.fill", value: "\(state.pickups)", tint: AppTheme.amber)
+            stat(icon: "checkmark.circle.fill", value: "\(state.dropoffs)", tint: AppTheme.green)
+
+            if let lastEvent = state.lastEvent {
+                Text(lastEvent)
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func stat(icon: String, value: String, tint: Color) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(tint)
+
+            Text(value)
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(AppTheme.textPrimary)
+        }
     }
 }

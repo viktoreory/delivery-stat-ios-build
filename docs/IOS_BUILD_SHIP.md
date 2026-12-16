@@ -273,9 +273,16 @@ value itself).
 - At most **3 App IDs** per free Apple ID (the app + widget extension use 2).
 - **App Groups** and **Background modes** are listed as supported for free
   memberships in Apple's "Supported capabilities (iOS)" reference, which is why
-  the widget variant is worth trying. If signing fails on the entitlement, use
-  the `-nowidget` file: the app itself falls back to its own `UserDefaults`
-  container and works normally, only the widget is missing.
+  the widget variant is worth trying. In practice the free provisioning profile
+  that Sideloadly creates does **not** include App Groups (the in-app
+  Diagnostics block shows `App Group: NEM érhető el`), and a free account
+  cannot open Certificates, Identifiers & Profiles to add it - so the plain
+  home-screen widget only receives data with a paid account.
+- **Live Activity** needs no capability at all: only the
+  `NSSupportsLiveActivities` Info.plist key. The app pushes the current state
+  into the activity (`Activity.update`), the card renders that state, and the
+  widget extension never reads the app's store - so it works on a free profile
+  without an App Group.
 - Cloud sync is unaffected: it uses Supabase, not an Apple service.
 
 ---
