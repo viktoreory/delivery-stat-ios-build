@@ -1,3 +1,4 @@
+import ActivityKit
 import Combine
 import CoreLocation
 import Foundation
@@ -70,6 +71,10 @@ final class AppState: NSObject, ObservableObject {
     /// Ids deleted in this session. The store merge uses this set so a stale
     /// copy written by the widget cannot resurrect a deleted shift.
     private var locallyDeletedShiftIDs: Set<UUID> = []
+    /// The Live Activity of the running shift (nil outside a shift).
+    private var liveActivity: Activity<ShiftActivityAttributes>?
+    /// GPS fixes arrive every second; the card is refreshed at most this often.
+    private var lastLiveActivityUpdate = Date.distantPast
 
     override init() {
         var loadFailed = false
@@ -162,6 +167,12 @@ final class AppState: NSObject, ObservableObject {
             currentLocation = manager.location
         }
 
+        if state.activeShift != nil {
+            // Adopt a Live Activity that outlived the previous app process, or
+            // create one if the app was launched while a shift is running.
+            startLiveActivityIfNeeded()
+        }
+
         if isDevMode {
             if devLocation == nil {
                 devLocation = seedDevLocation()
@@ -186,10 +197,106 @@ final class AppState: NSObject, ObservableObject {
             } else {
                 manager.stopUpdatingLocation()
             }
+            if state.activeShift != nil {
+                startLiveActivityIfNeeded()
+            }
         case .inactive, .background:
             persist(force: true)
         @unknown default:
             break
+        }
+    }
+
+    // MARK: Live Activity
+
+    private func liveActivityContent(
+        for shift: Shift,
+        endedAt: Date? = nil
+    ) -> ActivityContent<ShiftActivityAttributes.ContentState> {
+        let contentState = ShiftActivityAttributes.ContentState(
+            startedAt: shift.startDate,
+            endedAt: endedAt,
+            distanceMeters: shift.distanceMeters,
+            pickups: shift.events.filter { $0.kind == .pickup }.count,
+            dropoffs: shift.events.filter { $0.kind == .dropoff }.count,
+            lastEvent: liveActivityLastEvent(from: shift)
+        )
+        return ActivityContent(state: contentState, staleDate: nil)
+    }
+
+    private func liveActivityLastEvent(from shift: Shift) -> String? {
+        guard let event = shift.events.last else { return nil }
+        let kind = event.kind == .pickup ? "Felvétel" : "Leadás"
+        let name = event.restaurantName?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? kind : "\(kind) · \(name)"
+    }
+
+    /// Starts the Live Activity for the running shift, or adopts one left over
+    /// from an earlier app process. Must be called while the app is in the
+    /// foreground, which is the case when a shift is started or the app opens.
+    private func startLiveActivityIfNeeded() {
+        guard let shift = state.activeShift else { return }
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+
+        let content = liveActivityContent(for: shift)
+
+        if let existing = Activity<ShiftActivityAttributes>.activities.first {
+            liveActivity = existing
+            Task { await existing.update(content) }
+            return
+        }
+
+        do {
+            liveActivity = try Activity.request(
+                attributes: ShiftActivityAttributes(shiftID: shift.id),
+                content: content,
+                pushType: nil
+            )
+        } catch {
+            NSLog("[AppState] Live Activity could not start: \(error.localizedDescription)")
+        }
+    }
+
+    /// Pushes the current shift into the Live Activity. Throttled: route points
+    /// arrive every second and the card does not need each of them.
+    private func updateLiveActivity(force: Bool = false) {
+        guard let shift = state.activeShift else { return }
+        guard let activity = liveActivity ?? Activity<ShiftActivityAttributes>.activities.first else {
+            return
+        }
+        liveActivity = activity
+
+        let now = Date()
+        guard force || now.timeIntervalSince(lastLiveActivityUpdate) >= 3 else { return }
+        lastLiveActivityUpdate = now
+
+        let content = liveActivityContent(for: shift)
+        Task { await activity.update(content) }
+    }
+
+    /// Shows the final summary for a couple of minutes, then the card goes away.
+    private func endLiveActivity() {
+        let activities = Activity<ShiftActivityAttributes>.activities
+        liveActivity = nil
+        guard !activities.isEmpty else { return }
+
+        let finished = state.shifts.first
+        let content = finished.map { shift in
+            liveActivityContent(for: shift, endedAt: shift.endDate ?? Date())
+        }
+
+        Task {
+            for activity in activities {
+                if let content {
+                    await activity.end(
+                        content,
+                        dismissalPolicy: .after(Date().addingTimeInterval(120))
+                    )
+                } else {
+                    await activity.end(nil, dismissalPolicy: .immediate)
+                }
+            }
         }
     }
 
@@ -205,6 +312,7 @@ final class AppState: NSObject, ObservableObject {
         let coordinate = currentCoordinate() ?? state.lastLocation?.coordinate
         ShiftEngine.startShift(state: &state, at: coordinate)
         persist(force: true)
+        startLiveActivityIfNeeded()
         haptic(.medium)
         showToast("Műszak elindítva")
 
@@ -218,6 +326,7 @@ final class AppState: NSObject, ObservableObject {
 
         let finishedShift = ShiftEngine.stopShift(state: &state)
         persist(force: true)
+        endLiveActivity()
         manager.stopUpdatingLocation()
         haptic(.heavy)
 
@@ -246,6 +355,7 @@ final class AppState: NSObject, ObservableObject {
         }
 
         persist(force: true)
+        updateLiveActivity(force: true)
         haptic(kind == .pickup ? .medium : .heavy)
         showToast(kind == .pickup ? "Felvétel rögzítve" : "Leadás rögzítve")
 
@@ -305,6 +415,7 @@ final class AppState: NSObject, ObservableObject {
                     state: &self.state
                 )
                 self.persist(force: true)
+                self.updateLiveActivity(force: true)
             }
         }
     }
@@ -433,6 +544,7 @@ final class AppState: NSObject, ObservableObject {
             isJump: isJump
         )
         persist(force: persistNow)
+        updateLiveActivity(force: true)
         haptic(countsDistance ? .light : .medium)
     }
 
@@ -456,6 +568,7 @@ final class AppState: NSObject, ObservableObject {
         locallyDeletedShiftIDs.insert(id)
 
         if wasActive {
+            endLiveActivity()
             manager.stopUpdatingLocation()
         }
 
@@ -475,6 +588,7 @@ final class AppState: NSObject, ObservableObject {
             locallyDeletedShiftIDs.insert(activeID)
         }
         ShiftEngine.resetShifts(state: &state)
+        endLiveActivity()
         manager.stopUpdatingLocation()
         persist(force: true)
 
@@ -498,6 +612,7 @@ final class AppState: NSObject, ObservableObject {
         locallyDeletedShiftIDs.formUnion(state.quarantinedShifts.map(\.id))
         ShiftEngine.resetShifts(state: &state)
         state.quarantinedShifts = []
+        endLiveActivity()
         manager.stopUpdatingLocation()
         persist(force: true)
         showToast("A fiók helyi műszakjai törölve")
@@ -546,6 +661,7 @@ final class AppState: NSObject, ObservableObject {
     func quarantineAllLocalShifts() -> Set<UUID> {
         if state.activeShift != nil {
             ShiftEngine.stopShift(state: &state)
+            endLiveActivity()
             manager.stopUpdatingLocation()
         }
 
@@ -800,6 +916,7 @@ final class AppState: NSObject, ObservableObject {
         }
 
         persist(force: false)
+        updateLiveActivity()
     }
 
     private func authorizationChanged(to status: CLAuthorizationStatus) {

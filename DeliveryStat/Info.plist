@@ -38,5 +38,8 @@
 	<array>
 		<string>location</string>
 	</array>
+	<!-- Live Activity of the running shift (Dynamic Island + Lock Screen). -->
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 </dict>
 </plist>
