@@ -1313,9 +1313,34 @@ Ugyanez a felületi tünet: B műszakja megjelent A előzményeiben is.
 
 ---
 
+### 44. Az App Group megjelenésekor a helyi adatok „eltűnnének"
+
+**Súlyosság:** közepes (látszólagos adatvesztés)
+**Hely:** `Shared/SharedStore.swift` – `defaults`, `loadResultOnce`, `clear`
+**Állapot:** javítva (2026-12-16)
+
+**Ok:** amíg az App Group nem elérhető (pl. ingyenes aláírású sideload, amit
+a Diagnosztika is jelez), a `SharedStore` a `UserDefaults.standard`-ba ment.
+Ha egyszer mégis elérhetővé válik a csoport (fizetős fiók, vagy kézzel
+engedélyezett App Group a developer.apple.com-on), a `defaults` hirtelen a
+csoport-suite-ra vált, ami üres → az app tiszta állapotról indulna, a műszakok
+„eltűnnének” (valójában a standard defaults-ban maradnának).
+
+**Javítás:**
+- `loadResultOnce`: ha a csoport-konténer elérhető, de üres (nincs fájl és
+  nincs csoport-defaults bejegyzés), viszont a `UserDefaults.standard`-ban van
+  dekódolható állapot → egyszer átmásolja a csoportba (fájl + csoport-suite +
+  changeToken), majd törli a standard kulcsokat. Csak a valódi appban fut
+  (`overrideDirectory == nil`), és sosem ír felül meglévő csoport-adatot.
+- `clear()` a standard kulcsokat is törli, különben egy törlés után a régi
+  másolat visszamigrálna.
+- A Diagnosztika „Tároló” sora mutatja, épp melyik tár aktív.
+
+---
+
 ## Állapot összefoglaló (2026-12-16)
 
-**Javítva:** #1–#36, #38–#43 (a javítás leírása az egyes tételeknél).
+**Javítva:** #1–#36, #38–#44 (a javítás leírása az egyes tételeknél).
 
 **Nyitva:** **#37** – `persist` szinkron fájl-I/O a fő szálon. Szándékosan
 nyitva maradt:
