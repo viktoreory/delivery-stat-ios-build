@@ -144,7 +144,7 @@ struct RootView: View {
         case .statistics:
             StatisticsView()
         case .settings:
-            SettingsView()
+            SettingsView(selectedTab: $selectedTab)
         }
     }
 }

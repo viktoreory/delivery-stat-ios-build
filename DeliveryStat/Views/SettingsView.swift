@@ -4,9 +4,16 @@ import WidgetKit
 // MARK: - Settings
 
 struct SettingsView: View {
+    @Binding var selectedTab: AppTab
+
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var accountStore: AccountStore
     @EnvironmentObject private var syncCoordinator: SyncCoordinator
+    @Environment(\.openURL) private var openURL
+
+    private let repositoryURL = URL(string: "https://github.com/viktoreory/delivery-stat-ios-build")
+    private let openStreetMapURL = URL(string: "https://www.openstreetmap.org")
+    private let supportEmailURL = URL(string: "mailto:viktor.eory@protonmail.com")
 
     @State private var showResetConfirmation = false
     @State private var showDevUnlock = false
@@ -25,6 +32,7 @@ struct SettingsView: View {
 
     private var version: String {
         let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+        guard appState.isDevMode else { return short }
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
         return "\(short) (\(build))"
     }
@@ -42,13 +50,11 @@ struct SettingsView: View {
 
                 shiftSettings
 
-                locationSettings
-
                 dataSettings
 
-                devSettings
-
                 aboutSettings
+
+                devSettings
 
                 if DevControl.isAvailable, !appState.isDevMode {
                     Button {
@@ -59,7 +65,7 @@ struct SettingsView: View {
                     .buttonStyle(GlassWideButtonStyle(tint: AppTheme.amber))
                 }
 
-                Text("DeliveryStat · magyar nyelvű műszaknapló")
+                Text("DeliveryStat - 2026")
                     .font(.system(size: 10, weight: .medium, design: .rounded))
                     .foregroundStyle(AppTheme.textTertiary)
                     .frame(maxWidth: .infinity)
@@ -230,7 +236,9 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            diagnosticsBlock
+            if DevControl.isAvailable, appState.isDevMode {
+                diagnosticsBlock
+            }
         }
     }
 
@@ -555,41 +563,10 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: Shift
+    // MARK: App settings
 
     private var shiftSettings: some View {
-        SettingsGroup(title: "Műszak") {
-            HStack(spacing: 13) {
-                Image(systemName: "banknote.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(AppTheme.amber)
-                    .frame(width: 34, height: 34)
-                    .background(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .fill(AppTheme.amber.opacity(0.12))
-                    )
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Bevétel megadása")
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
-                        .foregroundStyle(AppTheme.textPrimary)
-
-                    Text("Műszakonként, az előzményekben")
-                        .font(.system(size: 11, weight: .medium, design: .rounded))
-                        .foregroundStyle(AppTheme.textTertiary)
-                }
-
-                Spacer(minLength: 8)
-
-                Text("Egyedi")
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .foregroundStyle(AppTheme.textSecondary)
-            }
-            .padding(.vertical, 9)
-
-            Hairline()
-                .padding(.leading, 47)
-
+        SettingsGroup(title: "Alkalmazás beállítások") {
             HStack(spacing: 13) {
                 Image(systemName: "speaker.wave.2.fill")
                     .font(.system(size: 14, weight: .semibold))
@@ -617,59 +594,71 @@ struct SettingsView: View {
                     .tint(AppTheme.green)
             }
             .padding(.vertical, 9)
-        }
-    }
 
-    // MARK: Location
+            Hairline()
+                .padding(.leading, 47)
 
-    private var locationSettings: some View {
-        SettingsGroup(title: "Helymeghatározás") {
             Button {
                 appState.openSystemSettings()
             } label: {
                 SettingsRow(
                     icon: "location.fill",
-                    title: "Helyhozzáférés",
-                    detail: "Az útvonal rögzítéséhez szükséges",
+                    title: "Helyhozzáférés és GPS követés",
+                    detail: "Amíg a műszak aktív, az app háttérben is méri a távot.",
                     value: appState.permissionTitle,
                     tint: permissionTint
                 )
             }
             .buttonStyle(.plain)
 
-            Hairline()
-                .padding(.leading, 47)
+            if DevControl.isAvailable, appState.isDevMode {
+                Hairline()
+                    .padding(.leading, 47)
 
-            HStack(spacing: 13) {
-                Image(systemName: "moon.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(AppTheme.green)
-                    .frame(width: 34, height: 34)
-                    .background(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .fill(AppTheme.green.opacity(0.12))
-                    )
+                HStack(spacing: 13) {
+                    Image(systemName: "paintpalette.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(AppTheme.green)
+                        .frame(width: 34, height: 34)
+                        .background(
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .fill(AppTheme.green.opacity(0.12))
+                        )
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Háttérben is követve")
+                    Text("Téma")
                         .font(.system(size: 14, weight: .semibold, design: .rounded))
                         .foregroundStyle(AppTheme.textPrimary)
 
-                    Text("Amíg a műszak aktív, az app háttérben is méri a távot.")
-                        .font(.system(size: 11, weight: .medium, design: .rounded))
-                        .foregroundStyle(AppTheme.textTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [AppTheme.green, AppTheme.amber],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: 74, height: 16)
+                        .overlay(
+                            Capsule().stroke(Color.white.opacity(0.16), lineWidth: 1)
+                        )
+                        .accessibilityLabel("Jelenlegi téma színei")
                 }
+                .padding(.vertical, 9)
+                .accessibilityElement(children: .combine)
 
-                Spacer(minLength: 8)
+                Hairline()
+                    .padding(.leading, 47)
 
-                StatusBadge(
-                    text: appState.isAuthorized ? "Aktív" : "Kikapcsolva",
-                    tint: appState.isAuthorized ? AppTheme.green : AppTheme.danger,
-                    icon: appState.isAuthorized ? "checkmark" : "xmark"
+                SettingsRow(
+                    icon: "ruler.fill",
+                    title: "Mértékegységek",
+                    detail: "Távolság és pénz",
+                    value: "km · Ft",
+                    tint: AppTheme.amber
                 )
             }
-            .padding(.vertical, 9)
         }
     }
 
@@ -707,33 +696,18 @@ struct SettingsView: View {
                     .padding(.leading, 47)
             }
 
-            HStack(spacing: 13) {
-                Image(systemName: "clock.arrow.circlepath")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(AppTheme.green)
-                    .frame(width: 34, height: 34)
-                    .background(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .fill(AppTheme.green.opacity(0.12))
-                    )
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Mentett műszakok")
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
-                        .foregroundStyle(AppTheme.textPrimary)
-
-                    Text("Helyben, az eszközön tárolva")
-                        .font(.system(size: 11, weight: .medium, design: .rounded))
-                        .foregroundStyle(AppTheme.textTertiary)
-                }
-
-                Spacer()
-
-                Text("\(appState.state.allShifts.count)")
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
-                    .foregroundStyle(AppTheme.textSecondary)
+            Button {
+                selectedTab = .history
+            } label: {
+                SettingsRow(
+                    icon: "clock.arrow.circlepath",
+                    title: "Mentett műszakok",
+                    detail: "Helyben, az eszközön tárolva",
+                    value: "\(appState.state.allShifts.count)",
+                    tint: AppTheme.green
+                )
             }
-            .padding(.vertical, 9)
+            .buttonStyle(.plain)
 
             Hairline()
                 .padding(.leading, 47)
@@ -831,35 +805,47 @@ struct SettingsView: View {
 
     private var aboutSettings: some View {
         SettingsGroup(title: "Névjegy") {
-            SettingsRow(
-                icon: "info.circle.fill",
-                title: "DeliveryStat",
-                detail: "Műszak- és útvonalkövető",
-                value: version,
-                tint: AppTheme.green
-            )
+            Button {
+                if let supportEmailURL { openURL(supportEmailURL) }
+            } label: {
+                SettingsRow(
+                    icon: "envelope.fill",
+                    title: "E-Mail",
+                    detail: "Ha segítségre lenne szükséged az applikációval kapcsolatban, vagy csak lenne egy ötleted/észrevételed, egyetlen érintéssel, máris felveheted velünk a kapcsolatot!",
+                    tint: AppTheme.amber
+                )
+            }
+            .buttonStyle(.plain)
 
             Hairline()
                 .padding(.leading, 47)
 
-            SettingsRow(
-                icon: "ruler.fill",
-                title: "Mértékegységek",
-                detail: "Távolság és pénz",
-                value: "km · Ft",
-                tint: AppTheme.amber
-            )
+            Button {
+                if let openStreetMapURL { openURL(openStreetMapURL) }
+            } label: {
+                SettingsRow(
+                    icon: "map.fill",
+                    title: "Térkép adatok",
+                    detail: "© OpenStreetMap közreműködők",
+                    tint: AppTheme.green
+                )
+            }
+            .buttonStyle(.plain)
 
             Hairline()
                 .padding(.leading, 47)
 
-            SettingsRow(
-                icon: "map.fill",
-                title: "Térkép adatok",
-                detail: "© OpenStreetMap közreműködők",
-                value: "OSM",
-                tint: AppTheme.green
-            )
+            Button {
+                if let repositoryURL { openURL(repositoryURL) }
+            } label: {
+                SettingsRow(
+                    icon: "info.circle.fill",
+                    title: "Verziószám",
+                    value: version,
+                    tint: AppTheme.green
+                )
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -1028,7 +1014,7 @@ private struct SettingsGroup<Content: View>: View {
 // MARK: - Preview
 
 #Preview {
-    SettingsView()
+    SettingsView(selectedTab: .constant(.settings))
         .environmentObject(AppState())
         .environmentObject(AccountStore(client: nil))
         .environmentObject(SyncCoordinator(client: nil))
