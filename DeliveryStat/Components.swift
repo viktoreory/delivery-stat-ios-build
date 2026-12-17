@@ -187,6 +187,7 @@ struct SettingsRow: View {
                     Text(detail)
                         .font(.system(size: 11, weight: .medium, design: .rounded))
                         .foregroundStyle(AppTheme.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 

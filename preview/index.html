@@ -35,7 +35,7 @@
       radial-gradient(800px 600px at 85% 95%, rgba(240, 180, 74, 0.05), transparent 60%),
       #0A0C09;
     color: var(--text);
-    font-family: "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    font-family: "SF Pro Rounded", ui-rounded, "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
     font-variant-numeric: tabular-nums;
   }
 
@@ -127,7 +127,10 @@
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    background: var(--bg);
+    background:
+      radial-gradient(circle at 100% 0%, rgba(155, 212, 74, 0.09), transparent 58%),
+      radial-gradient(circle at 0% 100%, rgba(240, 180, 74, 0.06), transparent 52%),
+      var(--bg);
   }
 
   /* ---------- status bar ---------- */
@@ -169,7 +172,9 @@
     border-radius: 20px;
     background: #050605;
     z-index: 61;
+    overflow: hidden;
     box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+    transition: width 0.26s cubic-bezier(0.2, 0.9, 0.3, 1.05), height 0.26s cubic-bezier(0.2, 0.9, 0.3, 1.05), border-radius 0.26s ease;
   }
   .island::after {
     content: "";
@@ -182,6 +187,62 @@
     background: #0d130c;
     box-shadow: 0 0 0 1px rgba(90, 110, 80, 0.35);
   }
+  .island.live {
+    width: 154px;
+    padding: 0 11px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+  }
+  .island.live::after { display: none; }
+  .island.expanded {
+    width: 306px;
+    height: auto;
+    padding: 12px 13px;
+    border-radius: 28px;
+    display: block;
+    cursor: pointer;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+  }
+  .la-leading { display: grid; place-items: center; color: var(--green); }
+  .la-leading .ic { width: 14px; height: 14px; }
+  .la-clock {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  .island.live:not(.expanded) .la-clock { width: 54px; text-align: right; }
+  .la-expanded { display: flex; flex-direction: column; gap: 8px; }
+  .la-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .la-title { display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; color: var(--green); }
+  .la-title .ic { width: 12px; height: 12px; }
+  .la-head .la-clock { font-size: 14px; font-weight: 700; }
+  .la-stats { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .la-stat { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: var(--text); white-space: nowrap; }
+  .la-stat .ic { width: 11px; height: 11px; }
+  .la-stat.amber .ic { color: var(--amber); }
+  .la-stat.green .ic { color: var(--green); }
+  .la-last { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; font-weight: 500; color: var(--text-2); }
+  .la-actions { display: flex; gap: 6px; }
+  .la-btn {
+    flex: 1;
+    height: 30px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    border: 1px solid transparent;
+  }
+  .la-btn .ic { width: 11px; height: 11px; }
+  .la-btn.amber { color: var(--amber); background: rgba(240, 180, 74, 0.15); border-color: rgba(240, 180, 74, 0.30); }
+  .la-btn.green { color: var(--green); background: rgba(155, 212, 74, 0.15); border-color: rgba(155, 212, 74, 0.30); }
+  .la-btn.danger { color: var(--danger); background: rgba(228, 120, 103, 0.14); border-color: rgba(228, 120, 103, 0.30); }
+  .la-btn:disabled { opacity: 0.4; }
 
   /* ---------- tab bar ---------- */
 
@@ -197,8 +258,8 @@
     padding: 6px;
     border-radius: 26px;
     background:
-      linear-gradient(155deg, rgba(255, 255, 255, 0.12), rgba(23, 27, 21, 0.64) 48%, rgba(17, 19, 16, 0.78));
-    border: 1px solid rgba(255, 255, 255, 0.16);
+      linear-gradient(155deg, rgba(255, 255, 255, 0.12), rgba(240, 180, 74, 0.08) 40%, rgba(23, 27, 21, 0.64) 54%, rgba(17, 19, 16, 0.78));
+    border: 1px solid rgba(240, 180, 74, 0.18);
     box-shadow:
       0 12px 26px rgba(0, 0, 0, 0.34),
       inset 0 1px 0 rgba(255, 255, 255, 0.22);
@@ -213,6 +274,7 @@
     gap: 5px;
     padding: 8px 2px 7px;
     border-radius: 18px;
+    border: 1px solid transparent;
     color: var(--text-3);
     transition: color 0.18s ease, background 0.18s ease;
   }
@@ -225,7 +287,12 @@
   }
   .tab.active {
     color: var(--amber);
-    background: rgba(240, 180, 74, 0.10);
+    background:
+      linear-gradient(150deg, rgba(255, 255, 255, 0.14), rgba(240, 180, 74, 0.16) 46%, rgba(17, 19, 16, 0.46));
+    border: 1px solid rgba(240, 180, 74, 0.24);
+    box-shadow:
+      0 6px 16px rgba(0, 0, 0, 0.20),
+      inset 0 1px 0 rgba(255, 255, 255, 0.20);
   }
 
   /* ---------- viewport + pages ---------- */
@@ -334,13 +401,20 @@
   .list-card {
     padding: 0 16px;
     background:
-      linear-gradient(155deg, rgba(255, 255, 255, 0.11), rgba(23, 27, 21, 0.50) 48%, rgba(17, 19, 16, 0.66));
-    border: 1px solid rgba(255, 255, 255, 0.14);
+      linear-gradient(155deg, rgba(255, 255, 255, 0.13), rgba(155, 212, 74, 0.09) 40%, rgba(23, 27, 21, 0.54) 64%, rgba(17, 19, 16, 0.68));
+    border: 1px solid rgba(155, 212, 74, 0.22);
     box-shadow:
       0 14px 32px rgba(0, 0, 0, 0.30),
-      inset 0 1px 0 rgba(255, 255, 255, 0.18);
+      inset 0 1px 0 rgba(255, 255, 255, 0.20);
     backdrop-filter: blur(18px) saturate(1.18);
     -webkit-backdrop-filter: blur(18px) saturate(1.18);
+    border-radius: 22px;
+    overflow: hidden;
+  }
+  .surface-card {
+    padding: 0 16px;
+    background: var(--surface);
+    border: 1px solid rgba(52, 58, 48, 0.75);
     border-radius: 22px;
     overflow: hidden;
   }
@@ -813,6 +887,8 @@
     transition: transform 0.12s ease, border-color 0.12s ease;
   }
   .pin-btn:active { transform: scale(0.965); }
+  .pin-btn:disabled { opacity: 0.4; cursor: default; }
+  .pin-btn:disabled:active { transform: none; }
   .pin-btn .pin-circle {
     width: 44px;
     height: 44px;
@@ -1319,7 +1395,7 @@
   .sheet-backdrop {
     position: absolute;
     inset: 0;
-    z-index: 55;
+    z-index: 65;
     background: rgba(4, 6, 4, 0.55);
     display: flex;
     align-items: flex-end;
@@ -1329,12 +1405,16 @@
   }
   .sheet-backdrop.show { opacity: 1; pointer-events: auto; }
   .sheet {
-    width: 100%;
+    width: calc(100% - 20px);
     margin: 0 10px 10px;
-    padding: 20px 18px 16px;
-    border-radius: 26px;
-    background: var(--surface);
+    padding: 14px 20px 20px;
+    border-radius: 32px;
+    background:
+      radial-gradient(circle at 100% 0%, rgba(155, 212, 74, 0.07), transparent 58%),
+      radial-gradient(circle at 0% 100%, rgba(240, 180, 74, 0.05), transparent 52%),
+      var(--bg);
     border: 1px solid rgba(52, 58, 48, 0.9);
+    box-shadow: 0 -18px 46px rgba(0, 0, 0, 0.4);
     transform: translateY(24px);
     transition: transform 0.24s cubic-bezier(0.2, 0.9, 0.3, 1);
   }
@@ -1358,7 +1438,7 @@
   .dialog-backdrop {
     position: absolute;
     inset: 0;
-    z-index: 56;
+    z-index: 65;
     display: grid;
     place-items: center;
     padding: 28px;
@@ -1537,6 +1617,11 @@
       linear-gradient(155deg, rgba(255, 255, 255, 0.13), rgba(240, 180, 74, 0.10) 55%, rgba(17, 19, 16, 0.58));
   }
   .event-editor .ic { width: 13px; height: 13px; flex: none; }
+  .event-editor.pickup { color: var(--amber); }
+  .event-editor.dropoff { color: var(--green); }
+  .event-editor .event-saved { display: inline-flex; color: var(--green); opacity: 0.85; }
+  .event-editor.pickup .event-saved { color: var(--amber); }
+  .event-editor .event-saved .ic { width: 12px; height: 12px; }
   .event-editor input {
     flex: 1;
     min-width: 0;
@@ -1820,6 +1905,7 @@
   .best-card { padding: 16px; }
   .best-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
   .best-head b { font-size: 16px; }
+  .best-head small { display: block; margin-top: 3px; font-size: 11px; font-weight: 500; color: var(--text-3); }
   .best-head span { font-size: 8px; font-weight: 700; letter-spacing: 0.1em; color: var(--text-3); }
   .best-row { display: flex; align-items: center; gap: 12px; padding: 11px 0; }
   .rank {
@@ -1857,8 +1943,14 @@
   .settings-card {
     padding: 0 16px;
     border-radius: 22px;
-    background: var(--surface);
-    border: 1px solid rgba(52, 58, 48, 0.75);
+    background:
+      linear-gradient(155deg, rgba(255, 255, 255, 0.13), rgba(155, 212, 74, 0.09) 34%, rgba(23, 27, 21, 0.54) 58%, rgba(17, 19, 16, 0.72));
+    border: 1px solid rgba(155, 212, 74, 0.22);
+    box-shadow:
+      0 14px 32px rgba(0, 0, 0, 0.32),
+      inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    backdrop-filter: blur(18px) saturate(1.15);
+    -webkit-backdrop-filter: blur(18px) saturate(1.15);
   }
   .settings-row { display: flex; align-items: center; gap: 13px; padding: 10px 0; }
   .settings-row .s-icon {
@@ -1876,6 +1968,16 @@
   .settings-row .s-value { font-size: 12px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
   .settings-row .chev { color: rgba(111, 120, 106, 0.8); }
   .settings-row .chev .ic { width: 11px; height: 11px; }
+  a.settings-row { text-decoration: none; color: inherit; }
+  .theme-bar {
+    width: 74px;
+    height: 16px;
+    border-radius: 999px;
+    flex: none;
+    background: linear-gradient(90deg, var(--green), var(--amber));
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  }
 
   .stepper { display: flex; align-items: center; gap: 4px; flex: none; }
   .stepper button {
@@ -1915,16 +2017,6 @@
   .switch.on { background: var(--green); border-color: var(--green); }
   .switch.on::after { transform: translateX(18px); background: var(--bg); }
 
-  .widget-note {
-    margin: 0 0 10px;
-    padding: 10px;
-    border-radius: 12px;
-    background: rgba(17, 19, 16, 0.5);
-    font-size: 10px;
-    line-height: 1.45;
-    color: var(--text-3);
-  }
-
   .dev-access-btn {
     width: 100%;
     margin: 2px 0 16px;
@@ -1960,6 +2052,29 @@
   .danger-row { color: var(--danger); }
   .danger-row .s-icon { color: var(--danger); background: rgba(228, 120, 103, 0.12); }
 
+  .account-message {
+    padding: 10px 0;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .account-message.ok { color: var(--green); }
+  .account-message.error { color: var(--danger); }
+
+  .diag-block { padding: 9px 0; display: flex; flex-direction: column; gap: 5px; }
+  .diag-block > b { font-size: 13px; font-weight: 600; }
+  .diag-line { display: flex; align-items: baseline; gap: 8px; }
+  .diag-line span {
+    width: 118px;
+    flex: none;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .diag-line b { font-size: 11px; font-weight: 500; color: var(--text); line-height: 1.35; }
+  .diag-message { margin-top: 2px; font-size: 11px; font-weight: 600; color: var(--green); }
+  .settings-row.disabled { opacity: 0.6; pointer-events: none; }
+
   @media (max-height: 760px) {
     .brand { display: none; }
     .hint { display: none; }
@@ -1989,14 +2104,15 @@
     animation: bubbleIn 0.28s ease-out;
   }
   .sync-bubble.hidden { display: none; }
-  .sync-bubble.green { background: rgba(91, 141, 44, 0.18); border: 1px solid rgba(155, 212, 74, 0.45); }
-  .sync-bubble.red { background: rgba(228, 120, 103, 0.16); border: 1px solid rgba(228, 120, 103, 0.45); }
-  .sync-bubble .sb-icon { font-size: 17px; line-height: 1; padding-top: 1px; }
+  .sync-bubble.green { background: rgba(91, 141, 44, 0.18); border: 1px solid rgba(155, 212, 74, 0.38); }
+  .sync-bubble.amber { background: rgba(240, 180, 74, 0.14); border: 1px solid rgba(240, 180, 74, 0.38); }
+  .sync-bubble .sb-icon { font-size: 17px; line-height: 1; padding-top: 1px; display: grid; place-items: center; width: 19px; }
+  .sync-bubble .sb-icon .ic { width: 18px; height: 18px; }
   .sync-bubble .sb-copy { flex: 1; min-width: 0; }
-  .sync-bubble .sb-copy b { display: block; font-size: 12px; line-height: 1.35; }
-  .sync-bubble.green .sb-copy b { color: #BCE77A; }
-  .sync-bubble.red .sb-copy b { color: #F0A399; }
-  .sync-bubble .sb-copy small { display: block; margin-top: 3px; font-size: 10px; line-height: 1.35; color: #E9A79D; }
+  .sync-bubble .sb-copy b { display: block; font-size: 13px; line-height: 1.35; }
+  .sync-bubble.green .sb-copy b, .sync-bubble.green .sb-icon { color: #BCE77A; }
+  .sync-bubble.amber .sb-copy b, .sync-bubble.amber .sb-icon { color: var(--amber); }
+  .sync-bubble .sb-copy small { display: block; margin-top: 3px; font-size: 11px; line-height: 1.35; color: var(--amber); opacity: 0.92; }
   @keyframes bubbleIn {
     from { opacity: 0; transform: translateY(-10px); }
     to { opacity: 1; transform: translateY(0); }
@@ -2005,17 +2121,36 @@
   .auth-overlay {
     position: absolute;
     inset: 0;
-    z-index: 55;
+    z-index: 58;
     display: flex;
     flex-direction: column;
     overflow-y: auto;
     padding: 80px 22px 40px;
     background:
-      radial-gradient(circle at 80% 8%, rgba(155, 212, 74, 0.12), transparent 42%),
-      radial-gradient(circle at 10% 90%, rgba(240, 180, 74, 0.08), transparent 40%),
+      radial-gradient(circle at 100% 0%, rgba(155, 212, 74, 0.11), transparent 58%),
+      radial-gradient(circle at 0% 100%, rgba(240, 180, 74, 0.07), transparent 52%),
       var(--bg);
   }
   .auth-overlay.hidden { display: none; }
+  .auth-overlay.settings-mode { padding-top: 60px; }
+  .auth-close {
+    position: absolute;
+    top: 58px;
+    right: 20px;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: var(--text-3);
+    background: rgba(37, 42, 34, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+  .auth-close .ic { width: 11px; height: 11px; }
+  .auth-overlay:not(.settings-mode) .auth-close { display: none; }
+  .auth-overlay.settings-mode .auth-link.subtle { display: none; }
   .auth-card { width: 100%; max-width: 346px; margin: 0 auto; }
   .auth-logo {
     width: 100px;
@@ -2087,13 +2222,45 @@
     cursor: pointer;
   }
   .auth-primary:hover { background: rgba(127, 212, 74, 0.23); }
+  .auth-primary:disabled { opacity: 0.55; cursor: default; }
+  .auth-primary:disabled:hover { background: rgba(127, 212, 74, 0.15); }
+  .auth-password-wrap { position: relative; width: 100%; margin-bottom: 10px; }
+  .auth-password-wrap .auth-field { margin-bottom: 0; padding: 0 44px; }
+  .auth-eye {
+    position: absolute;
+    top: 50%;
+    right: 11px;
+    transform: translateY(-50%);
+    width: 30px;
+    height: 30px;
+    display: grid;
+    place-items: center;
+    color: var(--text-3);
+  }
+  .auth-eye .ic { width: 14px; height: 14px; }
+  .auth-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 13px;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.35;
+    text-align: left;
+  }
+  .auth-notice.danger { color: var(--danger); background: rgba(228, 120, 103, 0.10); border: 1px solid rgba(228, 120, 103, 0.25); }
+  .auth-notice.amber { color: var(--amber); background: rgba(240, 180, 74, 0.10); border: 1px solid rgba(240, 180, 74, 0.25); }
   .auth-link {
     width: 100%;
     margin-top: 10px;
     border: 0;
     background: transparent;
     color: var(--green);
-    font: 700 11px/1.3 inherit;
+    font: 700 12px/1.3 inherit;
+    text-align: center;
+    text-decoration: underline;
     cursor: pointer;
   }
   .auth-link.subtle {
@@ -2114,16 +2281,20 @@
   .auth-field-error { margin: -4px 0 8px; font-size: 10px; font-weight: 700; line-height: 1.35; color: var(--danger); text-align: center; }
   .auth-sim-note { margin: 8px auto 0; font-size: 10px; line-height: 1.4; color: var(--amber); text-align: center; }
   #mockPassword { margin-bottom: 0; }
-  .auth-link[data-action="openForgot"] {
-    display: block;
-    width: fit-content;
-    margin: 5px 15px 0 auto;
+  .auth-forgot-row {
+    width: 100%;
     height: 20px;
-    line-height: 20px;
+    margin-top: 5px;
+    padding-right: 15px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
     font-size: 10px;
+    font-weight: 400;
     color: #6F786A;
-    text-decoration: underline;
   }
+  .auth-forgot-row button { color: #6F786A; text-decoration: underline; font-size: 10px; font-weight: 400; }
+  .auth-password-hint { color: var(--text-3); font-size: 10px; font-weight: 400; }
   .auth-secondary {
     width: 235px;
     height: 35px;
@@ -2147,6 +2318,111 @@
   .auth-user-row .s-main { flex: 1; min-width: 0; }
   .auth-user-row b { font-size: 13px; }
   .auth-user-row small { display: block; margin-top: 2px; font-size: 10px; color: var(--text-3); }
+
+  .sheet-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+  .sheet-head .sheet-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .sheet-head .sheet-icon .ic { width: 16px; height: 16px; }
+  .sheet-head .sheet-icon.amber { color: var(--amber); background: rgba(240, 180, 74, 0.13); }
+  .sheet-head .sheet-icon.danger { color: var(--danger); background: rgba(228, 120, 103, 0.13); }
+  .sheet-head h3 { margin: 0; flex: 1; font-size: 19px; line-height: 1.2; }
+  .sheet-close {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: var(--text-3);
+    background: rgba(37, 42, 34, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    flex: none;
+  }
+  .sheet-close .ic { width: 10px; height: 10px; }
+  .sheet-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(165, 172, 157, 0.35);
+    margin: -6px auto 14px;
+  }
+  .sheet-actions button.success {
+    color: var(--green);
+    background: rgba(155, 212, 74, 0.15);
+    border: 1px solid rgba(155, 212, 74, 0.35);
+  }
+  .sheet-actions button.danger-soft {
+    color: var(--danger);
+    background: rgba(228, 120, 103, 0.09);
+    border: 1px solid rgba(228, 120, 103, 0.28);
+  }
+  .sheet-actions button.text { background: transparent; color: var(--text-2); height: 40px; font-weight: 600; }
+  .sheet p.sheet-copy { font-size: 13px; font-weight: 500; line-height: 1.45; color: var(--text-2); }
+
+  /* ---------- splash ---------- */
+
+  .splash {
+    position: absolute;
+    inset: 0;
+    z-index: 70;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    background:
+      radial-gradient(circle at 100% 0%, rgba(155, 212, 74, 0.09), transparent 58%),
+      radial-gradient(circle at 0% 100%, rgba(240, 180, 74, 0.06), transparent 52%),
+      var(--bg);
+    transition: opacity 0.22s ease;
+  }
+  .splash.hidden { display: none; }
+  .splash-logo-wrap { position: relative; width: 118px; height: 118px; display: grid; place-items: center; }
+  .splash-glow {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: rgba(155, 212, 74, 0.10);
+    filter: blur(12px);
+    animation: splashPulse 1.1s ease-in-out infinite alternate;
+  }
+  .splash-logo {
+    position: relative;
+    width: 92px;
+    height: 92px;
+    border-radius: 22px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.34);
+    animation: splashPulse 1.1s ease-in-out infinite alternate;
+  }
+  .splash-logo img { width: 100%; height: 100%; display: block; object-fit: cover; }
+  .splash-title { text-align: center; }
+  .splash-title b { display: block; font-size: 30px; font-weight: 700; }
+  .splash-title span { display: block; margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--text-3); }
+  .splash-spinner {
+    width: 22px;
+    height: 22px;
+    margin-top: 4px;
+    border-radius: 50%;
+    border: 2.5px solid rgba(155, 212, 74, 0.22);
+    border-top-color: var(--green);
+    animation: splashSpin 0.8s linear infinite;
+  }
+  @keyframes splashPulse { from { transform: scale(0.96); } to { transform: scale(1.04); } }
+  @keyframes splashSpin { to { transform: rotate(360deg); } }
+
+  .detail-overlay {
+    background:
+      radial-gradient(circle at 100% 0%, rgba(155, 212, 74, 0.09), transparent 58%),
+      radial-gradient(circle at 0% 100%, rgba(240, 180, 74, 0.06), transparent 52%),
+      var(--bg);
+  }
 </style>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
@@ -2184,6 +2460,16 @@
       <symbol id="i-wrench" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.4 2.4-2.6-2.6 2.4-2.4Z"/></symbol>
       <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
       <symbol id="i-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/></symbol>
+      <symbol id="i-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 6.1A10.7 10.7 0 0 1 12 6c6.4 0 10 6 10 6a18 18 0 0 1-3.2 3.9M6.4 6.9C3.7 8.8 2 12 2 12s3.6 6.5 10 6.5c1.4 0 2.7-.3 3.9-.8"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+      <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l3 3M14 9l2 2"/></symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/></symbol>
+      <symbol id="i-cloud-slash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4l16 16"/><path d="M9.5 5.5A5.5 5.5 0 0 1 18 10a4 4 0 0 1 1.5 7.3M6.5 8.2A4 4 0 0 0 7 16h9"/></symbol>
+      <symbol id="i-location-slash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4l16 16"/><path d="M12 21s6.5-5.8 6.5-10.5c0-1-.2-1.9-.6-2.8M15.1 5.6A7 7 0 0 0 5 10.5C5 15.2 12 21 12 21"/><circle cx="12" cy="10" r="2.5"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.4 1Z"/></symbol>
+      <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="9.5" r="3"/><path d="M6.2 19a7 7 0 0 1 11.6 0"/></symbol>
+      <symbol id="i-mail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></symbol>
+      <symbol id="i-palette" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18h1.5a2 2 0 0 0 1.6-3.2 1.7 1.7 0 0 1 1.4-2.7H18a3 3 0 0 0 3-3.1A9 9 0 0 0 12 3Z"/><circle cx="7.5" cy="11.5" r="1" fill="currentColor" stroke="none"/><circle cx="10" cy="7.5" r="1" fill="currentColor" stroke="none"/><circle cx="14.5" cy="7.5" r="1" fill="currentColor" stroke="none"/></symbol>
     </defs>
   </svg>
 
@@ -2206,7 +2492,19 @@
             <svg width="25" height="12" viewBox="0 0 25 12"><rect x="0.5" y="1" width="20" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1" opacity=".55"/><rect x="2.5" y="3" width="14" height="6" rx="1.6"/><path d="M22.5 4.2v3.6c1-.3 1.6-1 1.6-1.8s-.6-1.5-1.6-1.8Z" opacity=".55"/></svg>
           </div>
         </div>
-        <div class="island"></div>
+        <div class="island" id="island"></div>
+
+        <div class="splash" id="splash" role="status" aria-label="DeliveryStat betöltése">
+          <div class="splash-logo-wrap">
+            <div class="splash-glow"></div>
+            <div class="splash-logo"><img src="app-icon.png" alt="" /></div>
+          </div>
+          <div class="splash-title">
+            <b>DeliveryStat</b>
+            <span>Műszaknapló és felhőmentés</span>
+          </div>
+          <div class="splash-spinner"></div>
+        </div>
 
         <div class="sync-bubble hidden" id="syncBubble" role="status" aria-live="polite"></div>
 
@@ -2225,7 +2523,7 @@
             <div class="map-overlay">
               <div id="statusCard" class="status-card glass"></div>
               <div id="permissionCard" class="permission-card glass hidden">
-                <div class="permission-icon"><svg class="ic"><use href="#i-location"/></svg></div>
+                <div class="permission-icon"><svg class="ic"><use href="#i-location-slash"/></svg></div>
                 <div>
                   <b>Helyhozzáférés kikapcsolva</b>
                   <small>Az útvonal rögzítéséhez engedélyezd a Beállításokban.</small>
@@ -2283,7 +2581,7 @@
                   <div class="eyebrow">Beállítások</div>
                   <h1>Testreszabás</h1>
                 </div>
-                <div class="header-icon"><svg class="ic"><use href="#i-sliders"/></svg></div>
+                <div class="header-icon"><svg class="ic"><use href="#i-gear"/></svg></div>
               </header>
 
               <div class="settings-group">
@@ -2292,7 +2590,7 @@
               </div>
 
               <div class="settings-group">
-                <div class="settings-label">Műszak</div>
+                <div class="settings-label">Alkalmazás beállítások</div>
                 <div class="settings-card">
                   <div class="settings-row">
                     <div class="s-icon" style="color:var(--green);background:rgba(155,212,74,.12)"><svg class="ic"><use href="#i-speaker"/></svg></div>
@@ -2303,37 +2601,34 @@
                     <button class="switch on" id="hapticsSwitch" data-action="toggleHaptics" role="switch" aria-checked="true" aria-label="Rezgés visszajelzés"></button>
                   </div>
                   <div class="hairline" style="margin-left:47px"></div>
-                  <div class="settings-row">
-                    <div class="s-icon" style="color:var(--amber);background:rgba(240,180,74,.12)"><svg class="ic"><use href="#i-banknote"/></svg></div>
-                    <div class="s-main">
-                      <b>Bevétel megadása</b>
-                      <small>Műszakonként, az előzményekben</small>
-                    </div>
-                    <span class="s-value">Egyedi</span>
-                  </div>
-                </div>
-              </div>
-
-              <div class="settings-group">
-                <div class="settings-label">Helymeghatározás</div>
-                <div class="settings-card">
                   <button class="settings-row" data-action="permission" style="width:100%;text-align:left">
-                    <div class="s-icon" style="color:var(--green);background:rgba(155,212,74,.12)"><svg class="ic"><use href="#i-location"/></svg></div>
+                    <div class="s-icon" id="permissionIcon" style="color:var(--green);background:rgba(155,212,74,.12)"><svg class="ic"><use href="#i-location"/></svg></div>
                     <div class="s-main">
-                      <b>Helyhozzáférés</b>
-                      <small>Az útvonal rögzítéséhez szükséges</small>
-                    </div>
-                    <span class="badge">Engedélyezve</span>
-                    <span class="chev"><svg class="ic"><use href="#i-chevron"/></svg></span>
-                  </button>
-                  <div class="hairline" style="margin-left:47px"></div>
-                  <div class="settings-row">
-                    <div class="s-icon" style="color:var(--green);background:rgba(155,212,74,.12)"><svg class="ic"><use href="#i-moon"/></svg></div>
-                    <div class="s-main">
-                      <b>Háttérben is követve</b>
+                      <b>Helyhozzáférés és GPS követés</b>
                       <small>Amíg a műszak aktív, az app háttérben is méri a távot.</small>
                     </div>
-                    <span class="badge" id="backgroundBadge">Aktív</span>
+                    <span class="s-value" id="permissionValue">Nincs megadva</span>
+                    <span class="chev"><svg class="ic"><use href="#i-chevron"/></svg></span>
+                  </button>
+                  <div class="hidden" id="devOnlyAppRows">
+                    <div class="hairline" style="margin-left:47px"></div>
+                    <div class="settings-row">
+                      <div class="s-icon" style="color:var(--green);background:rgba(155,212,74,.12)"><svg class="ic"><use href="#i-palette"/></svg></div>
+                      <div class="s-main">
+                        <b>Téma</b>
+                      </div>
+                      <span class="theme-bar" aria-label="Jelenlegi téma színei"></span>
+                    </div>
+                    <div class="hairline" style="margin-left:47px"></div>
+                    <div class="settings-row">
+                      <div class="s-icon" style="color:var(--amber);background:rgba(240,180,74,.12)"><svg class="ic"><use href="#i-ruler"/></svg></div>
+                      <div class="s-main">
+                        <b>Mértékegységek</b>
+                        <small>Távolság és pénz</small>
+                      </div>
+                      <span class="s-value">km · Ft</span>
+                      <span class="chev"><svg class="ic"><use href="#i-chevron"/></svg></span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -2341,20 +2636,52 @@
               <div class="settings-group">
                 <div class="settings-label">Adatok</div>
                 <div class="settings-card">
-                  <div class="settings-row">
+                  <button class="settings-row" data-action="openHistory" style="width:100%;text-align:left">
                     <div class="s-icon" style="color:var(--green);background:rgba(155,212,74,.12)"><svg class="ic"><use href="#i-clock"/></svg></div>
                     <div class="s-main">
                       <b>Mentett műszakok</b>
                       <small>Helyben, az eszközön tárolva</small>
                     </div>
                     <span class="s-value" id="savedCount">0</span>
-                  </div>
+                    <span class="chev"><svg class="ic"><use href="#i-chevron"/></svg></span>
+                  </button>
                   <div class="hairline" style="margin-left:47px"></div>
                   <button class="settings-row danger-row" data-action="askReset" style="width:100%;text-align:left">
                     <div class="s-icon"><svg class="ic"><use href="#i-trash"/></svg></div>
                     <div class="s-main"><b class="danger">Minden műszak törlése</b></div>
-                    <span class="chev"><svg class="ic"><use href="#i-chevron"/></svg></span>
                   </button>
+                </div>
+              </div>
+
+              <div class="settings-group">
+                <div class="settings-label">Névjegy</div>
+                <div class="settings-card">
+                  <a class="settings-row" href="mailto:viktor.eory@protonmail.com">
+                    <div class="s-icon" style="color:var(--amber);background:rgba(240,180,74,.12)"><svg class="ic"><use href="#i-mail"/></svg></div>
+                    <div class="s-main">
+                      <b>E-Mail</b>
+                      <small>Ha segítségre lenne szükséged az applikációval kapcsolatban, vagy csak lenne egy ötleted/észrevételed, egyetlen érintéssel, máris felveheted velünk a kapcsolatot!</small>
+                    </div>
+                    <span class="chev"><svg class="ic"><use href="#i-chevron"/></svg></span>
+                  </a>
+                  <div class="hairline" style="margin-left:47px"></div>
+                  <a class="settings-row" href="https://www.openstreetmap.org" target="_blank" rel="noopener noreferrer">
+                    <div class="s-icon" style="color:var(--green);background:rgba(155,212,74,.12)"><svg class="ic"><use href="#i-map"/></svg></div>
+                    <div class="s-main">
+                      <b>Térkép adatok</b>
+                      <small>© OpenStreetMap közreműködők</small>
+                    </div>
+                    <span class="chev"><svg class="ic"><use href="#i-chevron"/></svg></span>
+                  </a>
+                  <div class="hairline" style="margin-left:47px"></div>
+                  <a class="settings-row" href="https://github.com/viktoreory/delivery-stat-ios-build" target="_blank" rel="noopener noreferrer">
+                    <div class="s-icon" style="color:var(--green);background:rgba(155,212,74,.12)"><svg class="ic"><use href="#i-info"/></svg></div>
+                    <div class="s-main">
+                      <b>Verziószám</b>
+                    </div>
+                    <span class="s-value" id="versionValue">1.0</span>
+                    <span class="chev"><svg class="ic"><use href="#i-chevron"/></svg></span>
+                  </a>
                 </div>
               </div>
 
@@ -2373,31 +2700,7 @@
                   <button class="settings-row danger-row" data-action="quitDevMode" style="width:100%;text-align:left">
                     <div class="s-icon"><svg class="ic"><use href="#i-x"/></svg></div>
                     <div class="s-main"><b class="danger">Quit DevMode</b></div>
-                    <span class="chev"><svg class="ic"><use href="#i-chevron"/></svg></span>
                   </button>
-                </div>
-              </div>
-
-              <div class="settings-group">
-                <div class="settings-label">Névjegy</div>
-                <div class="settings-card">
-                  <div class="settings-row">
-                    <div class="s-icon" style="color:var(--green);background:rgba(155,212,74,.12)"><svg class="ic"><use href="#i-info"/></svg></div>
-                    <div class="s-main">
-                      <b>DeliveryStat</b>
-                      <small>Műszak- és útvonalkövető</small>
-                    </div>
-                    <span class="s-value">1.0 (1)</span>
-                  </div>
-                  <div class="hairline" style="margin-left:47px"></div>
-                  <div class="settings-row">
-                    <div class="s-icon" style="color:var(--amber);background:rgba(240,180,74,.12)"><svg class="ic"><use href="#i-ruler"/></svg></div>
-                    <div class="s-main">
-                      <b>Mértékegységek</b>
-                      <small>Távolság és pénz</small>
-                    </div>
-                    <span class="s-value">km · Ft</span>
-                  </div>
                 </div>
               </div>
 
@@ -2406,7 +2709,7 @@
                 Developer Mode
               </button>
 
-              <div class="settings-footer">DeliveryStat · magyar nyelvű műszaknapló</div>
+              <div class="settings-footer">DeliveryStat - 2026</div>
             </div>
           </section>
         </div>
@@ -2444,17 +2747,6 @@
           <div class="detail-scroll" id="detailBody"></div>
         </div>
 
-        <div class="sheet-backdrop" id="stopSheet">
-          <div class="sheet">
-            <h3>Műszak befejezése</h3>
-            <p>A műszak lezárul, az útvonal és az eredmények mentésre kerülnek.</p>
-            <div class="sheet-actions">
-              <button class="destructive" data-action="confirmStop">Műszak lezárása</button>
-              <button class="ghost" data-action="closeStop">Mégse</button>
-            </div>
-          </div>
-        </div>
-
         <div class="dialog-backdrop" id="resetDialog">
           <div class="dialog">
             <h3>Minden műszak törlése</h3>
@@ -2477,29 +2769,50 @@
           </div>
         </div>
 
-        <div class="dialog-backdrop" id="offlineDialog">
+        <div class="dialog-backdrop" id="deleteAccountDialog">
           <div class="dialog">
-            <h3>Bejelentkezés nélkül folytatod?</h3>
-            <p>A műszakok, útvonalak és bevételek csak ezen az eszközön lesznek tárolva. Ha elveszíted az eszközt, törlöd az appot, újratelepíted, vagy adathiba történik, az adatok nem állíthatók vissza. Később a Beállításokban bármikor bejelentkezhetsz, és a helyi adataid feltölthetők lesznek.</p>
+            <h3>Felhasználó törlése</h3>
+            <p>A felhőfiók, a szinkronizált műszakok és az ehhez a fiókhoz tartozó helyi másolatok véglegesen törlődnek.</p>
             <div class="dialog-actions">
-              <button class="success" data-action="offlineSignIn">Inkább bejelentkezem ✅</button>
-              <button class="destructive" data-action="offlineSkip">Bejelentkezés kihagyása 🚫</button>
+              <button data-action="closeDeleteAccount">Mégse</button>
+              <button class="destructive" data-action="confirmDeleteAccount">Felhasználó törlése</button>
             </div>
           </div>
         </div>
 
-        <div class="dialog-backdrop" id="forgotDialog">
-          <div class="dialog">
-            <h3>Elfelejtett jelszó</h3>
-            <p>Az 1.0-ban az automata jelszó-visszaállítás még nem elérhető! Írj a 'viktor.eory@protonmail.com' címre a regisztrált emailcímedről és segítünk manuálisan új jelszót beállítani. 🔐<br><br>FIGYELEM! Új regisztráció csak másik emailcímmel lehetséges és a korábbi fiók műszakjait nem áll módunkban áthelyezni!</p>
-            <div class="dialog-actions">
-              <button data-action="copySupportEmail">Email cím másolása</button>
-              <button class="primary" data-action="closeForgot">Bezárás</button>
+        <div class="sheet-backdrop" id="offlineDialog">
+          <div class="sheet">
+            <div class="sheet-handle"></div>
+            <div class="sheet-head">
+              <div class="sheet-icon danger"><svg class="ic"><use href="#i-cloud-slash"/></svg></div>
+              <h3>Bejelentkezés nélkül folytatod?</h3>
+            </div>
+            <p class="sheet-copy">A műszakok, útvonalak és bevételek csak ezen az eszközön lesznek tárolva. Ha elveszíted az eszközt, törlöd az appot, újratelepíted, vagy adathiba történik, az adatok nem állíthatók vissza. Később a Beállításokban bármikor bejelentkezhetsz, és a helyi adataid feltölthetők lesznek.</p>
+            <div class="sheet-actions" style="margin-top:16px">
+              <button class="success" data-action="offlineSignIn">Inkább bejelentkezem ✅</button>
+              <button class="danger-soft" data-action="offlineSkip">Bejelentkezés kihagyása 🚫</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sheet-backdrop" id="forgotDialog">
+          <div class="sheet">
+            <div class="sheet-handle"></div>
+            <div class="sheet-head">
+              <div class="sheet-icon amber"><svg class="ic"><use href="#i-key"/></svg></div>
+              <h3>Elfelejtett jelszó</h3>
+              <button class="sheet-close" data-action="closeForgot" aria-label="Bezárás"><svg class="ic"><use href="#i-x"/></svg></button>
+            </div>
+            <p class="sheet-copy">Az 1.0-ban az automata jelszó-visszaállítás még nem elérhető! Írj a 'viktor.eory@protonmail.com' címre a regisztrált emailcímedről és segítünk manuálisan új jelszót beállítani. 🔐<br><br>FIGYELEM! Új regisztráció csak másik emailcímmel lehetséges és a korábbi fiók műszakjait nem áll módunkban áthelyezni!</p>
+            <div class="sheet-actions" style="margin-top:16px">
+              <button class="success" id="copySupportEmailBtn" data-action="copySupportEmail">Email cím másolása</button>
+              <button class="text" data-action="closeForgot">Bezárás</button>
             </div>
           </div>
         </div>
 
         <div class="auth-overlay hidden" id="authGate">
+          <button class="auth-close" data-action="closeMockAuth" aria-label="Bezárás"><svg class="ic"><use href="#i-x"/></svg></button>
           <div class="auth-card">
             <div class="auth-logo"><img src="app-icon.png" alt="" /></div>
             <h2>DeliveryStat</h2>
@@ -2524,15 +2837,23 @@
 
             <input class="auth-field" id="mockEmail" type="email" placeholder="email@pelda.hu" autocomplete="off" />
             <div class="auth-field-error hidden" id="mockEmailError"></div>
-            <input class="auth-field" id="mockPassword" type="password" placeholder="Jelszó" autocomplete="off" />
+            <div class="auth-password-wrap">
+              <input class="auth-field" id="mockPassword" type="password" placeholder="Jelszó" autocomplete="off" />
+              <button class="auth-eye" data-action="toggleMockPassword" aria-label="Jelszó megjelenítése"><svg class="ic"><use href="#i-eye"/></svg></button>
+            </div>
             <div class="auth-field-error hidden" id="mockPasswordError"></div>
             <input class="auth-field hidden" id="mockConfirmPassword" type="password" placeholder="Jelszó újra" autocomplete="off" />
             <div class="auth-field-error hidden" id="mockConfirmError"></div>
-            <button class="auth-link" data-action="openForgot">Elfelejtettem a jelszavam</button>
+            <div class="auth-forgot-row">
+              <button id="mockForgotLink" data-action="openForgot">Elfelejtettem a jelszavam</button>
+              <span class="auth-password-hint hidden" id="mockPasswordHint">Legalább 8 karaktert használj.</span>
+            </div>
 
             <button class="auth-primary" data-action="mockEmailAuth" id="mockAuthPrimary">Bejelentkezés</button>
             <button class="auth-link" data-action="toggleMockSignUp" id="mockAuthToggle">Még nincs fiókod? Regisztrálj</button>
             <button class="auth-link subtle" data-action="openOffline">Folytatás bejelentkezés nélkül</button>
+
+            <div class="auth-notice danger hidden" id="mockAuthNotice"></div>
 
             <p class="auth-note">A bejelentkezés opcionális. Az adataid alapból az eszközön maradnak; a fiók csak a felhőmentést és a szinkronizálást kapcsolja be.</p>
             <p class="auth-sim-note">Előnézet – szimulált bejelentkezés, nem valódi fiók.</p>
@@ -2723,7 +3044,7 @@ function lineFeature(coords) {
 const HUN_TZ = 'Europe/Budapest';
 const FALLBACK_POSITION = { lat: 47.4979, lng: 19.0402, accuracy: null, source: 'fallback' };
 const MIN_GPS_MOVE = 4;
-const MAX_GPS_JUMP = 350;
+const MAX_GPS_SPEED = 45; // m/s, same impossible-jump filter as ShiftEngine.appendPoint
 const DEV_PASSWORD = 'Victorka12!';
 
 const state = {
@@ -2741,11 +3062,15 @@ const state = {
   follow: true,
   hasCentered: false,
   watchId: null,
-  devMode: false,
+  devMode: localStorage.getItem('ds-mock-devmode') === '1',
   devPos: null,
   devStep: 20,
   teleportArmed: false,
-  pendingTeleport: null
+  pendingTeleport: null,
+  islandExpanded: false,
+  accountMessage: null,
+  accountError: null,
+  diagnosticsMessage: null
 };
 
 function currentPosition() {
@@ -2851,6 +3176,9 @@ function clock(ms) {
 const huTimeFmt = new Intl.DateTimeFormat('hu-HU', {
   timeZone: HUN_TZ, hour: '2-digit', minute: '2-digit', hour12: false
 });
+const huClockFmt = new Intl.DateTimeFormat('hu-HU', {
+  timeZone: HUN_TZ, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+});
 const huDateTimeFmt = new Intl.DateTimeFormat('hu-HU', {
   timeZone: HUN_TZ, year: 'numeric', month: 'long', day: 'numeric',
   hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
@@ -2858,6 +3186,10 @@ const huDateTimeFmt = new Intl.DateTimeFormat('hu-HU', {
 
 function huTime(date) {
   return huTimeFmt.format(date);
+}
+
+function huClock(date) {
+  return huClockFmt.format(date);
 }
 
 function huDateTime(date) {
@@ -3264,6 +3596,56 @@ function renderStatus() {
   if (permissionCard) {
     permissionCard.classList.toggle('hidden', dev || state.gpsStatus !== 'denied');
   }
+
+  renderIsland();
+}
+
+/* Dynamic Island Live Activity, mirroring ShiftLiveActivityWidget on iOS. */
+function renderIsland() {
+  const island = $('#island');
+  if (!island) return;
+
+  const shift = state.active;
+  const expanded = !!(shift && state.islandExpanded);
+  island.classList.toggle('live', !!shift);
+  island.classList.toggle('expanded', expanded);
+
+  if (!shift) {
+    island.innerHTML = '';
+    return;
+  }
+
+  const pickups = pickupCount(shift);
+  const drops = dropCount(shift);
+  const canDropoff = pickups > drops;
+  const last = shift.events.length ? shift.events[shift.events.length - 1] : null;
+  const lastEvent = last
+    ? `${last.kind === 'pickup' ? 'Felvétel' : 'Leadás'}${last.restaurant ? ' · ' + last.restaurant : ''}`
+    : '';
+
+  if (!expanded) {
+    island.innerHTML = `<span class="la-leading">${icon('location')}</span><span class="la-clock">${clock(shiftDuration(shift))}</span>`;
+    return;
+  }
+
+  island.innerHTML = `
+    <div class="la-expanded">
+      <div class="la-head">
+        <span class="la-title">${icon('location')}Műszak folyamatban</span>
+        <span class="la-clock">${clock(shiftDuration(shift))}</span>
+      </div>
+      <div class="la-stats">
+        <span class="la-stat">${icon('road')}${km(shift.distanceMeters)}</span>
+        <span class="la-stat amber">${icon('box')}${pickups}</span>
+        <span class="la-stat green">${icon('check')}${drops}</span>
+        ${lastEvent ? `<span class="la-last">${escapeHTML(lastEvent)}</span>` : ''}
+      </div>
+      <div class="la-actions">
+        <button class="la-btn amber" data-action="pickup">${icon('box')}Felvétel</button>
+        <button class="la-btn green" data-action="dropoff" ${canDropoff ? '' : 'disabled'}>${icon('check')}Leadás</button>
+        <button class="la-btn danger" data-action="stopFromIsland">${icon('stop')}Leállítás</button>
+      </div>
+    </div>`;
 }
 
 function slideControlHTML(kind) {
@@ -3284,13 +3666,15 @@ function renderAction() {
   if (!area) return;
 
   if (state.active) {
+    const canDropoff = pickupCount(state.active) > dropCount(state.active);
     area.innerHTML = `
       <div class="pin-row">
         <button class="pin-btn pickup" data-action="pickup">
           <span class="pin-circle">${icon('box')}</span>
           <span>Rendelés felvétele</span>
         </button>
-        <button class="pin-btn dropoff" data-action="dropoff">
+        <button class="pin-btn dropoff" data-action="dropoff"
+          ${canDropoff ? '' : 'disabled aria-disabled="true" title="Előbb vidd fel a rendelést"'}>
           <span class="pin-circle">${icon('check')}</span>
           <span>Rendelés leadása</span>
         </button>
@@ -3299,7 +3683,7 @@ function renderAction() {
   } else {
     area.innerHTML = `
       ${slideControlHTML('start')}
-      <p class="hint-line">${state.devMode ? 'Szimulált helyzet – DevMode aktív.' : 'Az első indításkor engedélyezd a helyhozzáférést.'}</p>`;
+      <p class="hint-line">Az első indításkor engedélyezd a helyhozzáférést.</p>`;
   }
 }
 
@@ -3635,6 +4019,9 @@ function applyDevPosition(coord, countsDistance, isJump = false) {
 
   if (state.active) {
     const track = Array.isArray(state.active.track) ? state.active.track : (state.active.track = []);
+    const trackTimes = Array.isArray(state.active.trackTimes)
+      ? state.active.trackTimes
+      : (state.active.trackTimes = new Array(track.length).fill(Date.now()));
     const jumpFlags = Array.isArray(state.active.jumpFlags)
       ? state.active.jumpFlags
       : (state.active.jumpFlags = new Array(track.length).fill(false));
@@ -3647,6 +4034,7 @@ function applyDevPosition(coord, countsDistance, isJump = false) {
     }
 
     track.push(state.devPos);
+    trackTimes.push(Date.now());
     jumpFlags.push(isJump === true);
   }
 
@@ -3707,6 +4095,7 @@ function enableDevMode() {
   if (state.devMode) return;
 
   state.devMode = true;
+  localStorage.setItem('ds-mock-devmode', '1');
   state.devPos = [currentCoord()[0], currentCoord()[1]];
   state.teleportArmed = false;
   state.pendingTeleport = null;
@@ -3731,6 +4120,7 @@ function quitDevMode() {
   if (!state.devMode) return;
 
   state.devMode = false;
+  localStorage.setItem('ds-mock-devmode', '0');
   state.devPos = null;
   state.teleportArmed = false;
   state.pendingTeleport = null;
@@ -4047,8 +4437,8 @@ function renderHistory() {
     const monthDrops = shifts.reduce((n, s) => n + dropCount(s), 0);
     const monthEarnings = shifts.reduce((n, s) => n + earnings(s), 0);
 
-    html += `<div class="month-header"><b>${monthYear(month)}</b><span>${monthDrops} leadás · ${monthEarnings ? money(monthEarnings) : '—'}</span></div>`;
-    html += '<div class="list-card">';
+    html += `<div class="month-header"><b>${monthYear(month)}</b><span>${monthDrops} leadás · ${monthEarnings > 0 ? money(monthEarnings) : '—'}</span></div>`;
+    html += '<div class="surface-card">';
 
     shifts.forEach((shift, index) => {
       const active = !shift.end;
@@ -4130,7 +4520,10 @@ function bestDays(periodShifts) {
     day.distanceMeters += shift.distanceMeters;
     day.earnings += earnings(shift);
   });
-  return [...map.values()].filter(d => d.drops > 0).sort((a, b) => b.earnings - a.earnings).slice(0, 3);
+  return [...map.values()].filter(d => d.drops > 0).sort((a, b) => {
+    if (b.earnings === a.earnings) return b.drops - a.drops;
+    return b.earnings - a.earnings;
+  }).slice(0, 3);
 }
 
 function renderStats() {
@@ -4142,14 +4535,24 @@ function renderStats() {
   });
 
   const start = periodStart(state.period);
-  const shifts = allShifts().filter(s => s.start >= start);
+  const now = new Date();
+  // A shift belongs to the period when it overlaps it, not only when it starts
+  // inside it (same rule as StatisticsView.overlaps on iOS).
+  const shifts = state.period === 'all'
+    ? allShifts()
+    : allShifts().filter(s => {
+        const shiftEnd = s.end || now;
+        return shiftEnd >= start && s.start <= now;
+      });
   const totalDistance = shifts.reduce((n, s) => n + s.distanceMeters, 0);
   const totalDrops = shifts.reduce((n, s) => n + dropCount(s), 0);
   const totalEarnings = shifts.reduce((n, s) => n + earnings(s), 0);
   const totalDuration = shifts.reduce((n, s) => n + shiftDuration(s), 0);
-  const hours = totalDuration / 3600000;
-  const rate = hours > 0 ? totalEarnings / hours : 0;
-  const perDrop = totalDrops > 0 ? totalEarnings / totalDrops : 0;
+  const closed = shifts.filter(s => s.end);
+  const closedHours = closed.reduce((n, s) => n + shiftDuration(s), 0) / 3600000;
+  const closedEarnings = closed.reduce((n, s) => n + earnings(s), 0);
+  const rate = closedHours > 0 ? closedEarnings / closedHours : 0;
+  const perDrop = totalDrops > 0 ? Math.round(totalEarnings / totalDrops) : 0;
   const activeCount = shifts.filter(s => !s.end).length;
   const days = lastSevenDays();
   const best = bestDays(shifts);
@@ -4164,7 +4567,7 @@ function renderStats() {
       ${metricTile('road', 'Megtett táv', km(totalDistance), caption, 'green')}
       ${metricTile('check', 'Leadások', String(totalDrops), 'csak leadás számít', 'green')}
       ${metricTile('banknote', 'Bevétel', money(totalEarnings), 'műszakonként megadva', 'amber')}
-      ${metricTile('bolt', 'Bevétel / óra', hourly(rate), 'átlagos órabér', 'amber')}
+      ${metricTile('bolt', 'Bevétel / óra', totalEarnings > 0 && totalDuration > 180 ? hourly(rate) : '—', 'átlagos órabér', 'amber')}
     </div>
 
     <div class="card chart-card">
@@ -4196,14 +4599,17 @@ function renderStats() {
         <b>Műszak összegzés</b>
         <small>${shifts.length} műszak · ${activeCount} aktív</small>
         <div class="summary-badges">
-          <span class="badge amber">${money(perDrop)} / leadás</span>
+          <span class="badge amber">${totalEarnings > 0 ? `${money(perDrop)} / leadás` : 'nincs bevétel'}</span>
           <span class="badge"><svg class="ic" style="width:11px;height:11px"><use href="#i-clock"/></svg>${duration(totalDuration)}</span>
         </div>
       </div>
     </div>
 
     <div class="card best-card">
-      <div class="best-head"><b>Legjobb napok</b><span>BEVÉTEL</span></div>
+      <div class="best-head">
+        <div><b>Legjobb napok</b><small>${caption}</small></div>
+        <span>BEVÉTEL</span>
+      </div>
       ${best.length ? best.map((day, index) => `
         <div class="best-row">
           <div class="rank ${index === 0 ? 'first' : ''}">${index + 1}</div>
@@ -4213,7 +4619,7 @@ function renderStats() {
           </div>
           <div class="best-right">
             <b>${day.drops}</b>
-            <small>${money(day.earnings)}</small>
+            <small>${day.earnings > 0 ? money(day.earnings) : '—'}</small>
           </div>
         </div>
         ${index < best.length - 1 ? '<div class="hairline"></div>' : ''}
@@ -4235,14 +4641,36 @@ function renderSettings() {
     toggle.setAttribute('aria-checked', String(state.haptics));
   }
 
-  const background = $('#backgroundBadge');
-  if (background) background.textContent = 'Aktív';
+  const live = state.gpsStatus === 'live';
+  const denied = state.gpsStatus === 'denied';
+
+  const permissionValue = $('#permissionValue');
+  if (permissionValue) {
+    permissionValue.textContent = live ? 'Használat közben' : denied ? 'Letiltva' : 'Nincs megadva';
+  }
+
+  const permissionIcon = $('#permissionIcon');
+  if (permissionIcon) {
+    const color = live ? 'var(--green)' : denied ? 'var(--danger)' : 'var(--amber)';
+    const tint = live ? '155,212,74' : denied ? '228,120,103' : '240,180,74';
+    permissionIcon.style.color = color;
+    permissionIcon.style.background = `rgba(${tint},.12)`;
+  }
+
+  const versionValue = $('#versionValue');
+  if (versionValue) versionValue.textContent = state.devMode ? '1.0 (1)' : '1.0';
+
+  const devOnlyAppRows = $('#devOnlyAppRows');
+  if (devOnlyAppRows) devOnlyAppRows.classList.toggle('hidden', !state.devMode);
 
   const devGroup = $('#devSettingsGroup');
   if (devGroup) devGroup.classList.toggle('hidden', !state.devMode);
 
   const devAccess = $('#devAccessButton');
   if (devAccess) devAccess.classList.toggle('hidden', state.devMode);
+
+  // Keep the user card's diagnostics block and account rows in sync too.
+  renderMockAuth();
 }
 
 /* ---------- detail ---------- */
@@ -4261,11 +4689,12 @@ function eventRow(event, shift, last) {
         </div>
         <span class="event-go">${icon('location')}</span>
       </button>
-      <label class="event-editor">
+      <label class="event-editor ${event.kind}">
         ${icon('box')}
         <input class="restaurant-input" type="text" data-event-id="${event.id}"
                value="${escapeHTML(restaurant)}" placeholder="Étterem neve"
                autocomplete="off" aria-label="Étterem neve" />
+        <span class="event-saved ${restaurant ? '' : 'hidden'}" data-saved-id="${event.id}">${icon('check')}</span>
       </label>
     </div>
     ${last ? '' : '<div class="hairline" style="margin-left:46px"></div>'}`;
@@ -4274,23 +4703,25 @@ function eventRow(event, shift, last) {
 function detailHTML(shift) {
   const active = !shift.end;
   const events = shift.events.slice().sort((a, b) => b.time - a.time);
+  const hasPayout = shift.payout !== null && shift.payout !== undefined;
   const hours = shiftDuration(shift) / 3600000;
-  const rate = hours > 0.05 ? earnings(shift) / hours : 0;
-  const payoutValue = shift.payout === null || shift.payout === undefined ? '' : String(Math.round(shift.payout));
+  const rate = hasPayout && hours > 0.05 ? earnings(shift) / hours : 0;
+  const payoutValue = hasPayout ? String(Math.round(shift.payout)) : '';
+  const groupedPayout = payoutValue ? nfMoney.format(Number(payoutValue)) : '';
 
   return `
     <div class="card detail-summary">
       <div class="row">
         <span class="badge ${active ? '' : 'dim'}">${active ? 'Aktív műszak' : 'Lezárt műszak'}</span>
         <div class="payout-field">
-          <input id="payoutInput" type="number" inputmode="numeric" min="0" max="99999999" step="50"
-                 placeholder="—" value="${payoutValue}" data-payout="${shift.id}" aria-label="Műszak bevétele" />
+          <input id="payoutInput" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="11"
+                 placeholder="—" value="${groupedPayout}" data-payout="${shift.id}" aria-label="Műszak bevétele" />
           <span>Ft</span>
         </div>
       </div>
       <div class="date">${fullDate(shift.start)}</div>
       <div class="time">${time(shift.start)} – ${shift.end ? time(shift.end) : 'folyamatban'}</div>
-      <p class="payout-hint">A bevételt műszakonként te adod meg. Üresen hagyva a napi összeg számításból kimarad.</p>
+      <p class="payout-hint">A bevételt műszakonként te adod meg. Üresen hagyva a napi összegből kimarad.</p>
     </div>
 
     <div class="detail-map"></div>
@@ -4299,7 +4730,7 @@ function detailHTML(shift) {
       ${detailMetric('road', 'Megtett táv', km(shift.distanceMeters), 'green')}
       ${detailMetric('check', 'Leadások', String(dropCount(shift)), 'green')}
       ${detailMetric('clock', 'Időtartam', duration(shiftDuration(shift)), 'text')}
-      ${detailMetric('bolt', 'Bevétel / óra', rate ? hourly(rate) : '—', 'amber')}
+      ${detailMetric('bolt', 'Bevétel / óra', hasPayout && hours > 0.05 ? hourly(rate) : '—', 'amber')}
     </div>
 
     <div class="section-title" style="margin-top:16px"><b>Rendelések</b><span>${dropCount(shift)} leadás</span></div>
@@ -4395,27 +4826,40 @@ function handlePosition(position) {
 
   if (state.active) {
     const track = Array.isArray(state.active.track) ? state.active.track : (state.active.track = []);
+    const trackTimes = Array.isArray(state.active.trackTimes)
+      ? state.active.trackTimes
+      : (state.active.trackTimes = []);
 
     const jumpFlags = Array.isArray(state.active.jumpFlags)
       ? state.active.jumpFlags
       : (state.active.jumpFlags = new Array(track.length).fill(false));
 
+    const now = Date.now();
+
     if (state.active.awaitingFix && state.active.distanceMeters === 0) {
       state.active.startCoord = coord;
       state.active.track = [coord];
+      state.active.trackTimes = [now];
       state.active.jumpFlags = [false];
       state.active.awaitingFix = false;
       renderPins();
     } else {
       if (!state.active.startCoord) state.active.startCoord = coord;
-      if (!track.length) track.push(coord);
+      if (!track.length) {
+        track.push(coord);
+        trackTimes.push(now);
+      }
 
       const last = track[track.length - 1];
+      const lastTime = trackTimes[track.length - 1] || (now - 1000);
       const moved = haversine(last, coord);
+      const elapsed = Math.max((now - lastTime) / 1000, 0.001);
 
-      if (moved >= MIN_GPS_MOVE && moved <= MAX_GPS_JUMP) {
+      // Same noise and speed filters as ShiftEngine.appendPoint on iOS.
+      if (moved >= MIN_GPS_MOVE && moved / elapsed <= MAX_GPS_SPEED) {
         state.active.distanceMeters += moved;
         track.push(coord);
+        trackTimes.push(now);
         jumpFlags.push(false);
       }
     }
@@ -4437,11 +4881,13 @@ function handlePosition(position) {
   renderStatus();
   renderUserDot();
   renderRoute();
+  if (firstFix && state.tab === 'settings') renderSettings();
 }
 
 function handlePositionError(error) {
   if (state.devMode) return;
 
+  const previous = state.gpsStatus;
   if (error && error.code === 1) {
     state.gpsStatus = 'denied';
   } else if (state.gpsStatus !== 'live') {
@@ -4452,6 +4898,7 @@ function handlePositionError(error) {
     state.position = null;
     renderStatus();
     renderUserDot();
+    if (previous !== state.gpsStatus) renderSettings();
   }
 }
 
@@ -4491,6 +4938,8 @@ async function autoNameEvent(eventID, coord) {
     label.textContent = details.restaurant + ' · ';
     label.classList.add('filled');
   }
+  const saved = document.querySelector(`.event-saved[data-saved-id="${eventID}"]`);
+  if (saved) saved.classList.remove('hidden');
 
   renderHistory();
 }
@@ -4508,6 +4957,8 @@ function setEventRestaurant(eventID, value) {
     label.textContent = clean ? clean + ' · ' : '';
     label.classList.toggle('filled', !!clean);
   }
+  const saved = document.querySelector(`.event-saved[data-saved-id="${eventID}"]`);
+  if (saved) saved.classList.toggle('hidden', !clean);
 
   renderHistory();
 }
@@ -4659,22 +5110,18 @@ function startShift() {
     payout: null,
     startCoord: start,
     track: [start],
+    trackTimes: [Date.now()],
     jumpFlags: [false],
     awaitingFix: !state.devMode && state.gpsStatus !== 'live'
   };
   state.follow = true;
+  state.islandExpanded = false;
   haptic();
   renderAll();
   if (liveMap) {
     liveMap.easeTo({ center: [start[1], start[0]], duration: 450 });
   }
-  showToast(
-    state.devMode
-      ? 'Műszak elindítva · DevMode'
-      : state.gpsStatus === 'live'
-        ? 'Műszak elindítva'
-        : 'Műszak elindítva · statikus helyzet'
-  );
+  showToast('Műszak elindítva');
 }
 
 function addEvent(kind) {
@@ -4700,7 +5147,7 @@ function addEvent(kind) {
   renderHistory();
   renderStats();
   renderSettings();
-  showToast(kind === 'pickup' ? 'Rendelés felvéve' : 'Leadás rögzítve');
+  showToast(kind === 'pickup' ? 'Felvétel rögzítve' : 'Leadás rögzítve');
 }
 
 function confirmStop() {
@@ -4709,7 +5156,7 @@ function confirmStop() {
   shift.end = new Date();
   state.shifts.unshift(shift);
   state.active = null;
-  $('#stopSheet').classList.remove('show');
+  state.islandExpanded = false;
   haptic();
   renderAll();
   showToast(earnings(shift) ? `Műszak lezárva · ${money(earnings(shift))}` : 'Műszak lezárva · bevétel megadható az előzményekben');
@@ -4749,8 +5196,9 @@ function setPayout(id, value) {
   if (state.selectedId === id) {
     const amountTile = $('#detailBody .metric-grid .metric-tile:last-child b');
     if (amountTile) {
+      const hasPayout = shift.payout !== null && shift.payout !== undefined;
       const hours = shiftDuration(shift) / 3600000;
-      amountTile.textContent = earnings(shift) && hours > 0.05 ? hourly(earnings(shift) / hours) : '—';
+      amountTile.textContent = hasPayout && hours > 0.05 ? hourly(earnings(shift) / hours) : '—';
     }
   }
 }
@@ -4762,10 +5210,42 @@ function setPayout(id, value) {
 var mockSignedIn = localStorage.getItem('ds-mock-signed-in') === '1';
 var mockGateDone = localStorage.getItem('ds-mock-gate-done') === '1';
 var mockSignUp = false;
+var mockAuthMode = 'gate'; // 'gate' | 'settings'
+var mockAuthVisible = false;
+var mockShowPassword = false;
+var mockProvider = localStorage.getItem('ds-mock-provider') || 'Email';
+var mockSyncStatus = mockSignedIn ? 'synced' : 'disabled';
+var mockLastSync = (() => {
+  const raw = localStorage.getItem('ds-mock-last-sync');
+  const parsed = raw ? new Date(Number(raw)) : null;
+  if (parsed && !Number.isNaN(parsed.getTime())) return parsed;
+  if (mockSignedIn) {
+    const now = new Date();
+    localStorage.setItem('ds-mock-last-sync', String(now.getTime()));
+    return now;
+  }
+  return null;
+})();
+var mockDiagnosticsMessage = null;
+var mockAuthNoticeMessage = null;
 let mockBubbleTimer = null;
+let mockSyncTimer = null;
+let mockDiagnosticsTimer = null;
 
 function mockEmail() {
   return localStorage.getItem('ds-mock-email') || 'viktor@pelda.hu';
+}
+
+function mockAccountID() {
+  let id = localStorage.getItem('ds-mock-account-id');
+  if (!id) {
+    id = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+      const r = Math.random() * 16 | 0;
+      return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+    });
+    localStorage.setItem('ds-mock-account-id', id);
+  }
+  return id;
 }
 
 /* Same rules as `AuthValidator` on the native side: the preview must not
@@ -4812,12 +5292,30 @@ function setMockFieldError(selector, message) {
   el.classList.toggle('hidden', !message);
 }
 
+function setMockAuthNotice(message) {
+  const el = $('#mockAuthNotice');
+  if (!el) return;
+  el.textContent = message || '';
+  el.classList.toggle('hidden', !message);
+}
+
 function renderMockAuthFields() {
   const email = $('#mockEmail');
   const password = $('#mockPassword');
   const confirm = $('#mockConfirmPassword');
+  const forgotLink = $('#mockForgotLink');
+  const passwordHint = $('#mockPasswordHint');
+  const eye = document.querySelector('.auth-eye');
 
   if (confirm) confirm.classList.toggle('hidden', !mockSignUp);
+  if (forgotLink) forgotLink.classList.toggle('hidden', mockSignUp);
+  if (passwordHint) passwordHint.classList.toggle('hidden', !mockSignUp);
+
+  if (password) password.type = mockShowPassword ? 'text' : 'password';
+  if (eye) {
+    eye.innerHTML = icon(mockShowPassword ? 'eye-off' : 'eye');
+    eye.setAttribute('aria-label', mockShowPassword ? 'Jelszó elrejtése' : 'Jelszó megjelenítése');
+  }
 
   // Do not shout before the user typed anything; the submit path reports the
   // empty-field case explicitly.
@@ -4828,14 +5326,72 @@ function renderMockAuthFields() {
     mockSignUp && confirm && confirm.value
       ? mockConfirmIssue(password ? password.value : '', confirm.value)
       : null);
+
+  const primary = $('#mockAuthPrimary');
+  if (primary) {
+    const emailValue = email ? email.value : '';
+    const passwordValue = password ? password.value : '';
+    const confirmValue = confirm ? confirm.value : '';
+    const valid = emailValue.trim() !== ''
+      && passwordValue !== ''
+      && !mockEmailIssue(emailValue)
+      && !mockPasswordIssue(passwordValue)
+      && (!mockSignUp || (confirmValue !== '' && !mockConfirmIssue(passwordValue, confirmValue)));
+    primary.disabled = !valid;
+  }
+}
+
+function mockSyncInfo() {
+  if (mockSyncStatus === 'syncing') {
+    return { text: 'Szinkronizálás…', tone: 'green', iconName: 'refresh', detail: 'Kapcsolódás a felhőhöz…' };
+  }
+  if (mockSyncStatus === 'error') {
+    return { text: 'Hiba ❌', tone: 'danger', iconName: 'x', detail: 'A szinkronizálás nem sikerült' };
+  }
+  if (!mockSignedIn || mockSyncStatus === 'disabled') {
+    return { text: 'Inaktív', tone: 'danger', iconName: 'x', detail: 'Jelentkezz be a szinkronizáláshoz' };
+  }
+  return {
+    text: 'Aktív ✅',
+    tone: 'green',
+    iconName: 'check',
+    detail: mockLastSync ? `Utolsó szinkron: ${huClock(mockLastSync)}` : 'Készen áll'
+  };
+}
+
+function mockDiagnosticLine(title, value) {
+  return `<div class="diag-line"><span>${escapeHTML(title)}</span><b>${escapeHTML(value)}</b></div>`;
+}
+
+function mockDiagnosticsHTML() {
+  const uploaded = mockSignedIn ? state.shifts.filter(s => s.end).length : 0;
+  return `
+    <div class="hairline" style="margin-left:47px"></div>
+    <div class="diag-block">
+      <b>Diagnosztika</b>
+      ${mockDiagnosticLine('App Group', 'elérhető ✅')}
+      ${mockDiagnosticLine('Tároló', 'közös fájl (App Group)')}
+      ${mockDiagnosticLine('Fiók', mockSignedIn ? mockAccountID().slice(0, 8) : '–')}
+      ${mockDiagnosticLine('Karantén', '0 műszak, 0 gazda-bejegyzés')}
+      ${mockDiagnosticLine('Dirty', '0')}
+      ${mockDiagnosticLine('Feltöltött jelölés', String(uploaded))}
+      ${mockDiagnosticLine('Utolsó szinkron', mockLastSync ? huClock(mockLastSync) : '–')}
+      ${mockDiagnosticLine('Utolsó hiba', '–')}
+      ${mockDiagnosticsMessage ? `<div class="diag-message">${escapeHTML(mockDiagnosticsMessage)}</div>` : ''}
+    </div>
+    <div class="hairline" style="margin-left:47px"></div>
+    <button class="settings-row" data-action="refreshWidgets" style="width:100%;text-align:left">
+      <div class="s-icon" style="color:var(--green);background:rgba(155,212,74,.12)">${icon('refresh')}</div>
+      <div class="s-main"><b>Widget frissítése most</b></div>
+    </button>`;
 }
 
 function renderMockAuth() {
   const gate = $('#authGate');
   if (!gate) return;
 
-  const showGate = !mockGateDone && !mockSignedIn;
-  gate.classList.toggle('hidden', !showGate);
+  gate.classList.toggle('hidden', !mockAuthVisible);
+  gate.classList.toggle('settings-mode', mockAuthMode === 'settings');
 
   const title = $('#mockAuthModeTitle');
   const primary = $('#mockAuthPrimary');
@@ -4845,86 +5401,140 @@ function renderMockAuth() {
   if (toggle) toggle.textContent = mockSignUp ? 'Már van fiókod? Jelentkezz be' : 'Még nincs fiókod? Regisztrálj';
 
   renderMockAuthFields();
+  setMockAuthNotice(mockAuthNoticeMessage);
 
   const card = $('#userSettingsCard');
   if (!card) return;
 
+  const parts = [];
+
   if (mockSignedIn) {
-    card.innerHTML = `
+    const sync = mockSyncInfo();
+    const syncColor = sync.tone === 'danger' ? 'var(--danger)' : 'var(--green)';
+    const syncTint = sync.tone === 'danger' ? '228,120,103' : '155,212,74';
+    const syncing = mockSyncStatus === 'syncing';
+
+    parts.push(`
       <div class="auth-user-row">
-        <div class="s-icon" style="color:var(--green);background:rgba(155,212,74,.12)">${icon('check')}</div>
-        <div class="s-main"><b>${mockEmail()}</b><small>Email · Aktív ✅</small></div>
-        <span class="badge">Aktív ✅</span>
+        <div class="s-icon" style="color:var(--green);background:rgba(155,212,74,.12)">${icon('user')}</div>
+        <div class="s-main"><b>${escapeHTML(mockEmail())}</b><small>${escapeHTML(mockProvider)}</small></div>
+        <span class="badge ${sync.tone === 'danger' ? 'danger' : ''}">${sync.text}</span>
       </div>
       <div class="hairline" style="margin-left:47px"></div>
-      <button class="settings-row" data-action="mockSync" style="width:100%;text-align:left">
-        <div class="s-icon" style="color:var(--green);background:rgba(155,212,74,.12)">${icon('refresh')}</div>
-        <div class="s-main"><b>Most szinkronizál</b><small>Utolsó szinkron: 9:41</small></div>
+      <button class="settings-row ${syncing ? 'disabled' : ''}" data-action="mockSync" style="width:100%;text-align:left" ${syncing ? 'disabled' : ''}>
+        <div class="s-icon" style="color:${syncColor};background:rgba(${syncTint},.12)">${icon('refresh')}</div>
+        <div class="s-main"><b>Most szinkronizál</b><small>${escapeHTML(sync.detail)}</small></div>
       </button>
       <div class="hairline" style="margin-left:47px"></div>
       <button class="settings-row" data-action="mockSignOut" style="width:100%;text-align:left">
-        <div class="s-icon" style="color:var(--amber);background:rgba(240,180,74,.12)">${icon('x')}</div>
+        <div class="s-icon" style="color:var(--amber);background:rgba(240,180,74,.12)">${icon('logout')}</div>
         <div class="s-main"><b>Kijelentkezés</b></div>
       </button>
       <div class="hairline" style="margin-left:47px"></div>
-      <button class="settings-row danger-row" data-action="mockDeleteAccount" style="width:100%;text-align:left">
+      <button class="settings-row danger-row" data-action="askDeleteAccount" style="width:100%;text-align:left">
         <div class="s-icon">${icon('trash')}</div>
         <div class="s-main"><b class="danger">Felhasználó törlése</b></div>
-      </button>`;
+      </button>`);
   } else {
-    card.innerHTML = `
+    parts.push(`
       <button class="settings-row" data-action="openAuth" style="width:100%;text-align:left">
-        <div class="s-icon" style="color:var(--green);background:rgba(155,212,74,.12)">${icon('info')}</div>
+        <div class="s-icon" style="color:var(--green);background:rgba(155,212,74,.12)">${icon('key')}</div>
         <div class="s-main"><b>Regisztráció/Bejelentkezés 🔐</b><small>Mentés és szinkronizálás aktiválása</small></div>
         <span class="chev">${icon('chevron')}</span>
       </button>
       <div class="hairline" style="margin-left:47px"></div>
       <div class="auth-user-row">
-        <div class="s-icon" style="color:var(--danger);background:rgba(228,120,103,.12)">${icon('x')}</div>
+        <div class="s-icon" style="color:var(--danger);background:rgba(228,120,103,.12)">${icon('cloud-slash')}</div>
         <div class="s-main"><b>Mentés és szinkronizálás</b><small>Jelentkezz be, hogy az adataid biztonságban legyenek a felhőben.</small></div>
-        <span class="badge">Nincs felhőmentés</span>
-      </div>`;
+        <span class="badge danger">${icon('x')}Nincs felhőmentés</span>
+      </div>`);
   }
+
+  if (state.accountMessage) {
+    parts.push('<div class="hairline" style="margin-left:47px"></div>');
+    parts.push(`<div class="account-message ok">${escapeHTML(state.accountMessage)}</div>`);
+  }
+  if (state.accountError) {
+    parts.push('<div class="hairline" style="margin-left:47px"></div>');
+    parts.push(`<div class="account-message error">${escapeHTML(state.accountError)}</div>`);
+  }
+
+  // Diagnostics are developer tooling: they never render in user mode and
+  // leave no placeholder behind.
+  if (state.devMode) parts.push(mockDiagnosticsHTML());
+
+  card.innerHTML = parts.join('');
 }
 
 function showMockBubble(signedIn) {
   const bubble = $('#syncBubble');
   if (!bubble) return;
 
-  bubble.className = 'sync-bubble ' + (signedIn ? 'green' : 'red');
+  bubble.className = 'sync-bubble ' + (signedIn ? 'green' : 'amber');
   bubble.innerHTML = signedIn
-    ? `<div class="sb-icon">✅</div><div class="sb-copy"><b>Sikeres bejelentkezés! Mentés és szinkronizálás aktív! ✅</b></div>`
-    : `<div class="sb-icon">❌</div><div class="sb-copy"><b>Sikertelen bejelentkezés! Mentés és szinkronizálás inaktív! 🚫</b><small>A mentés és szinkronizálás aktiválásához, kérlek jelentkezz be! ( Beállítások ⚙️ -> Felhasználó 💼 -> Regisztráció/Bejelentkezés 🔐)</small></div>`;
+    ? `<div class="sb-icon">${icon('check')}</div><div class="sb-copy"><b>Sikeres bejelentkezés! Mentés és szinkronizálás aktív! ✅</b></div>`
+    : `<div class="sb-icon">${icon('cloud-slash')}</div><div class="sb-copy"><b>Helyi mód – az adatok ezen az eszközön vannak 🔒</b><small>Ha felhőben is szeretnéd menteni, jelentkezz be: Beállítások → Felhasználó → Bejelentkezés.</small></div>`;
 
   bubble.classList.remove('hidden');
   clearTimeout(mockBubbleTimer);
   mockBubbleTimer = setTimeout(() => bubble.classList.add('hidden'), signedIn ? 6000 : 10000);
 }
 
-function completeMockSignIn(notice) {
+function resetMockAuthForm() {
+  mockSignUp = false;
+  mockShowPassword = false;
+  mockAuthNoticeMessage = null;
+  ['mockEmail', 'mockPassword', 'mockConfirmPassword'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  setMockFieldError('#mockEmailError', null);
+  setMockFieldError('#mockPasswordError', null);
+  setMockFieldError('#mockConfirmError', null);
+  setMockAuthNotice(null);
+}
+
+function completeMockSignIn() {
+  const fromGate = mockAuthMode === 'gate';
+
   mockSignedIn = true;
   mockGateDone = true;
   localStorage.setItem('ds-mock-signed-in', '1');
   localStorage.setItem('ds-mock-gate-done', '1');
 
-  $('#authGate').classList.add('hidden');
-  renderMockAuth();
-  showMockBubble(true);
-  showToast(notice || 'Sikeres bejelentkezés · szinkron aktív');
+  mockAuthVisible = false;
+  mockSignUp = false;
+  mockShowPassword = false;
+  mockAuthNoticeMessage = null;
+  state.accountMessage = null;
+  state.accountError = null;
+
+  mockSyncStatus = 'synced';
+  mockLastSync = new Date();
+  localStorage.setItem('ds-mock-last-sync', String(mockLastSync.getTime()));
+  mockAccountID();
+
+  renderAll();
+
+  // RootView shows the launch bubble 350 ms after it appears (gate flow only;
+  // signing in from Settings simply dismisses the sheet on iOS).
+  if (fromGate) setTimeout(() => showMockBubble(true), 350);
 }
 
 function mockEmailAuth() {
-  const email = mockNormalizedEmail($('#mockEmail')?.value);
+  const emailRaw = $('#mockEmail')?.value || '';
+  const email = mockNormalizedEmail(emailRaw);
   const password = $('#mockPassword')?.value || '';
   const confirm = $('#mockConfirmPassword')?.value || '';
 
-  const issue = mockEmailIssue(email)
+  const issue = mockEmailIssue(emailRaw)
     || mockPasswordIssue(password)
     || (mockSignUp ? mockConfirmIssue(password, confirm) : null);
 
   if (issue) {
     renderMockAuthFields();
-    showToast(issue);
+    mockAuthNoticeMessage = issue;
+    setMockAuthNotice(issue);
     return;
   }
 
@@ -4936,41 +5546,117 @@ function mockEmailAuth() {
     if (confirmField) confirmField.value = '';
   }
 
+  mockProvider = 'Email';
   localStorage.setItem('ds-mock-email', email);
+  localStorage.setItem('ds-mock-provider', 'Email');
+  mockAuthNoticeMessage = null;
   completeMockSignIn();
 }
 
 function skipMockAuth() {
+  const fromGate = mockAuthMode === 'gate';
+
   mockSignedIn = false;
   mockGateDone = true;
   localStorage.setItem('ds-mock-signed-in', '0');
   localStorage.setItem('ds-mock-gate-done', '1');
+  mockAuthVisible = false;
+  mockSignUp = false;
+  mockShowPassword = false;
+  mockAuthNoticeMessage = null;
+  state.accountMessage = null;
+  state.accountError = null;
+  mockSyncStatus = 'disabled';
+  mockLastSync = null;
+  localStorage.removeItem('ds-mock-last-sync');
 
-  $('#authGate').classList.add('hidden');
-  renderMockAuth();
-  showMockBubble(false);
-  showToast('Folytatás bejelentkezés nélkül');
+  renderAll();
+
+  if (fromGate) setTimeout(() => showMockBubble(false), 350);
 }
 
 function mockSignOut() {
   mockSignedIn = false;
+  mockSyncStatus = 'disabled';
+  mockLastSync = null;
   localStorage.setItem('ds-mock-signed-in', '0');
-  renderMockAuth();
-  showMockBubble(false);
-  showToast('Kijelentkeztél · a helyi műszakok megmaradtak');
+  localStorage.removeItem('ds-mock-last-sync');
+  state.accountMessage = 'Kijelentkeztél. A helyi műszakok megmaradtak.';
+  state.accountError = null;
+  renderAll();
+}
+
+function askMockDeleteAccount() {
+  $('#deleteAccountDialog').classList.add('show');
 }
 
 function mockDeleteAccount() {
-  if (!window.confirm('A felhőfiók és a szinkronizált műszakok véglegesen törlődnek. A helyi adatok megmaradnak.')) return;
+  $('#deleteAccountDialog').classList.remove('show');
+
   mockSignedIn = false;
+  mockSyncStatus = 'disabled';
+  mockLastSync = null;
   localStorage.setItem('ds-mock-signed-in', '0');
-  renderMockAuth();
-  showMockBubble(false);
-  showToast('Felhasználó törölve · a helyi adatok megmaradtak');
+  localStorage.removeItem('ds-mock-last-sync');
+
+  // The local rows belonged to the deleted account: drop them too, exactly as
+  // SettingsView.deleteAccount() does with AppState.clearLocalShifts().
+  state.active = null;
+  state.shifts = [];
+  if (state.selectedId) closeDetail();
+
+  state.accountMessage = 'A felhasználó törölve. A helyi műszakok is törlődtek.';
+  state.accountError = null;
+
+  renderAll();
+  showToast('A fiók helyi műszakjai törölve');
 }
 
 function openMockAuth() {
-  $('#authGate').classList.remove('hidden');
+  mockAuthMode = 'settings';
+  mockAuthVisible = true;
+  state.accountMessage = null;
+  state.accountError = null;
+  resetMockAuthForm();
+  renderAll();
+}
+
+function openMockGate() {
+  mockAuthMode = 'gate';
+  mockAuthVisible = true;
+  resetMockAuthForm();
+  renderAll();
+}
+
+function closeMockAuth() {
+  mockAuthVisible = false;
+  mockSignUp = false;
+  mockShowPassword = false;
+  mockAuthNoticeMessage = null;
+  renderMockAuth();
+}
+
+function startMockSync() {
+  if (!mockSignedIn || mockSyncStatus === 'syncing') return;
+  mockSyncStatus = 'syncing';
+  renderMockAuth();
+  clearTimeout(mockSyncTimer);
+  mockSyncTimer = setTimeout(() => {
+    mockSyncStatus = 'synced';
+    mockLastSync = new Date();
+    localStorage.setItem('ds-mock-last-sync', String(mockLastSync.getTime()));
+    renderAll();
+  }, 650);
+}
+
+function refreshMockWidgets() {
+  mockDiagnosticsMessage = 'Widget frissítés kérve';
+  renderMockAuth();
+  clearTimeout(mockDiagnosticsTimer);
+  mockDiagnosticsTimer = setTimeout(() => {
+    mockDiagnosticsMessage = null;
+    renderMockAuth();
+  }, 2500);
 }
 
 function renderAll() {
@@ -5002,9 +5688,11 @@ document.addEventListener('click', event => {
 
   switch (action) {
     case 'start': startShift(); break;
-    case 'askStop': $('#stopSheet').classList.add('show'); break;
-    case 'closeStop': $('#stopSheet').classList.remove('show'); break;
     case 'confirmStop': confirmStop(); break;
+    case 'stopFromIsland':
+      state.islandExpanded = false;
+      confirmStop();
+      break;
     case 'pickup': addEvent('pickup'); break;
     case 'dropoff': addEvent('dropoff'); break;
     case 'recenter': recenterMap(); break;
@@ -5049,48 +5737,75 @@ document.addEventListener('click', event => {
       // e-mail form's validation is deliberately skipped – a provider login
       // does not use it.
       const provider = button.dataset.provider === 'google' ? 'Google' : 'Apple';
-      completeMockSignIn(`Előnézet: szimulált ${provider}-belépés · szinkron aktív`);
+      mockProvider = provider;
+      localStorage.setItem('ds-mock-provider', provider);
+      localStorage.setItem('ds-mock-email', mockEmail());
+      mockAuthNoticeMessage = null;
+      completeMockSignIn();
       break;
     }
     case 'mockEmailAuth': mockEmailAuth(); break;
     case 'toggleMockSignUp':
       mockSignUp = !mockSignUp;
+      mockAuthNoticeMessage = null;
       {
         const confirmField = $('#mockConfirmPassword');
         if (confirmField) confirmField.value = '';
       }
       renderMockAuth();
       break;
+    case 'toggleMockPassword':
+      mockShowPassword = !mockShowPassword;
+      renderMockAuthFields();
+      break;
+    case 'closeMockAuth': closeMockAuth(); break;
     case 'openAuth': openMockAuth(); break;
     case 'openOffline': $('#offlineDialog').classList.add('show'); break;
-    case 'offlineSignIn': $('#offlineDialog').classList.remove('show'); break;
+    case 'offlineSignIn':
+      $('#offlineDialog').classList.remove('show');
+      if (mockSignUp) {
+        mockSignUp = false;
+        const confirmField = $('#mockConfirmPassword');
+        if (confirmField) confirmField.value = '';
+        renderMockAuth();
+      }
+      setTimeout(() => $('#mockEmail')?.focus(), 250);
+      break;
     case 'offlineSkip':
       $('#offlineDialog').classList.remove('show');
       skipMockAuth();
       break;
-    case 'openForgot': $('#forgotDialog').classList.add('show'); break;
+    case 'openForgot': {
+      const btn = $('#copySupportEmailBtn');
+      if (btn) btn.textContent = 'Email cím másolása';
+      $('#forgotDialog').classList.add('show');
+      break;
+    }
     case 'closeForgot': $('#forgotDialog').classList.remove('show'); break;
-    case 'copySupportEmail':
+    case 'copySupportEmail': {
       navigator.clipboard?.writeText('viktor.eory@protonmail.com');
-      showToast('Email cím másolva');
+      const btn = $('#copySupportEmailBtn');
+      if (btn) btn.textContent = 'Email cím másolva ✅';
       break;
-    case 'mockSync':
-      showMockBubble(true);
-      showToast('Szinkronizálás kész');
-      break;
+    }
+    case 'mockSync': startMockSync(); break;
     case 'mockSignOut': mockSignOut(); break;
-    case 'mockDeleteAccount': mockDeleteAccount(); break;
+    case 'askDeleteAccount': askMockDeleteAccount(); break;
+    case 'closeDeleteAccount': $('#deleteAccountDialog').classList.remove('show'); break;
+    case 'confirmDeleteAccount': mockDeleteAccount(); break;
+    case 'refreshWidgets': refreshMockWidgets(); break;
+    case 'openHistory': setTab('history'); break;
   }
 });
 
-$('#stopSheet').addEventListener('click', event => {
-  if (event.target.id === 'stopSheet') event.currentTarget.classList.remove('show');
-});
 $('#resetDialog').addEventListener('click', event => {
   if (event.target.id === 'resetDialog') event.currentTarget.classList.remove('show');
 });
 $('#deleteDialog').addEventListener('click', event => {
   if (event.target.id === 'deleteDialog') event.currentTarget.classList.remove('show');
+});
+$('#deleteAccountDialog').addEventListener('click', event => {
+  if (event.target.id === 'deleteAccountDialog') event.currentTarget.classList.remove('show');
 });
 $('#offlineDialog').addEventListener('click', event => {
   if (event.target.id === 'offlineDialog') event.currentTarget.classList.remove('show');
@@ -5100,6 +5815,13 @@ $('#forgotDialog').addEventListener('click', event => {
 });
 $('#syncBubble').addEventListener('click', event => {
   event.currentTarget.classList.add('hidden');
+});
+
+$('#island').addEventListener('click', event => {
+  if (!state.active) return;
+  if (event.target.closest('[data-action]')) return;
+  state.islandExpanded = !state.islandExpanded;
+  renderIsland();
 });
 
 $('#devPasswordDialog').addEventListener('click', event => {
@@ -5136,9 +5858,30 @@ document.addEventListener('input', event => {
   }
 });
 
+document.addEventListener('focusin', event => {
+  if (event.target.id === 'payoutInput') {
+    const shift = allShifts().find(s => s.id === event.target.dataset.payout);
+    if (!shift) return;
+    event.target.value = shift.payout === null || shift.payout === undefined ? '' : String(Math.round(shift.payout));
+  }
+});
+
+document.addEventListener('focusout', event => {
+  if (event.target.id === 'payoutInput') {
+    const id = event.target.dataset.payout;
+    clearTimeout(payoutCommitTimer);
+    setPayout(id, event.target.value);
+    const shift = allShifts().find(s => s.id === id);
+    const hasPayout = shift && shift.payout !== null && shift.payout !== undefined;
+    event.target.value = hasPayout ? nfMoney.format(Math.round(shift.payout)) : '';
+  }
+});
+
 document.addEventListener('change', event => {
   if (event.target.classList.contains('restaurant-input')) {
-    showToast(event.target.value.trim() ? 'Étterem neve mentve' : 'Étterem neve törölve');
+    const id = event.target.dataset.eventId;
+    clearTimeout(restaurantCommitTimers.get(id));
+    setEventRestaurant(id, event.target.value);
     renderHistory();
     if (state.active) renderPins();
   }
@@ -5171,21 +5914,48 @@ function fit() {
 seed();
 startGeolocation();
 renderAll();
-renderMockAuth();
 
 ['mockEmail', 'mockPassword', 'mockConfirmPassword'].forEach(id => {
   const el = document.getElementById(id);
-  if (el) el.addEventListener('input', renderMockAuthFields);
+  if (!el) return;
+  el.addEventListener('input', () => {
+    if (mockAuthNoticeMessage) {
+      mockAuthNoticeMessage = null;
+      setMockAuthNotice(null);
+    }
+    renderMockAuthFields();
+  });
+  el.addEventListener('keydown', event => {
+    if (event.key !== 'Enter') return;
+    if (id === 'mockEmail') {
+      $('#mockPassword')?.focus();
+    } else if (mockSignUp && id === 'mockPassword') {
+      $('#mockConfirmPassword')?.focus();
+    } else {
+      mockEmailAuth();
+    }
+  });
 });
 
-if (mockGateDone) {
-  showMockBubble(mockSignedIn);
-}
 initLiveMap();
 setTab('map');
 fit();
 window.addEventListener('resize', fit);
 setInterval(tick, 1000);
+
+// LaunchGateView sequence: splash for ~0.8 s, then the gate (first launch,
+// signed out) or the main app with the launch sync bubble.
+window.setTimeout(() => {
+  $('#splash')?.classList.add('hidden');
+
+  if (mockSignedIn) mockGateDone = true;
+
+  if (!mockGateDone && !mockSignedIn) {
+    openMockGate();
+  } else if (mockGateDone) {
+    window.setTimeout(() => showMockBubble(mockSignedIn), 350);
+  }
+}, 800);
 </script>
 </body>
 </html>
