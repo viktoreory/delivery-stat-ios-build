@@ -28,7 +28,14 @@ struct SnappedRouteSegment: Identifiable {
 final class RouteSnapper: ObservableObject {
     @Published private(set) var segments: [SnappedRouteSegment] = []
 
+    /// When true the published segments are simplified for drawing. The
+    /// read-only history map turns this on for long shifts; the live map keeps
+    /// the full detail. Stored route points are never modified.
+    var simplifiesSegments = false
+
     private static let gapDistance: CLLocationDistance = 50
+    private static let simplificationToleranceMeters = 3.5
+    private static let simplificationMaxPoints = 1_500
 
     /// Bounded route cache. A long shift produces many gaps, and before this
     /// the dictionary lived for the whole app session (#31).
@@ -72,13 +79,15 @@ final class RouteSnapper: ObservableObject {
 
     private func publish() {
         let resolved = displaySegments().map { segment -> SnappedRouteSegment in
-            guard let key = segment.gapKey,
-                  let cached = Self.cache[key] else {
-                return segment
+            var resolved = segment
+            if let key = segment.gapKey,
+               let cached = Self.cache[key] {
+                resolved.coordinates = cached
             }
 
-            var resolved = segment
-            resolved.coordinates = cached
+            if simplifiesSegments, resolved.kind == .traveled, resolved.coordinates.count > 2 {
+                resolved.coordinates = Self.simplified(resolved.coordinates)
+            }
             return resolved
         }
 
@@ -277,6 +286,120 @@ final class RouteSnapper: ObservableObject {
         }
 
         return polyline.routeCoordinates
+    }
+
+    private static func simplified(_ coordinates: [CLLocationCoordinate2D]) -> [CLLocationCoordinate2D] {
+        let simplified = PolylineSimplifier.simplify(
+            coordinates.map { Coordinate(latitude: $0.latitude, longitude: $0.longitude) },
+            toleranceMeters: simplificationToleranceMeters,
+            maximumPoints: simplificationMaxPoints
+        )
+        return simplified.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+    }
+}
+
+// MARK: - Polyline simplification
+
+/// Reduces the number of points of a recorded route for drawing. Stored route
+/// points are never modified; this only produces the coordinates handed to
+/// `MapPolyline`.
+enum PolylineSimplifier {
+    /// Douglas-Peucker simplification in local metres. The first and last
+    /// coordinates are always kept.
+    static func simplify(
+        _ coordinates: [Coordinate],
+        toleranceMeters: Double
+    ) -> [Coordinate] {
+        guard coordinates.count > 2, toleranceMeters > 0 else { return coordinates }
+
+        let keep = keepMask(coordinates, toleranceMeters: toleranceMeters)
+        return coordinates.enumerated().compactMap { keep[$0.offset] ? $0.element : nil }
+    }
+
+    /// Simplifies with `toleranceMeters` and loosens the tolerance step by
+    /// step if a very long route would still exceed `maximumPoints`.
+    static func simplify(
+        _ coordinates: [Coordinate],
+        toleranceMeters: Double,
+        maximumPoints: Int
+    ) -> [Coordinate] {
+        guard coordinates.count > maximumPoints, maximumPoints > 2 else {
+            return simplify(coordinates, toleranceMeters: toleranceMeters)
+        }
+
+        var tolerance = max(toleranceMeters, 0.5)
+        var result = simplify(coordinates, toleranceMeters: tolerance)
+        while result.count > maximumPoints, tolerance < 64 {
+            tolerance *= 1.5
+            result = simplify(coordinates, toleranceMeters: tolerance)
+        }
+        return result
+    }
+
+    private static func keepMask(
+        _ coordinates: [Coordinate],
+        toleranceMeters: Double
+    ) -> [Bool] {
+        var keep = [Bool](repeating: false, count: coordinates.count)
+        keep[0] = true
+        keep[coordinates.count - 1] = true
+        var stack: [(Int, Int)] = [(0, coordinates.count - 1)]
+        let referenceLatitude = coordinates[coordinates.count / 2].latitude
+
+        while let item = stack.popLast() {
+            let (start, end) = item
+            guard end - start > 1 else { continue }
+
+            let first = projected(coordinates[start], referenceLatitude: referenceLatitude)
+            let last = projected(coordinates[end], referenceLatitude: referenceLatitude)
+            var farthestIndex = -1
+            var farthestDistance = 0.0
+
+            for index in (start + 1)..<end {
+                let point = projected(coordinates[index], referenceLatitude: referenceLatitude)
+                let distance = distanceToSegment(point, from: first, to: last)
+                if distance > farthestDistance {
+                    farthestDistance = distance
+                    farthestIndex = index
+                }
+            }
+
+            if farthestIndex >= 0, farthestDistance > toleranceMeters {
+                keep[farthestIndex] = true
+                stack.append((start, farthestIndex))
+                stack.append((farthestIndex, end))
+            }
+        }
+
+        return keep
+    }
+
+    private struct Point2D {
+        var x: Double
+        var y: Double
+    }
+
+    private static func projected(_ coordinate: Coordinate, referenceLatitude: Double) -> Point2D {
+        let metersPerDegreeLatitude = 111_320.0
+        let metersPerDegreeLongitude = metersPerDegreeLatitude * cos(referenceLatitude * .pi / 180)
+        return Point2D(
+            x: coordinate.longitude * metersPerDegreeLongitude,
+            y: coordinate.latitude * metersPerDegreeLatitude
+        )
+    }
+
+    private static func distanceToSegment(_ point: Point2D, from start: Point2D, to end: Point2D) -> Double {
+        let dx = end.x - start.x
+        let dy = end.y - start.y
+        let lengthSquared = dx * dx + dy * dy
+        guard lengthSquared > 0 else {
+            return hypot(point.x - start.x, point.y - start.y)
+        }
+
+        let t = min(max(((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared, 0), 1)
+        let projectionX = start.x + t * dx
+        let projectionY = start.y + t * dy
+        return hypot(point.x - projectionX, point.y - projectionY)
     }
 }
 

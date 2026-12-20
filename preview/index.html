@@ -1378,7 +1378,7 @@
     left: 50%;
     bottom: 300px;
     transform: translate(-50%, 14px);
-    z-index: 46;
+    z-index: 56;
     padding: 11px 18px;
     border-radius: 16px;
     font-size: 13px;
@@ -2331,6 +2331,7 @@
   .sheet-head .sheet-icon .ic { width: 16px; height: 16px; }
   .sheet-head .sheet-icon.amber { color: var(--amber); background: rgba(240, 180, 74, 0.13); }
   .sheet-head .sheet-icon.danger { color: var(--danger); background: rgba(228, 120, 103, 0.13); }
+  .sheet-head .sheet-icon.green { color: var(--green); background: rgba(155, 212, 74, 0.13); }
   .sheet-head h3 { margin: 0; flex: 1; font-size: 19px; line-height: 1.2; }
   .sheet-close {
     width: 28px;
@@ -2423,6 +2424,133 @@
       radial-gradient(circle at 0% 100%, rgba(240, 180, 74, 0.06), transparent 52%),
       var(--bg);
   }
+
+  /* ---------- editing / undo / manual shift ---------- */
+
+  .undo-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 14px;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 700;
+    background: linear-gradient(155deg, rgba(255, 255, 255, 0.12), rgba(240, 180, 74, 0.12) 55%, rgba(17, 19, 16, 0.62));
+    border: 1px solid rgba(240, 180, 74, 0.30);
+    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.20);
+    backdrop-filter: blur(14px) saturate(1.2);
+    -webkit-backdrop-filter: blur(14px) saturate(1.2);
+    cursor: pointer;
+  }
+  .undo-btn:active { transform: scale(0.98); }
+  .undo-btn .ic { width: 14px; height: 14px; color: var(--amber); }
+
+  .event-row-wrap { display: flex; align-items: center; gap: 6px; }
+  .event-row-wrap .event-row { flex: 1; min-width: 0; }
+  .round-edit-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    flex: none;
+    color: var(--text-2);
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    cursor: pointer;
+  }
+  .round-edit-btn .ic { width: 13px; height: 13px; }
+  .round-edit-btn:active { transform: scale(0.95); }
+
+  .summary-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .summary-date { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+
+  .add-manual-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 14px;
+    padding: 8px 12px;
+    border-radius: 999px;
+    color: var(--amber);
+    font-size: 12px;
+    font-weight: 700;
+    background: rgba(240, 180, 74, 0.12);
+    border: 1px solid rgba(240, 180, 74, 0.30);
+    cursor: pointer;
+  }
+  .add-manual-btn .ic { width: 14px; height: 14px; }
+  .manual-drops-note { margin: 8px 0 0; font-size: 10px; font-weight: 500; color: var(--text-3); }
+
+  #editorDialog .sheet { max-height: 88%; overflow-y: auto; scrollbar-width: none; }
+  #editorDialog .sheet::-webkit-scrollbar { display: none; }
+  .editor-copy { margin: 0 0 14px; font-size: 12px; font-weight: 500; line-height: 1.45; color: var(--text-3); }
+  .editor-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+  .editor-field > label { font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-3); }
+  .editor-field input {
+    height: 44px;
+    padding: 0 12px;
+    border-radius: 14px;
+    background: var(--surface);
+    border: 1px solid rgba(52, 58, 48, 0.9);
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    outline: none;
+    color-scheme: dark;
+  }
+  .editor-field input:focus { border-color: rgba(240, 180, 74, 0.55); }
+  .editor-row { display: flex; gap: 10px; }
+  .editor-row .editor-field { flex: 1; min-width: 0; }
+  .editor-map {
+    height: 200px;
+    border-radius: 18px;
+    overflow: hidden;
+    border: 1px solid rgba(52, 58, 48, 0.9);
+    margin-bottom: 2px;
+    background: #181c16;
+    position: relative;
+  }
+  .editor-pin {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: #111310;
+    background: var(--amber);
+    border: 2px solid rgba(255, 255, 255, 0.65);
+    box-shadow: 0 5px 14px rgba(0, 0, 0, 0.4);
+  }
+  .editor-pin.dropoff { background: var(--green); }
+  .editor-pin .ic { width: 16px; height: 16px; }
+  .editor-error {
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    color: var(--danger);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.4;
+    background: rgba(228, 120, 103, 0.10);
+    border: 1px solid rgba(228, 120, 103, 0.28);
+  }
+  .editor-actions { display: flex; gap: 10px; margin-top: 4px; }
+  .editor-actions button {
+    flex: 1;
+    height: 46px;
+    border-radius: 16px;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .editor-actions button.cancel { color: var(--text-2); background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12); }
+  .editor-actions button.save-amber { color: var(--amber); background: rgba(240, 180, 74, 0.15); border: 1px solid rgba(240, 180, 74, 0.35); }
+  .editor-actions button.save-green { color: var(--green); background: rgba(155, 212, 74, 0.15); border: 1px solid rgba(155, 212, 74, 0.35); }
 </style>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
@@ -2460,6 +2588,9 @@
       <symbol id="i-wrench" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.4 2.4-2.6-2.6 2.4-2.4Z"/></symbol>
       <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
       <symbol id="i-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+      <symbol id="i-pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13 7 4 4"/></symbol>
+      <symbol id="i-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7 4 11l4 4"/><path d="M4 11h10a6 6 0 0 1 0 12h-2"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
       <symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/></symbol>
       <symbol id="i-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 6.1A10.7 10.7 0 0 1 12 6c6.4 0 10 6 10 6a18 18 0 0 1-3.2 3.9M6.4 6.9C3.7 8.8 2 12 2 12s3.6 6.5 10 6.5c1.4 0 2.7-.3 3.9-.8"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
       <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l3 3M14 9l2 2"/></symbol>
@@ -2552,6 +2683,9 @@
                 <button class="chip" data-action="filter" data-filter="active">Aktív</button>
                 <button class="chip" data-action="filter" data-filter="completed">Lezárt</button>
               </div>
+              <button class="add-manual-btn" data-action="newManualShift" aria-label="Kimaradt műszak hozzáadása">
+                <svg class="ic"><use href="#i-plus"/></svg>Kimaradt műszak
+              </button>
               <div id="historyList"></div>
             </div>
           </section>
@@ -2758,6 +2892,16 @@
           </div>
         </div>
 
+        <div class="dialog-backdrop" id="appleUnavailableDialog">
+          <div class="dialog">
+            <h3>Az Apple bejelentkezés jelenleg nem elérhető</h3>
+            <p>Ez a funkció egyelőre nem használható. Használj emailes vagy Google bejelentkezést.</p>
+            <div class="dialog-actions">
+              <button data-action="closeAppleUnavailable">Rendben</button>
+            </div>
+          </div>
+        </div>
+
         <div class="dialog-backdrop" id="deleteDialog">
           <div class="dialog">
             <h3>Műszak törlése</h3>
@@ -2778,6 +2922,10 @@
               <button class="destructive" data-action="confirmDeleteAccount">Felhasználó törlése</button>
             </div>
           </div>
+        </div>
+
+        <div class="sheet-backdrop" id="editorDialog">
+          <div class="sheet" id="editorSheet"></div>
         </div>
 
         <div class="sheet-backdrop" id="offlineDialog">
@@ -3087,12 +3235,14 @@ function currentCoord() {
 
 function trackForShift(shift) {
   if (!shift) return [];
+  if (shift.manual) return [];
   if (Array.isArray(shift.track) && shift.track.length) return shift.track;
   return traveledCoords(shift.distanceMeters);
 }
 
 function startCoordForShift(shift) {
   if (!shift) return null;
+  if (shift.manual) return null;
   return shift.startCoord || (Array.isArray(shift.track) && shift.track[0]) || ROUTE[0];
 }
 
@@ -3161,7 +3311,9 @@ function seed() {
 
 const allShifts = () => (state.active ? [state.active, ...state.shifts] : state.shifts.slice());
 const pickupCount = shift => shift.events.filter(e => e.kind === 'pickup').length;
-const dropCount = shift => shift.events.filter(e => e.kind === 'dropoff').length;
+const eventDropCount = shift => shift.events.filter(e => e.kind === 'dropoff').length;
+const manualDropCount = shift => Math.max(0, Number(shift.manualDropCount) || 0);
+const dropCount = shift => eventDropCount(shift) + manualDropCount(shift);
 const earnings = shift => Number(shift.payout) || 0;
 const shiftDuration = shift => (shift.end ? shift.end.getTime() : Date.now()) - shift.start.getTime();
 
@@ -3509,6 +3661,63 @@ function splitTrack(track, jumpFlags = []) {
   return { runs, gaps };
 }
 
+/* Douglas-Peucker simplification for the read-only history map, mirroring
+   PolylineSimplifier in RouteSnapper.swift. Stored route points are untouched. */
+function simplifyPolyline(coords, toleranceMeters = 3.5, maximumPoints = 1500) {
+  if (!Array.isArray(coords) || coords.length <= 2) return coords || [];
+
+  const referenceLat = coords[Math.floor(coords.length / 2)][0];
+  const metersPerLat = 111320;
+  const metersPerLng = metersPerLat * Math.cos(referenceLat * Math.PI / 180);
+  const projected = coords.map(([lat, lng]) => [lng * metersPerLng, lat * metersPerLat]);
+
+  const distanceToSegment = (point, start, end) => {
+    const dx = end[0] - start[0];
+    const dy = end[1] - start[1];
+    const lengthSquared = dx * dx + dy * dy;
+    if (lengthSquared <= 0) return Math.hypot(point[0] - start[0], point[1] - start[1]);
+    const t = Math.min(Math.max(((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / lengthSquared, 0), 1);
+    return Math.hypot(point[0] - (start[0] + t * dx), point[1] - (start[1] + t * dy));
+  };
+
+  const simplifyWithTolerance = tolerance => {
+    const keep = new Array(coords.length).fill(false);
+    keep[0] = true;
+    keep[coords.length - 1] = true;
+    const stack = [[0, coords.length - 1]];
+
+    while (stack.length) {
+      const [start, end] = stack.pop();
+      if (end - start <= 1) continue;
+
+      let farthestIndex = -1;
+      let farthestDistance = 0;
+      for (let index = start + 1; index < end; index++) {
+        const distance = distanceToSegment(projected[index], projected[start], projected[end]);
+        if (distance > farthestDistance) {
+          farthestDistance = distance;
+          farthestIndex = index;
+        }
+      }
+
+      if (farthestIndex >= 0 && farthestDistance > tolerance) {
+        keep[farthestIndex] = true;
+        stack.push([start, farthestIndex], [farthestIndex, end]);
+      }
+    }
+
+    return coords.filter((_, index) => keep[index]);
+  };
+
+  let tolerance = Math.max(toleranceMeters, 0.5);
+  let result = simplifyWithTolerance(tolerance);
+  while (result.length > maximumPoints && tolerance < 64) {
+    tolerance *= 1.5;
+    result = simplifyWithTolerance(tolerance);
+  }
+  return result;
+}
+
 function fetchGapRoute(a, b, onReady) {
   const key = routeSegmentKey(a, b);
   if (routedGapCache.has(key)) return;
@@ -3617,7 +3826,7 @@ function renderIsland() {
 
   const pickups = pickupCount(shift);
   const drops = dropCount(shift);
-  const canDropoff = pickups > drops;
+  const canDropoff = pickups > eventDropCount(shift);
   const last = shift.events.length ? shift.events[shift.events.length - 1] : null;
   const lastEvent = last
     ? `${last.kind === 'pickup' ? 'Felvétel' : 'Leadás'}${last.restaurant ? ' · ' + last.restaurant : ''}`
@@ -3666,8 +3875,12 @@ function renderAction() {
   if (!area) return;
 
   if (state.active) {
-    const canDropoff = pickupCount(state.active) > dropCount(state.active);
+    const canDropoff = pickupCount(state.active) > eventDropCount(state.active);
+    const undoButton = state.active.events.length
+      ? `<button class="undo-btn" data-action="undoEvent">${icon('undo')}Utolsó visszavonása</button>`
+      : '';
     area.innerHTML = `
+      ${undoButton}
       <div class="pin-row">
         <button class="pin-btn pickup" data-action="pickup">
           <span class="pin-circle">${icon('box')}</span>
@@ -4268,7 +4481,7 @@ function renderDetailRoute(shiftId) {
 
   source.setData({
     type: 'FeatureCollection',
-    features: runs.map(run => lineFeature(run))
+    features: runs.map(run => lineFeature(simplifyPolyline(run)))
   });
   jumpSource.setData({
     type: 'FeatureCollection',
@@ -4679,16 +4892,19 @@ function eventRow(event, shift, last) {
   const restaurant = event.restaurant || '';
   return `
     <div class="event-block">
-      <button class="event-row" data-action="focusEvent" data-event-id="${event.id}">
-        <div class="event-icon ${event.kind}">${icon(event.kind === 'pickup' ? 'box' : 'check')}</div>
-        <div class="event-main">
-          <b>${event.kind === 'pickup' ? 'Felvétel' : 'Leadás'}</b>
-          <small><span class="event-restaurant" data-event-id="${event.id}">${restaurant ? escapeHTML(restaurant) + ' · ' : ''}</span>${huDateTime(event.time)}</small>
-          <small class="event-address loading" data-address-id="${event.id}">${icon('location')}Cím betöltése…</small>
-          <small>${event.lat.toFixed(5)}, ${event.lng.toFixed(5)}</small>
-        </div>
-        <span class="event-go">${icon('location')}</span>
-      </button>
+      <div class="event-row-wrap">
+        <button class="event-row" data-action="focusEvent" data-event-id="${event.id}">
+          <div class="event-icon ${event.kind}">${icon(event.kind === 'pickup' ? 'box' : 'check')}</div>
+          <div class="event-main">
+            <b>${event.kind === 'pickup' ? 'Felvétel' : 'Leadás'}</b>
+            <small><span class="event-restaurant" data-event-id="${event.id}">${restaurant ? escapeHTML(restaurant) + ' · ' : ''}</span>${huDateTime(event.time)}</small>
+            <small class="event-address loading" data-address-id="${event.id}">${icon('location')}Cím betöltése…</small>
+            <small>${event.lat.toFixed(5)}, ${event.lng.toFixed(5)}</small>
+          </div>
+          <span class="event-go">${icon('location')}</span>
+        </button>
+        <button class="round-edit-btn" data-action="editEvent" data-event-id="${event.id}" aria-label="Esemény szerkesztése">${icon('pencil')}</button>
+      </div>
       <label class="event-editor ${event.kind}">
         ${icon('box')}
         <input class="restaurant-input" type="text" data-event-id="${event.id}"
@@ -4708,6 +4924,10 @@ function detailHTML(shift) {
   const rate = hasPayout && hours > 0.05 ? earnings(shift) / hours : 0;
   const payoutValue = hasPayout ? String(Math.round(shift.payout)) : '';
   const groupedPayout = payoutValue ? nfMoney.format(Number(payoutValue)) : '';
+  const manualDrops = manualDropCount(shift);
+  const manualNote = manualDrops > 0
+    ? `<p class="manual-drops-note">Tartalmaz ${manualDrops} kézzel megadott leadást.</p>`
+    : '';
 
   return `
     <div class="card detail-summary">
@@ -4719,8 +4939,13 @@ function detailHTML(shift) {
           <span>Ft</span>
         </div>
       </div>
-      <div class="date">${fullDate(shift.start)}</div>
-      <div class="time">${time(shift.start)} – ${shift.end ? time(shift.end) : 'folyamatban'}</div>
+      <div class="summary-head">
+        <div class="summary-date">
+          <div class="date">${fullDate(shift.start)}</div>
+          <div class="time">${time(shift.start)} – ${shift.end ? time(shift.end) : 'folyamatban'}</div>
+        </div>
+        <button class="round-edit-btn" data-action="editShiftTime" aria-label="Műszak kezdetének és végének szerkesztése">${icon('pencil')}</button>
+      </div>
       <p class="payout-hint">A bevételt műszakonként te adod meg. Üresen hagyva a napi összegből kimarad.</p>
     </div>
 
@@ -4737,7 +4962,8 @@ function detailHTML(shift) {
 
     ${events.length
       ? `<div class="list-card">${events.map((event, index) => eventRow(event, shift, index === events.length - 1)).join('')}</div>`
-      : '<div class="card"><span class="muted" style="font-size:12px">Ehhez a műszakhoz még nem rögzítettél rendelést.</span></div>'}`;
+      : '<div class="card"><span class="muted" style="font-size:12px">Ehhez a műszakhoz még nem rögzítettél rendelést.</span></div>'}
+    ${manualNote}`;
 }
 
 function updateEventAddress(eventId, address) {
@@ -4784,6 +5010,450 @@ function closeDetail() {
   $('#detailOverlay').classList.remove('open');
   state.selectedId = null;
   destroyDetailMap();
+}
+
+/* ---------- editors (event / shift time / manual shift) ---------- */
+
+let editorMap = null;
+let editorMarker = null;
+let editorState = null;
+
+function localDateTimeValue(date) {
+  const d = new Date(date);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function parseLocalDateTime(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function editorHeaderHTML(iconName, title, tintClass) {
+  return `
+    <div class="sheet-handle"></div>
+    <div class="sheet-head">
+      <div class="sheet-icon ${tintClass}">${icon(iconName)}</div>
+      <h3>${title}</h3>
+      <button class="sheet-close" data-action="closeEditor" aria-label="Bezárás">${icon('x')}</button>
+    </div>`;
+}
+
+function setEditorError(message) {
+  const sheet = $('#editorSheet');
+  if (!sheet) return;
+  let box = $('#editorError');
+  if (!message) {
+    if (box) box.remove();
+    return;
+  }
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'editor-error';
+    box.id = 'editorError';
+    const actions = sheet.querySelector('.editor-actions');
+    if (actions) sheet.insertBefore(box, actions);
+    else sheet.appendChild(box);
+  }
+  box.textContent = message;
+}
+
+function openEditorSheet(html) {
+  const sheet = $('#editorSheet');
+  if (!sheet) return;
+  sheet.innerHTML = html;
+  $('#editorDialog').classList.add('show');
+}
+
+function destroyEditorMap() {
+  if (editorMap) {
+    editorMap.remove();
+    editorMap = null;
+  }
+  editorMarker = null;
+}
+
+function closeEditor() {
+  const dialog = $('#editorDialog');
+  if (dialog) dialog.classList.remove('show');
+  destroyEditorMap();
+  editorState = null;
+  const sheet = $('#editorSheet');
+  if (sheet) sheet.innerHTML = '';
+}
+
+function updateEditorCoordinate(lat, lng) {
+  if (!editorState) return;
+  editorState.lat = lat;
+  editorState.lng = lng;
+  const latInput = $('#editEventLat');
+  const lngInput = $('#editEventLng');
+  if (latInput) latInput.value = lat.toFixed(5);
+  if (lngInput) lngInput.value = lng.toFixed(5);
+  if (editorMarker) editorMarker.setLngLat([lng, lat]);
+}
+
+function initEventEditorMap(kind) {
+  const container = $('#eventEditMap');
+  if (!container || !editorState || !window.maplibregl) {
+    if (container && !window.maplibregl) {
+      container.innerHTML = '<div style="padding:14px;color:var(--text-3);font-size:11px">A térkép most nem érhető el, a koordináták kézzel is megadhatók.</div>';
+    }
+    return;
+  }
+
+  editorMap = new maplibregl.Map({
+    container,
+    style: osmStyle(),
+    center: [editorState.lng, editorState.lat],
+    zoom: 14.5,
+    attributionControl: false,
+    scrollZoom: false,
+    dragRotate: false
+  });
+
+  editorMap.on('load', () => {
+    if (!editorMap || !editorState) return;
+
+    const el = document.createElement('div');
+    el.className = `editor-pin ${kind}`;
+    el.innerHTML = icon(kind === 'pickup' ? 'box' : 'check');
+    editorMarker = new maplibregl.Marker({ element: el })
+      .setLngLat([editorState.lng, editorState.lat])
+      .addTo(editorMap);
+
+    editorMap.on('click', event => {
+      const lat = Math.min(Math.max(event.lngLat.lat, -90), 90);
+      const lng = ((event.lngLat.lng + 540) % 360) - 180;
+      updateEditorCoordinate(lat, lng);
+      setEditorError(null);
+    });
+  });
+}
+
+function openEventEditor(eventId) {
+  const shift = allShifts().find(s => s.id === state.selectedId)
+    || allShifts().find(s => s.events.some(e => e.id === eventId));
+  const event = shift && shift.events.find(e => e.id === eventId);
+  if (!shift || !event) return;
+
+  destroyEditorMap();
+  const originalTimeValue = localDateTimeValue(event.time);
+  const originalLatValue = event.lat.toFixed(5);
+  const originalLngValue = event.lng.toFixed(5);
+  editorState = {
+    type: 'event',
+    shiftId: shift.id,
+    eventId: event.id,
+    lat: event.lat,
+    lng: event.lng,
+    originalTimeValue,
+    originalLatValue,
+    originalLngValue
+  };
+
+  const earliest = shift.start.getTime();
+  const latest = Math.min(shift.end ? shift.end.getTime() : Date.now(), Date.now());
+  const kindLabel = event.kind === 'pickup' ? 'Felvétel' : 'Leadás';
+  const kindIcon = event.kind === 'pickup' ? 'box' : 'check';
+  const tintClass = event.kind === 'pickup' ? 'amber' : 'green';
+
+  openEditorSheet(`
+    ${editorHeaderHTML(kindIcon, `${kindLabel} szerkesztése`, tintClass)}
+    <p class="editor-copy">Az időpont és a térképen jelölt pozíció is módosítható. A módosítás a műszak többi adatát nem érinti.</p>
+    <div class="editor-field">
+      <label for="editEventTime">Időpont</label>
+      <input id="editEventTime" type="datetime-local" value="${originalTimeValue}"
+             min="${localDateTimeValue(new Date(earliest))}" max="${localDateTimeValue(new Date(latest))}" />
+    </div>
+    <div class="editor-field">
+      <label>Pozíció</label>
+      <div class="editor-map" id="eventEditMap"></div>
+      <small style="font-size:10px;color:var(--text-3)">Koppints a térképre az új hely megadásához.</small>
+    </div>
+    <div class="editor-row">
+      <div class="editor-field">
+        <label for="editEventLat">Szélesség</label>
+        <input id="editEventLat" type="number" step="any" value="${originalLatValue}" />
+      </div>
+      <div class="editor-field">
+        <label for="editEventLng">Hosszúság</label>
+        <input id="editEventLng" type="number" step="any" value="${originalLngValue}" />
+      </div>
+    </div>
+    <div class="editor-actions">
+      <button class="cancel" data-action="closeEditor">Mégse</button>
+      <button class="save-${event.kind === 'pickup' ? 'amber' : 'green'}" data-action="saveEditor">Mentés</button>
+    </div>`);
+
+  requestAnimationFrame(() => initEventEditorMap(event.kind));
+}
+
+function saveEventEditor() {
+  if (!editorState || editorState.type !== 'event') return;
+  const shift = allShifts().find(s => s.id === editorState.shiftId);
+  const event = shift && shift.events.find(e => e.id === editorState.eventId);
+  if (!shift || !event) {
+    closeEditor();
+    return;
+  }
+
+  const timeInput = $('#editEventTime')?.value ?? '';
+  const parsedTime = parseLocalDateTime(timeInput);
+  if (!parsedTime) {
+    setEditorError('Adj meg érvényes időpontot.');
+    return;
+  }
+  const nextTime = timeInput === editorState.originalTimeValue ? event.time : parsedTime;
+  const latest = Math.min(shift.end ? shift.end.getTime() : Date.now(), Date.now());
+  if (nextTime.getTime() < shift.start.getTime() || nextTime.getTime() > latest) {
+    setEditorError('Az időpontnak a műszak intervallumán belül kell lennie.');
+    return;
+  }
+
+  const latInput = $('#editEventLat')?.value ?? '';
+  const lngInput = $('#editEventLng')?.value ?? '';
+  if (!latInput.trim() || !lngInput.trim()) {
+    setEditorError('A koordináták nem érvényesek.');
+    return;
+  }
+  const lat = latInput === editorState.originalLatValue ? event.lat : Number(latInput);
+  const lng = lngInput === editorState.originalLngValue ? event.lng : Number(lngInput);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    setEditorError('A koordináták nem érvényesek.');
+    return;
+  }
+
+  const changed = nextTime.getTime() !== event.time.getTime() || lat !== event.lat || lng !== event.lng;
+  if (!changed) {
+    closeEditor();
+    return;
+  }
+
+  event.time = nextTime;
+  event.lat = lat;
+  event.lng = lng;
+  shift.events.sort((a, b) => a.time - b.time);
+
+  closeEditor();
+  renderHistory();
+  renderStats();
+  if (state.active) {
+    renderStatus();
+    renderAction();
+    renderPins();
+    renderRoute();
+  }
+  if (state.selectedId === shift.id) openDetail(shift.id);
+  showToast('Esemény módosítva');
+}
+
+function openShiftTimeEditor() {
+  const shift = allShifts().find(s => s.id === state.selectedId);
+  if (!shift) return;
+
+  destroyEditorMap();
+  editorState = { type: 'shiftTime', shiftId: shift.id };
+  const active = !shift.end;
+  const today = localDateTimeValue(new Date());
+
+  openEditorSheet(`
+    ${editorHeaderHTML('clock', 'Műszak ideje', 'green')}
+    <p class="editor-copy">A kezdet és a lezárt műszaknál a vége is módosítható. A rögzített rendeléseknek az új intervallumon belül kell maradniuk.</p>
+    <div class="editor-field">
+      <label for="editShiftStart">Kezdet</label>
+      <input id="editShiftStart" type="datetime-local" value="${localDateTimeValue(shift.start)}" max="${today}" />
+    </div>
+    ${active
+      ? '<p class="editor-copy">A műszak még tart, a vége a leállításnál rögzül.</p>'
+      : `<div class="editor-field">
+          <label for="editShiftEnd">Vége</label>
+          <input id="editShiftEnd" type="datetime-local" value="${localDateTimeValue(shift.end)}" max="${today}" />
+        </div>`}
+    <div class="editor-actions">
+      <button class="cancel" data-action="closeEditor">Mégse</button>
+      <button class="save-green" data-action="saveEditor">Mentés</button>
+    </div>`);
+}
+
+function saveShiftTimeEditor() {
+  if (!editorState || editorState.type !== 'shiftTime') return;
+  const shift = allShifts().find(s => s.id === editorState.shiftId);
+  if (!shift) {
+    closeEditor();
+    return;
+  }
+
+  const active = !shift.end;
+  const start = parseLocalDateTime($('#editShiftStart')?.value);
+  const end = active ? null : parseLocalDateTime($('#editShiftEnd')?.value);
+  const now = Date.now();
+
+  if (!start) {
+    setEditorError('Adj meg érvényes kezdő időpontot.');
+    return;
+  }
+  if (start.getTime() > now) {
+    setEditorError('A műszak kezdete nem lehet jövőbeli.');
+    return;
+  }
+
+  const eventTimes = shift.events.map(e => e.time.getTime());
+  if (eventTimes.length && start.getTime() > Math.min(...eventTimes)) {
+    setEditorError('A műszak kezdete nem lehet későbbi az első eseménynél.');
+    return;
+  }
+
+  if (!active) {
+    if (!end) {
+      setEditorError('Adj meg érvényes záró időpontot.');
+      return;
+    }
+    if (end.getTime() <= start.getTime()) {
+      setEditorError('A műszak vége legyen későbbi a kezdeténél.');
+      return;
+    }
+    if (end.getTime() > now) {
+      setEditorError('A műszak vége nem lehet jövőbeli.');
+      return;
+    }
+    if (eventTimes.length && end.getTime() < Math.max(...eventTimes)) {
+      setEditorError('A műszak vége nem lehet korábbi az utolsó eseménynél.');
+      return;
+    }
+  }
+
+  if (start.getTime() === shift.start.getTime() && (active || end.getTime() === shift.end.getTime())) {
+    closeEditor();
+    return;
+  }
+
+  shift.start = start;
+  if (!active) shift.end = end;
+
+  closeEditor();
+  renderAll();
+  if (state.selectedId === shift.id) openDetail(shift.id);
+  showToast(active ? 'Műszak kezdete módosítva' : 'Műszak ideje módosítva');
+}
+
+function openManualShiftEditor() {
+  destroyEditorMap();
+  editorState = { type: 'manual' };
+  const now = new Date();
+  const end = new Date(now);
+  end.setSeconds(0, 0);
+  const start = new Date(end.getTime() - 2 * 3600 * 1000);
+  const maxValue = localDateTimeValue(now);
+
+  openEditorSheet(`
+    ${editorHeaderHTML('plus', 'Kimaradt műszak', 'amber')}
+    <p class="editor-copy">Kézzel rögzített, lezárt műszak. Útvonal és rendelésjelölők nélkül kerül be; a megadott idő, táv, leadásszám és bevétel számít a statisztikában.</p>
+    <div class="editor-row">
+      <div class="editor-field">
+        <label for="manualStart">Kezdet</label>
+        <input id="manualStart" type="datetime-local" value="${localDateTimeValue(start)}" max="${maxValue}" />
+      </div>
+      <div class="editor-field">
+        <label for="manualEnd">Vége</label>
+        <input id="manualEnd" type="datetime-local" value="${localDateTimeValue(end)}" max="${maxValue}" />
+      </div>
+    </div>
+    <div class="editor-row">
+      <div class="editor-field">
+        <label for="manualPayout">Bevétel (Ft)</label>
+        <input id="manualPayout" type="text" inputmode="numeric" placeholder="pl. 12000" />
+      </div>
+      <div class="editor-field">
+        <label for="manualDistance">Megtett táv (km)</label>
+        <input id="manualDistance" type="text" inputmode="decimal" placeholder="pl. 42,5" />
+      </div>
+    </div>
+    <div class="editor-field">
+      <label for="manualDrops">Leadások száma</label>
+      <input id="manualDrops" type="text" inputmode="numeric" placeholder="pl. 12" />
+    </div>
+    <div class="editor-actions">
+      <button class="cancel" data-action="closeEditor">Mégse</button>
+      <button class="save-amber" data-action="saveEditor">Hozzáadás</button>
+    </div>`);
+}
+
+function saveManualShiftEditor() {
+  if (!editorState || editorState.type !== 'manual') return;
+
+  const now = Date.now();
+  const start = parseLocalDateTime($('#manualStart')?.value);
+  const end = parseLocalDateTime($('#manualEnd')?.value);
+  if (!start || !end) {
+    setEditorError('Adj meg érvényes kezdő és záró időpontot.');
+    return;
+  }
+  if (end.getTime() <= start.getTime()) {
+    setEditorError('A műszak vége legyen későbbi a kezdeténél.');
+    return;
+  }
+  if (end.getTime() > now) {
+    setEditorError('A műszak vége nem lehet jövőbeli.');
+    return;
+  }
+
+  const payoutText = ($('#manualPayout')?.value || '').trim();
+  const payout = parsePayoutValue(payoutText);
+  if (payoutText && payout === null) {
+    setEditorError('A bevétel csak szám lehet (Ft).');
+    return;
+  }
+
+  const distanceRaw = ($('#manualDistance')?.value || '').trim();
+  let distanceMeters = 0;
+  if (distanceRaw) {
+    const normalized = distanceRaw.replace(/km/gi, '').replace(/\s/g, '').replace(',', '.');
+    const km = Number(normalized);
+    if (!Number.isFinite(km) || km < 0) {
+      setEditorError('A megtett táv csak nem negatív szám lehet (km).');
+      return;
+    }
+    distanceMeters = Math.min(km, 10000) * 1000;
+  }
+
+  const dropsRaw = ($('#manualDrops')?.value || '').trim();
+  let drops = 0;
+  if (dropsRaw) {
+    const digits = dropsRaw.replace(/[^0-9]/g, '');
+    if (!digits) {
+      setEditorError('A leadásszám csak nem negatív egész szám lehet.');
+      return;
+    }
+    drops = Math.min(Number(digits), 9999);
+  }
+
+  const shift = {
+    id: uid(),
+    start,
+    end,
+    distanceMeters,
+    payout: payout ?? null,
+    manualDropCount: drops > 0 ? drops : null,
+    manual: true,
+    startCoord: null,
+    track: [],
+    jumpFlags: [],
+    events: []
+  };
+
+  state.shifts.push(shift);
+  state.shifts.sort((a, b) => b.start - a.start);
+  closeEditor();
+  renderAll();
+  showToast('Kimaradt műszak hozzáadva');
+}
+
+function saveEditor() {
+  if (!editorState) return;
+  if (editorState.type === 'event') saveEventEditor();
+  else if (editorState.type === 'shiftTime') saveShiftTimeEditor();
+  else if (editorState.type === 'manual') saveManualShiftEditor();
 }
 
 /* ---------- toast ---------- */
@@ -5130,7 +5800,7 @@ function addEvent(kind) {
     return;
   }
 
-  if (kind === 'dropoff' && dropCount(state.active) >= pickupCount(state.active)) {
+  if (kind === 'dropoff' && eventDropCount(state.active) >= pickupCount(state.active)) {
     showToast('Nincs felvett rendelés – előbb vidd fel a rendelést');
     return;
   }
@@ -5148,6 +5818,39 @@ function addEvent(kind) {
   renderStats();
   renderSettings();
   showToast(kind === 'pickup' ? 'Felvétel rögzítve' : 'Leadás rögzítve');
+}
+
+function undoLastEvent() {
+  const shift = state.active;
+  if (!shift || !shift.events.length) return;
+
+  let latestIndex = 0;
+  shift.events.forEach((event, index) => {
+    const latest = shift.events[latestIndex];
+    const eventTime = event.time.getTime();
+    const latestTime = latest.time.getTime();
+    if (eventTime > latestTime || (eventTime === latestTime && index > latestIndex)) {
+      latestIndex = index;
+    }
+  });
+
+  const remaining = shift.events.filter((_, index) => index !== latestIndex);
+  const remainingPickups = remaining.filter(event => event.kind === 'pickup').length;
+  const remainingDrops = remaining.filter(event => event.kind === 'dropoff').length;
+  if (remainingPickups < remainingDrops) {
+    showToast('Nincs visszavonható esemény');
+    return;
+  }
+
+  const [removed] = shift.events.splice(latestIndex, 1);
+  haptic();
+  renderStatus();
+  renderAction();
+  renderPins();
+  renderRoute();
+  renderHistory();
+  renderStats();
+  showToast(removed.kind === 'pickup' ? 'Felvétel visszavonva' : 'Leadás visszavonva');
 }
 
 function confirmStop() {
@@ -5695,6 +6398,12 @@ document.addEventListener('click', event => {
       break;
     case 'pickup': addEvent('pickup'); break;
     case 'dropoff': addEvent('dropoff'); break;
+    case 'undoEvent': undoLastEvent(); break;
+    case 'editEvent': openEventEditor(button.dataset.eventId); break;
+    case 'editShiftTime': openShiftTimeEditor(); break;
+    case 'newManualShift': openManualShiftEditor(); break;
+    case 'closeEditor': closeEditor(); break;
+    case 'saveEditor': saveEditor(); break;
     case 'recenter': recenterMap(); break;
     case 'zoomIn': zoomBy(0.8); break;
     case 'zoomOut': zoomBy(-0.8); break;
@@ -5732,11 +6441,17 @@ document.addEventListener('click', event => {
       renderSettings();
       break;
     case 'mockSignIn': {
+      // Sign in with Apple is not configured yet: show the same unavailable
+      // popup as the native app instead of pretending it succeeded.
+      if (button.dataset.provider === 'apple') {
+        $('#appleUnavailableDialog').classList.add('show');
+        break;
+      }
       // The preview has no real provider behind these buttons: say so instead
       // of implying that any provider login succeeds instantly (#39). The
       // e-mail form's validation is deliberately skipped – a provider login
       // does not use it.
-      const provider = button.dataset.provider === 'google' ? 'Google' : 'Apple';
+      const provider = 'Google';
       mockProvider = provider;
       localStorage.setItem('ds-mock-provider', provider);
       localStorage.setItem('ds-mock-email', mockEmail());
@@ -5744,6 +6459,7 @@ document.addEventListener('click', event => {
       completeMockSignIn();
       break;
     }
+    case 'closeAppleUnavailable': $('#appleUnavailableDialog').classList.remove('show'); break;
     case 'mockEmailAuth': mockEmailAuth(); break;
     case 'toggleMockSignUp':
       mockSignUp = !mockSignUp;
@@ -5801,8 +6517,14 @@ document.addEventListener('click', event => {
 $('#resetDialog').addEventListener('click', event => {
   if (event.target.id === 'resetDialog') event.currentTarget.classList.remove('show');
 });
+$('#editorDialog').addEventListener('click', event => {
+  if (event.target.id === 'editorDialog') closeEditor();
+});
 $('#deleteDialog').addEventListener('click', event => {
   if (event.target.id === 'deleteDialog') event.currentTarget.classList.remove('show');
+});
+$('#appleUnavailableDialog').addEventListener('click', event => {
+  if (event.target.id === 'appleUnavailableDialog') event.currentTarget.classList.remove('show');
 });
 $('#deleteAccountDialog').addEventListener('click', event => {
   if (event.target.id === 'deleteAccountDialog') event.currentTarget.classList.remove('show');
@@ -5855,6 +6577,21 @@ document.addEventListener('input', event => {
     const value = event.target.value;
     clearTimeout(restaurantCommitTimers.get(id));
     restaurantCommitTimers.set(id, setTimeout(() => setEventRestaurant(id, value), 700));
+  }
+  if (event.target.id === 'editEventLat' || event.target.id === 'editEventLng') {
+    if (!editorState || editorState.type !== 'event') return;
+    const latText = $('#editEventLat')?.value ?? '';
+    const lngText = $('#editEventLng')?.value ?? '';
+    if (!latText.trim() || !lngText.trim()) return;
+    const lat = Number(latText);
+    const lng = Number(lngText);
+    if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+      editorState.lat = lat;
+      editorState.lng = lng;
+      if (editorMarker) editorMarker.setLngLat([lng, lat]);
+      if (editorMap) editorMap.easeTo({ center: [lng, lat], duration: 250 });
+    }
+    setEditorError(null);
   }
 });
 

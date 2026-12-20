@@ -6,9 +6,11 @@ dolgokat kell egyszer beállítani.
 
 ## 1. Migráció alkalmazása
 
-A séma:
+A migrációk (`supabase/migrations/`):
 
-`supabase/migrations/20261212000000_create_shifts.sql`
+- `20261212000000_create_shifts.sql` – tábla, indexek, `updated_at` trigger, RLS, grantek,
+- `20261220000000_add_manual_drop_count.sql` – kézzel felvett műszakok leadásszáma (`manual_drop_count`) és nem-negatív constraint,
+- `20261220000100_harden_shifts_privileges.sql` – least-privilege grantek (`authenticated`: csak SELECT/INSERT/UPDATE/DELETE, `anon`: semmi) és a trigger függvény search_path/EXECUTE hardening.
 
 Két lehetőség:
 

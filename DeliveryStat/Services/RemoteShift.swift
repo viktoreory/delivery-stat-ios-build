@@ -15,6 +15,7 @@ struct RemoteShift: Codable, Identifiable, Hashable {
     var startLon: Double?
     var distanceMeters: Double
     var payout: Int?
+    var manualDropCount: Int?
     var events: [OrderEvent]
     var route: [TrackPoint]?
     var routePoints: Int
@@ -30,6 +31,7 @@ struct RemoteShift: Codable, Identifiable, Hashable {
         case startLon = "start_lon"
         case distanceMeters = "distance_meters"
         case payout
+        case manualDropCount = "manual_drop_count"
         case events
         case route
         case routePoints = "route_points"
@@ -46,6 +48,7 @@ struct RemoteShift: Codable, Identifiable, Hashable {
         startLon = shift.startLongitude
         distanceMeters = shift.distanceMeters
         payout = shift.payout
+        manualDropCount = shift.manualDropCount
         events = shift.events
         route = shift.points
         routePoints = shift.points.count
@@ -63,6 +66,7 @@ struct RemoteShift: Codable, Identifiable, Hashable {
         startLon = try container.decodeIfPresent(Double.self, forKey: .startLon)
         distanceMeters = try container.decodeIfPresent(Double.self, forKey: .distanceMeters) ?? 0
         payout = try container.decodeIfPresent(Int.self, forKey: .payout)
+        manualDropCount = try container.decodeIfPresent(Int.self, forKey: .manualDropCount)
         events = try container.decodeIfPresent([OrderEvent].self, forKey: .events) ?? []
         route = try container.decodeIfPresent([TrackPoint].self, forKey: .route)
         routePoints = try container.decodeIfPresent(Int.self, forKey: .routePoints) ?? (route?.count ?? 0)
@@ -81,6 +85,7 @@ struct RemoteShift: Codable, Identifiable, Hashable {
             events: events,
             distanceMeters: distanceMeters,
             payout: payout,
+            manualDropCount: manualDropCount,
             updatedAt: updatedAt ?? endedAt ?? startedAt
         )
         value.updatedAt = updatedAt ?? endedAt ?? startedAt
