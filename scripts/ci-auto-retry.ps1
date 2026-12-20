@@ -13,10 +13,11 @@
 # The rotation index is kept in %TEMP%\deliverystat-ci-runner.txt.
 #
 # Usage:
-#   pwsh -NoProfile -File scripts/ci-auto-retry.ps1
+#   pwsh -NoProfile -File scripts/ci-auto-retry.ps1 [-Ref <branch>]
 param(
     [string]$Repo = "viktoreory/delivery-stat-ios-build",
     [string]$Workflow = "ios-ci.yml",
+    [string]$Ref = "main",
     [int]$QueueSwitchSeconds = 300
 )
 
@@ -34,7 +35,7 @@ if (Test-Path $stateFile) {
 }
 $current = $labels[$index]
 
-$raw = gh run list --repo $Repo --workflow $Workflow --event workflow_dispatch --limit 1 --json databaseId,status,conclusion,createdAt 2>$null
+$raw = gh run list --repo $Repo --workflow $Workflow --event workflow_dispatch --branch $Ref --limit 1 --json databaseId,status,conclusion,createdAt 2>$null
 if (-not $raw) { Write-Output "no workflow_dispatch run found"; exit 0 }
 $run = @($raw | ConvertFrom-Json)[0]
 
@@ -90,5 +91,5 @@ if ($run.status -ne "completed") {
     Start-Sleep -Seconds 3
 }
 
-gh workflow run $Workflow --repo $Repo --ref main -f "runner=$next"
+gh workflow run $Workflow --repo $Repo --ref $Ref -f "runner=$next"
 Set-Content -Path $stateFile -Value $nextIndex -Encoding utf8

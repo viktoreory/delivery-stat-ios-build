@@ -170,6 +170,10 @@ struct Shift: Codable, Identifiable, Hashable {
     /// The amount the user earned during this shift, entered individually.
     /// `nil` means it has not been filled in yet.
     var payout: Int?
+    /// Drop-offs entered by hand for a missed shift added manually. Kept
+    /// separate from `events` so it never affects the recorded order invariant,
+    /// while `dropCount` includes it for the statistics.
+    var manualDropCount: Int?
     /// Last local modification used by the sync merge (LWW). Optional so
     /// stores written by older versions keep decoding; the decoder falls back
     /// to `endDate ?? startDate`.
@@ -185,6 +189,7 @@ struct Shift: Codable, Identifiable, Hashable {
         events: [OrderEvent] = [],
         distanceMeters: Double = 0,
         payout: Int? = nil,
+        manualDropCount: Int? = nil,
         updatedAt: Date? = nil
     ) {
         self.id = id
@@ -196,6 +201,7 @@ struct Shift: Codable, Identifiable, Hashable {
         self.events = events
         self.distanceMeters = distanceMeters
         self.payout = payout
+        self.manualDropCount = manualDropCount
         self.updatedAt = updatedAt
     }
 
@@ -209,6 +215,7 @@ struct Shift: Codable, Identifiable, Hashable {
         case events
         case distanceMeters
         case payout
+        case manualDropCount
         case updatedAt
         /// Legacy stores saved a fixed per-drop fee. Kept only for decoding so
         /// old shifts migrate to a single payout value instead of being lost.
@@ -239,6 +246,9 @@ struct Shift: Codable, Identifiable, Hashable {
             payout = nil
         }
 
+        let storedManualDrops = try container.decodeIfPresent(Int.self, forKey: .manualDropCount)
+        manualDropCount = storedManualDrops.map { max(0, $0) }
+
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt)
             ?? endDate
             ?? startDate
@@ -255,6 +265,7 @@ struct Shift: Codable, Identifiable, Hashable {
         try container.encode(events, forKey: .events)
         try container.encode(distanceMeters, forKey: .distanceMeters)
         try container.encodeIfPresent(payout, forKey: .payout)
+        try container.encodeIfPresent(manualDropCount, forKey: .manualDropCount)
         try container.encodeIfPresent(updatedAt, forKey: .updatedAt)
     }
 
@@ -270,21 +281,33 @@ struct Shift: Codable, Identifiable, Hashable {
         }
     }
 
-    /// Only completed drop-offs are counted. Pickups are map pins only.
-    var dropCount: Int {
+    /// Drop-offs recorded as order events. Pickups are map pins only.
+    /// The `pickupCount >= eventDropCount` invariant is checked against this
+    /// value; manually entered drops of a missed shift are not part of the
+    /// recorded order sequence.
+    var eventDropCount: Int {
         events.reduce(into: 0) { count, event in
             if event.kind == .dropoff { count += 1 }
         }
     }
 
+    /// Drop-offs entered by hand for a manually added shift.
+    var manualDrops: Int { max(0, manualDropCount ?? 0) }
+
+    /// Every completed drop-off: recorded drop-off events plus the manually
+    /// entered count of a missed shift. This is what the statistics display.
+    var dropCount: Int {
+        eventDropCount + manualDrops
+    }
+
     /// Pickups that have not been delivered yet. A drop-off is only valid when
-    /// this is positive: `pickupCount >= dropCount >= 0`.
+    /// this is positive: `pickupCount >= eventDropCount >= 0`.
     var pendingDropCount: Int {
-        max(0, pickupCount - dropCount)
+        max(0, pickupCount - eventDropCount)
     }
 
     var canDropoff: Bool {
-        dropCount < pickupCount
+        eventDropCount < pickupCount
     }
 
     /// Whether the user has entered an amount for this shift.

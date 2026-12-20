@@ -248,6 +248,225 @@ enum ShiftEngine {
         return trimmed.isEmpty ? nil : trimmed
     }
 
+    /// Removes the most recently recorded order event from the active shift.
+    /// Works for events recorded in the app, the widget or the Live Activity:
+    /// callers only have to merge the shared store into memory first.
+    /// Returns the removed event, or nil when there was nothing to undo or
+    /// removing it would break `pickupCount >= eventDropCount`.
+    @discardableResult
+    static func undoLastEvent(
+        state: inout SharedState,
+        date: Date = Date()
+    ) -> OrderEvent? {
+        guard var shift = state.activeShift,
+              let index = latestEventIndex(in: shift.events) else {
+            return nil
+        }
+
+        var events = shift.events
+        let removed = events.remove(at: index)
+
+        let remainingPickups = events.reduce(into: 0) { count, event in
+            if event.kind == .pickup { count += 1 }
+        }
+        let remainingDropoffs = events.reduce(into: 0) { count, event in
+            if event.kind == .dropoff { count += 1 }
+        }
+        guard remainingPickups >= remainingDropoffs else { return nil }
+
+        shift.events = events
+        shift.updatedAt = date
+        state.activeShift = shift
+        state.changeToken += 1
+        return removed
+    }
+
+    private static func latestEventIndex(in events: [OrderEvent]) -> Int? {
+        events.indices.max { lhs, rhs in
+            let left = events[lhs]
+            let right = events[rhs]
+            if left.timestamp == right.timestamp { return lhs < rhs }
+            return left.timestamp < right.timestamp
+        }
+    }
+
+    /// Edits the timestamp and/or coordinate of a recorded order event in an
+    /// active or closed shift. The new timestamp must stay within the shift
+    /// interval and the events are kept in chronological order afterwards.
+    /// Returns false when the event is missing, a value is invalid or nothing
+    /// changed (so an unchanged form does not bump `updatedAt` or the token).
+    @discardableResult
+    static func updateEvent(
+        eventID: UUID,
+        timestamp: Date? = nil,
+        coordinate: Coordinate? = nil,
+        state: inout SharedState
+    ) -> Bool {
+        if var active = state.activeShift,
+           let index = active.events.firstIndex(where: { $0.id == eventID }) {
+            var event = active.events[index]
+            guard applyEventChanges(
+                &event,
+                timestamp: timestamp,
+                coordinate: coordinate,
+                shiftStart: active.startDate,
+                shiftEnd: active.endDate
+            ) else {
+                return false
+            }
+            active.events[index] = event
+            active.events.sort { $0.timestamp < $1.timestamp }
+            active.updatedAt = Date()
+            state.activeShift = active
+            state.changeToken += 1
+            return true
+        }
+
+        for shiftIndex in state.shifts.indices {
+            guard let eventIndex = state.shifts[shiftIndex].events
+                .firstIndex(where: { $0.id == eventID }) else {
+                continue
+            }
+
+            var event = state.shifts[shiftIndex].events[eventIndex]
+            guard applyEventChanges(
+                &event,
+                timestamp: timestamp,
+                coordinate: coordinate,
+                shiftStart: state.shifts[shiftIndex].startDate,
+                shiftEnd: state.shifts[shiftIndex].endDate
+            ) else {
+                return false
+            }
+            state.shifts[shiftIndex].events[eventIndex] = event
+            state.shifts[shiftIndex].events.sort { $0.timestamp < $1.timestamp }
+            state.shifts[shiftIndex].updatedAt = Date()
+            state.changeToken += 1
+            return true
+        }
+
+        return false
+    }
+
+    private static func applyEventChanges(
+        _ event: inout OrderEvent,
+        timestamp: Date?,
+        coordinate: Coordinate?,
+        shiftStart: Date,
+        shiftEnd: Date?
+    ) -> Bool {
+        var updated = event
+
+        if let timestamp {
+            let latestAllowed = shiftEnd ?? Date()
+            guard timestamp >= shiftStart, timestamp <= latestAllowed else { return false }
+            updated.timestamp = timestamp
+        }
+
+        if let coordinate {
+            guard coordinate.latitude.isFinite,
+                  coordinate.longitude.isFinite,
+                  abs(coordinate.latitude) <= 90,
+                  abs(coordinate.longitude) <= 180 else {
+                return false
+            }
+            updated.latitude = coordinate.latitude
+            updated.longitude = coordinate.longitude
+        }
+
+        guard updated.timestamp != event.timestamp
+            || updated.latitude != event.latitude
+            || updated.longitude != event.longitude else {
+            return false
+        }
+
+        event = updated
+        return true
+    }
+
+    /// Moves the start and/or end of a shift. Recorded events must stay inside
+    /// the interval, and a closed shift cannot end before it starts. The active
+    /// shift's end is never edited here (it is closed by `stopShift`).
+    @discardableResult
+    static func setShiftInterval(
+        shiftID: UUID,
+        start: Date,
+        end: Date?,
+        state: inout SharedState,
+        date: Date = Date()
+    ) -> Bool {
+        if var active = state.activeShift, active.id == shiftID {
+            guard start <= date else { return false }
+            if let firstEvent = active.events.map(\.timestamp).min(), start > firstEvent {
+                return false
+            }
+            guard start != active.startDate else { return false }
+            active.startDate = start
+            active.updatedAt = date
+            state.activeShift = active
+            state.changeToken += 1
+            return true
+        }
+
+        guard let index = state.shifts.firstIndex(where: { $0.id == shiftID }) else {
+            return false
+        }
+        guard let end else { return false }
+        guard start < end, end <= date else { return false }
+
+        let current = state.shifts[index]
+        if let earliest = current.events.map(\.timestamp).min(), start > earliest {
+            return false
+        }
+        if let latest = current.events.map(\.timestamp).max(), end < latest {
+            return false
+        }
+        guard start != current.startDate || end != current.endDate else { return false }
+
+        state.shifts[index].startDate = start
+        state.shifts[index].endDate = end
+        state.shifts[index].updatedAt = date
+        state.changeToken += 1
+        return true
+    }
+
+    static let maximumManualDropCount = 9_999
+
+    /// Adds a closed shift that was not tracked (for example the app was not
+    /// running). It has no route or events; the interval, payout, distance and
+    /// drop-off count are entered by hand.
+    @discardableResult
+    static func addManualShift(
+        start: Date,
+        end: Date,
+        payout: Int? = nil,
+        distanceMeters: Double = 0,
+        manualDropCount: Int? = nil,
+        state: inout SharedState,
+        date: Date = Date()
+    ) -> Shift? {
+        guard start < end, end <= date else { return nil }
+
+        let clampedPayout = payout.map { min(max($0, 0), Payout.maximumValue) }
+        let clampedDistance = distanceMeters.isFinite ? max(0, distanceMeters) : 0
+        let drops = manualDropCount.map { min(max($0, 0), maximumManualDropCount) }
+        let storedDrops = (drops ?? 0) > 0 ? drops : nil
+
+        let shift = Shift(
+            startDate: start,
+            endDate: end,
+            distanceMeters: clampedDistance,
+            payout: clampedPayout,
+            manualDropCount: storedDrops,
+            updatedAt: date
+        )
+
+        state.shifts.append(shift)
+        state.shifts.sort { $0.startDate > $1.startDate }
+        state.changeToken += 1
+        return shift
+    }
+
     static func deleteShift(id: UUID, state: inout SharedState) {
         if state.activeShift?.id == id {
             state.activeShift = nil
