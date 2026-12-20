@@ -24,6 +24,7 @@ struct AuthView: View {
     @State private var errorMessage: String?
     @State private var showOfflineWarning = false
     @State private var showForgotPassword = false
+    @State private var showAppleUnavailableAlert = false
     @State private var failedAttempts = 0
     @State private var cooldownRemaining = 0
     @State private var cooldownTask: Task<Void, Never>?
@@ -49,6 +50,10 @@ struct AuthView: View {
     private let forgotColor = Color(hex: 0x6F786A)
 
     private var isConfigured: Bool { accountStore.isConfigured }
+
+    /// Flip to true once the Apple Developer "Sign in with Apple" capability is
+    /// enabled and the Supabase Apple provider is configured again.
+    private static let isAppleSignInAvailable = false
 
     private var isGoogleConfigured: Bool { SupabaseConfig.isGoogleConfigured }
 
@@ -194,6 +199,11 @@ struct AuthView: View {
         }
         .sheet(isPresented: $showForgotPassword) {
             ForgotPasswordSheet()
+        }
+        .alert("Az Apple bejelentkezés jelenleg nem elérhető", isPresented: $showAppleUnavailableAlert) {
+            Button("Rendben", role: .cancel) {}
+        } message: {
+            Text("Ez a funkció egyelőre nem használható. Használj emailes vagy Google bejelentkezést.")
         }
         .onChange(of: accountStore.isSignedIn) { _, isSignedIn in
             if isSignedIn {
@@ -644,6 +654,15 @@ struct AuthView: View {
 
     @MainActor
     private func signInWithApple() {
+        // Sign in with Apple is not configured yet (Apple Developer capability
+        // and the Supabase Apple provider are off). Keep the button tappable,
+        // but only explain that the feature is unavailable instead of starting
+        // a flow that would fail.
+        guard Self.isAppleSignInAvailable else {
+            showAppleUnavailableAlert = true
+            return
+        }
+
         guard isConfigured, !isBusy else { return }
 
         isBusy = true

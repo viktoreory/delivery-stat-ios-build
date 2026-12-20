@@ -19,9 +19,10 @@ dSYMs/
 AuthKey_*.p8
 .env
 
-# Local app configuration — Supabase / Google / hCaptcha keys
+# Local app configuration - Supabase / Google / hCaptcha keys
 Config/Secrets.xcconfig
 Secrets.xcconfig
+supabase/.temp/
 
 # macOS
 .DS_Store

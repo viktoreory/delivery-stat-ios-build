@@ -527,16 +527,39 @@ struct MapView: View {
 
     // MARK: Actions
 
+    private var undoButtonVisible: Bool {
+        appState.state.activeShift?.events.isEmpty == false
+    }
+
     @ViewBuilder
     private var actionArea: some View {
         VStack(spacing: 10) {
-            if shift != nil {
+            if let shift = shift {
+                if !shift.events.isEmpty {
+                    Button {
+                        appState.undoLastEvent()
+                    } label: {
+                        Label("Utolsó visszavonása", systemImage: "arrow.uturn.backward")
+                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                            .foregroundStyle(AppTheme.textPrimary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(GlassBackground(cornerRadius: 14, tint: AppTheme.amber))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(AppTheme.amber.opacity(0.30), lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Utolsó esemény visszavonása")
+                }
+
                 HStack(spacing: 10) {
                     PinActionButton(kind: .pickup) {
                         appState.addOrder(.pickup)
                     }
 
-                    PinActionButton(kind: .dropoff, isEnabled: shift?.canDropoff ?? false) {
+                    PinActionButton(kind: .dropoff, isEnabled: shift.canDropoff) {
                         appState.addOrder(.dropoff)
                     }
                 }
@@ -578,7 +601,7 @@ struct MapView: View {
                 .padding(.horizontal, 18)
                 .padding(.vertical, 11)
                 .glassSurface(cornerRadius: 16, tint: AppTheme.green)
-                .padding(.bottom, (appState.isDevMode ? 340 : 196) + AppLayout.floatingTabBarClearance)
+                .padding(.bottom, (appState.isDevMode ? 340 : 196) + (undoButtonVisible ? 52 : 0) + AppLayout.floatingTabBarClearance)
         }
         .allowsHitTesting(false)
         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -1656,6 +1679,7 @@ struct ShiftRouteMap: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: callout?.id)
         .onAppear {
             position = .region(Self.region(points: points, events: events))
+            routeSnapper.simplifiesSegments = true
             routeSnapper.update(points: points)
         }
         .onChange(of: points) { _, newPoints in
