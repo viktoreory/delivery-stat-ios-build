@@ -441,4 +441,526 @@ final class ShiftEngineTests: XCTestCase {
             LiveActivitySupport.isSupported(plugInURLs: [other], activitiesEnabled: true)
         )
     }
+
+    // MARK: Undo last event
+
+    func testUndoLastEventRemovesOnlyTheLatestEvent() {
+        var state = SharedState()
+        let start = Date().addingTimeInterval(-600)
+        let coordinate = Coordinate(latitude: 47.4979, longitude: 19.0402)
+        ShiftEngine.startShift(state: &state, at: coordinate, date: start)
+
+        let pickup = ShiftEngine.addEvent(
+            state: &state,
+            kind: .pickup,
+            at: coordinate,
+            date: start.addingTimeInterval(60)
+        )
+        let dropoff = ShiftEngine.addEvent(
+            state: &state,
+            kind: .dropoff,
+            at: coordinate,
+            date: start.addingTimeInterval(120)
+        )
+        let tokenBefore = state.changeToken
+
+        let removed = ShiftEngine.undoLastEvent(state: &state)
+
+        XCTAssertEqual(removed?.id, dropoff?.id)
+        XCTAssertEqual(state.activeShift?.events.map(\.id) ?? [], [pickup?.id].compactMap { $0 })
+        XCTAssertEqual(state.activeShift?.dropCount, 0)
+        XCTAssertEqual(state.activeShift?.pendingDropCount, 1)
+        XCTAssertTrue(state.activeShift?.canDropoff ?? false)
+        XCTAssertEqual(state.changeToken, tokenBefore + 1)
+    }
+
+    func testUndoLastEventReturnsNilWhenThereIsNothingToUndo() {
+        var state = SharedState()
+        let tokenBefore = state.changeToken
+        XCTAssertNil(ShiftEngine.undoLastEvent(state: &state))
+        XCTAssertEqual(state.changeToken, tokenBefore)
+
+        ShiftEngine.startShift(state: &state, at: Coordinate(latitude: 47.5, longitude: 19.04))
+        let tokenAfterStart = state.changeToken
+        XCTAssertNil(ShiftEngine.undoLastEvent(state: &state))
+        XCTAssertEqual(state.changeToken, tokenAfterStart)
+    }
+
+    func testUndoLastEventRejectsRemovalThatWouldBreakTheOrderInvariant() {
+        var state = SharedState()
+        let start = Date().addingTimeInterval(-3600)
+        let coordinate = Coordinate(latitude: 47.5, longitude: 19.04)
+        ShiftEngine.startShift(state: &state, at: coordinate, date: start)
+
+        _ = ShiftEngine.addEvent(state: &state, kind: .pickup, at: coordinate, date: start.addingTimeInterval(60))
+        let secondPickup = ShiftEngine.addEvent(
+            state: &state,
+            kind: .pickup,
+            at: coordinate,
+            date: start.addingTimeInterval(120)
+        )
+        _ = ShiftEngine.addEvent(state: &state, kind: .dropoff, at: coordinate, date: start.addingTimeInterval(180))
+        _ = ShiftEngine.addEvent(state: &state, kind: .dropoff, at: coordinate, date: start.addingTimeInterval(240))
+
+        // Move the second pickup to the end of the timeline: removing it would
+        // leave one pickup and two drop-offs, which breaks the invariant.
+        XCTAssertTrue(
+            ShiftEngine.updateEvent(
+                eventID: secondPickup?.id ?? UUID(),
+                timestamp: start.addingTimeInterval(500),
+                state: &state
+            )
+        )
+        XCTAssertEqual(state.activeShift?.events.last?.id, secondPickup?.id)
+        let tokenBefore = state.changeToken
+
+        XCTAssertNil(ShiftEngine.undoLastEvent(state: &state))
+        XCTAssertEqual(state.activeShift?.events.count, 4)
+        XCTAssertEqual(state.changeToken, tokenBefore)
+    }
+
+    // MARK: Event editing
+
+    func testUpdateEventChangesTimeAndCoordinateAndKeepsOrderSorted() {
+        var state = SharedState()
+        let start = Date().addingTimeInterval(-3600)
+        let coordinate = Coordinate(latitude: 47.4979, longitude: 19.0402)
+        ShiftEngine.startShift(state: &state, at: coordinate, date: start)
+
+        let first = ShiftEngine.addEvent(
+            state: &state,
+            kind: .pickup,
+            at: coordinate,
+            date: start.addingTimeInterval(60)
+        )
+        let second = ShiftEngine.addEvent(
+            state: &state,
+            kind: .dropoff,
+            at: coordinate,
+            date: start.addingTimeInterval(120)
+        )
+
+        let moved = Coordinate(latitude: 47.51, longitude: 19.06)
+        let newTime = start.addingTimeInterval(900)
+        XCTAssertTrue(
+            ShiftEngine.updateEvent(
+                eventID: first?.id ?? UUID(),
+                timestamp: newTime,
+                coordinate: moved,
+                state: &state
+            )
+        )
+
+        let updated = state.activeShift?.events.first { $0.id == first?.id }
+        XCTAssertEqual(updated?.latitude, moved.latitude)
+        XCTAssertEqual(updated?.longitude, moved.longitude)
+        XCTAssertEqual(updated?.timestamp, newTime)
+        XCTAssertEqual(state.activeShift?.events.last?.id, first?.id)
+        XCTAssertEqual(state.activeShift?.events.first?.id, second?.id)
+    }
+
+    func testUpdateEventRejectsTimestampsOutsideTheShift() {
+        var state = SharedState()
+        let start = Date().addingTimeInterval(-3600)
+        let coordinate = Coordinate(latitude: 47.5, longitude: 19.04)
+        ShiftEngine.startShift(state: &state, at: coordinate, date: start)
+        let event = ShiftEngine.addEvent(
+            state: &state,
+            kind: .pickup,
+            at: coordinate,
+            date: start.addingTimeInterval(60)
+        )
+        let tokenBefore = state.changeToken
+
+        XCTAssertFalse(
+            ShiftEngine.updateEvent(
+                eventID: event?.id ?? UUID(),
+                timestamp: start.addingTimeInterval(-1),
+                state: &state
+            )
+        )
+        XCTAssertFalse(
+            ShiftEngine.updateEvent(
+                eventID: event?.id ?? UUID(),
+                timestamp: Date().addingTimeInterval(120),
+                state: &state
+            )
+        )
+        XCTAssertEqual(state.changeToken, tokenBefore)
+        XCTAssertEqual(state.activeShift?.events.first?.timestamp, event?.timestamp)
+    }
+
+    func testUpdateEventNoOpDoesNotBumpTheChangeToken() {
+        var state = SharedState()
+        let start = Date().addingTimeInterval(-3600)
+        let coordinate = Coordinate(latitude: 47.5, longitude: 19.04)
+        ShiftEngine.startShift(state: &state, at: coordinate, date: start)
+        let event = ShiftEngine.addEvent(
+            state: &state,
+            kind: .pickup,
+            at: coordinate,
+            date: start.addingTimeInterval(60)
+        )
+        let tokenBefore = state.changeToken
+
+        XCTAssertFalse(
+            ShiftEngine.updateEvent(
+                eventID: event?.id ?? UUID(),
+                timestamp: event?.timestamp,
+                coordinate: event?.coordinate,
+                state: &state
+            )
+        )
+        XCTAssertEqual(state.changeToken, tokenBefore)
+    }
+
+    func testUpdateEventWorksOnAClosedShift() {
+        var state = SharedState()
+        let now = Date()
+        let start = now.addingTimeInterval(-7200)
+        let coordinate = Coordinate(latitude: 47.5, longitude: 19.04)
+        ShiftEngine.startShift(state: &state, at: coordinate, date: start)
+        let event = ShiftEngine.addEvent(
+            state: &state,
+            kind: .pickup,
+            at: coordinate,
+            date: start.addingTimeInterval(600)
+        )
+        let closed = ShiftEngine.stopShift(state: &state, at: now.addingTimeInterval(-3600))
+        let shiftID = closed?.id ?? UUID()
+        let tokenBefore = state.changeToken
+        let moved = Coordinate(latitude: 47.52, longitude: 19.08)
+
+        XCTAssertTrue(
+            ShiftEngine.updateEvent(
+                eventID: event?.id ?? UUID(),
+                timestamp: start.addingTimeInterval(1200),
+                coordinate: moved,
+                state: &state
+            )
+        )
+
+        let updated = state.shifts.first { $0.id == shiftID }?.events.first { $0.id == event?.id }
+        XCTAssertEqual(updated?.timestamp, start.addingTimeInterval(1200))
+        XCTAssertEqual(updated?.latitude, moved.latitude)
+        XCTAssertEqual(updated?.longitude, moved.longitude)
+        XCTAssertEqual(state.changeToken, tokenBefore + 1)
+
+        // Outside the closed shift interval: rejected.
+        XCTAssertFalse(
+            ShiftEngine.updateEvent(
+                eventID: event?.id ?? UUID(),
+                timestamp: now.addingTimeInterval(60),
+                state: &state
+            )
+        )
+    }
+
+    // MARK: Shift interval editing
+
+    func testSetShiftIntervalUpdatesClosedShiftAndRejectsEventsOutside() {
+        var state = SharedState()
+        let now = Date()
+        let start = now.addingTimeInterval(-7200)
+        let coordinate = Coordinate(latitude: 47.5, longitude: 19.04)
+        ShiftEngine.startShift(state: &state, at: coordinate, date: start)
+        _ = ShiftEngine.addEvent(
+            state: &state,
+            kind: .pickup,
+            at: coordinate,
+            date: start.addingTimeInterval(1800)
+        )
+        let closed = ShiftEngine.stopShift(state: &state, at: now.addingTimeInterval(-3600))
+        let shiftID = closed?.id ?? UUID()
+
+        // Start after the pickup, end before the pickup, end before start.
+        XCTAssertFalse(
+            ShiftEngine.setShiftInterval(
+                shiftID: shiftID,
+                start: now.addingTimeInterval(-4800),
+                end: now.addingTimeInterval(-3600),
+                state: &state,
+                date: now
+            )
+        )
+        XCTAssertFalse(
+            ShiftEngine.setShiftInterval(
+                shiftID: shiftID,
+                start: start,
+                end: now.addingTimeInterval(-6000),
+                state: &state,
+                date: now
+            )
+        )
+        XCTAssertFalse(
+            ShiftEngine.setShiftInterval(
+                shiftID: shiftID,
+                start: start,
+                end: start.addingTimeInterval(-60),
+                state: &state,
+                date: now
+            )
+        )
+
+        let tokenBefore = state.changeToken
+        let newStart = now.addingTimeInterval(-6600)
+        let newEnd = now.addingTimeInterval(-4200)
+        XCTAssertTrue(
+            ShiftEngine.setShiftInterval(
+                shiftID: shiftID,
+                start: newStart,
+                end: newEnd,
+                state: &state,
+                date: now
+            )
+        )
+        XCTAssertEqual(state.shifts.first?.startDate, newStart)
+        XCTAssertEqual(state.shifts.first?.endDate, newEnd)
+        XCTAssertEqual(state.changeToken, tokenBefore + 1)
+
+        // Saving the same interval again is a no-op.
+        XCTAssertFalse(
+            ShiftEngine.setShiftInterval(
+                shiftID: shiftID,
+                start: newStart,
+                end: newEnd,
+                state: &state,
+                date: now
+            )
+        )
+    }
+
+    func testSetShiftIntervalOnActiveShiftOnlyMovesTheStart() {
+        var state = SharedState()
+        let now = Date()
+        let start = now.addingTimeInterval(-3600)
+        let coordinate = Coordinate(latitude: 47.5, longitude: 19.04)
+        ShiftEngine.startShift(state: &state, at: coordinate, date: start)
+        _ = ShiftEngine.addEvent(
+            state: &state,
+            kind: .pickup,
+            at: coordinate,
+            date: start.addingTimeInterval(600)
+        )
+        let shiftID = state.activeShift?.id ?? UUID()
+
+        // Start after the first event: rejected.
+        XCTAssertFalse(
+            ShiftEngine.setShiftInterval(
+                shiftID: shiftID,
+                start: start.addingTimeInterval(900),
+                end: nil,
+                state: &state,
+                date: now
+            )
+        )
+        // Future start: rejected.
+        XCTAssertFalse(
+            ShiftEngine.setShiftInterval(
+                shiftID: shiftID,
+                start: now.addingTimeInterval(60),
+                end: nil,
+                state: &state,
+                date: now
+            )
+        )
+
+        let tokenBefore = state.changeToken
+        XCTAssertTrue(
+            ShiftEngine.setShiftInterval(
+                shiftID: shiftID,
+                start: start.addingTimeInterval(300),
+                end: nil,
+                state: &state,
+                date: now
+            )
+        )
+        XCTAssertEqual(state.activeShift?.startDate, start.addingTimeInterval(300))
+        XCTAssertNil(state.activeShift?.endDate)
+        XCTAssertEqual(state.changeToken, tokenBefore + 1)
+    }
+
+    // MARK: Manual shift
+
+    func testAddManualShiftStoresIntervalPayoutDistanceAndManualDrops() {
+        var state = SharedState()
+        let now = Date()
+        let start = now.addingTimeInterval(-7200)
+        let end = now.addingTimeInterval(-3600)
+
+        let shift = ShiftEngine.addManualShift(
+            start: start,
+            end: end,
+            payout: 12_000,
+            distanceMeters: 25_500,
+            manualDropCount: 7,
+            state: &state,
+            date: now
+        )
+
+        XCTAssertNotNil(shift)
+        XCTAssertEqual(state.shifts.count, 1)
+        XCTAssertEqual(shift?.payout, 12_000)
+        XCTAssertEqual(shift?.distanceMeters, 25_500)
+        XCTAssertEqual(shift?.dropCount, 7)
+        XCTAssertEqual(shift?.eventDropCount, 0)
+        XCTAssertEqual(shift?.pickupCount, 0)
+        XCTAssertEqual(shift?.manualDrops, 7)
+        XCTAssertFalse(shift?.canDropoff ?? true)
+        XCTAssertTrue(shift?.points.isEmpty ?? false)
+        XCTAssertTrue(shift?.events.isEmpty ?? false)
+        XCTAssertEqual(state.changeToken, 1)
+    }
+
+    func testAddManualShiftRejectsInvalidIntervals() {
+        var state = SharedState()
+        let now = Date()
+
+        XCTAssertNil(
+            ShiftEngine.addManualShift(
+                start: now,
+                end: now.addingTimeInterval(-60),
+                state: &state,
+                date: now
+            )
+        )
+        XCTAssertNil(
+            ShiftEngine.addManualShift(
+                start: now,
+                end: now.addingTimeInterval(60),
+                state: &state,
+                date: now
+            )
+        )
+        XCTAssertTrue(state.shifts.isEmpty)
+        XCTAssertEqual(state.changeToken, 0)
+    }
+
+    func testManualDropCountCountsInStatisticsButNotInTheOrderInvariant() {
+        let coordinate = Coordinate(latitude: 47.5, longitude: 19.04)
+        let start = Date().addingTimeInterval(-600)
+        let end = Date()
+        var shift = Shift(startDate: start, endDate: end, manualDropCount: 4)
+        shift.events = [
+            OrderEvent(kind: .pickup, coordinate: coordinate, timestamp: start.addingTimeInterval(60)),
+            OrderEvent(kind: .dropoff, coordinate: coordinate, timestamp: start.addingTimeInterval(120))
+        ]
+
+        XCTAssertEqual(shift.eventDropCount, 1)
+        XCTAssertEqual(shift.manualDrops, 4)
+        XCTAssertEqual(shift.dropCount, 5)
+        XCTAssertEqual(shift.pickupCount, 1)
+        XCTAssertEqual(shift.pendingDropCount, 0)
+        XCTAssertFalse(shift.canDropoff)
+    }
+
+    func testShiftKeepsManualDropCountThroughCodable() throws {
+        let shift = Shift(
+            startDate: Date().addingTimeInterval(-600),
+            endDate: Date(),
+            payout: 1_000,
+            manualDropCount: 5
+        )
+        let data = try JSONEncoder().encode(shift)
+        let decoded = try JSONDecoder().decode(Shift.self, from: data)
+        XCTAssertEqual(decoded.manualDropCount, 5)
+        XCTAssertEqual(decoded.dropCount, 5)
+    }
+
+    func testRemoteShiftRoundTripsManualDropCount() {
+        let shift = Shift(
+            startDate: Date().addingTimeInterval(-600),
+            endDate: Date(),
+            payout: 1_000,
+            manualDropCount: 5
+        )
+        let row = RemoteShift(shift: shift, userID: UUID())
+        XCTAssertEqual(row.manualDropCount, 5)
+        XCTAssertEqual(row.shift.manualDropCount, 5)
+        XCTAssertEqual(row.shift.dropCount, 5)
+    }
+
+    // MARK: Polyline simplification
+
+    func testPolylineSimplificationKeepsEndpointsAndDropsCollinearPoints() {
+        let coordinates = (0...10).map { index in
+            Coordinate(latitude: 47.5, longitude: 19.0 + Double(index) * 0.0001)
+        }
+
+        let simplified = PolylineSimplifier.simplify(coordinates, toleranceMeters: 3)
+
+        XCTAssertEqual(simplified.count, 2)
+        XCTAssertEqual(simplified.first, coordinates.first)
+        XCTAssertEqual(simplified.last, coordinates.last)
+    }
+
+    func testPolylineSimplificationKeepsCornersOutsideTolerance() {
+        let coordinates = [
+            Coordinate(latitude: 47.5, longitude: 19.0),
+            Coordinate(latitude: 47.5, longitude: 19.001),
+            Coordinate(latitude: 47.501, longitude: 19.001),
+            Coordinate(latitude: 47.501, longitude: 19.002)
+        ]
+
+        let simplified = PolylineSimplifier.simplify(coordinates, toleranceMeters: 3)
+
+        XCTAssertEqual(simplified, coordinates)
+    }
+
+    func testPolylineSimplificationLeavesShortRoutesUntouched() {
+        let coordinates = [
+            Coordinate(latitude: 47.5, longitude: 19.0),
+            Coordinate(latitude: 47.5, longitude: 19.0001)
+        ]
+
+        XCTAssertEqual(PolylineSimplifier.simplify(coordinates, toleranceMeters: 3), coordinates)
+        XCTAssertEqual(PolylineSimplifier.simplify([], toleranceMeters: 3), [])
+    }
+
+    func testPolylineSimplificationHonoursMaximumPointsForLongRoutes() {
+        // Tiny (~0.55 m) zigzag bumps along a straight line: a 3 m tolerance
+        // collapses them, but a tighter tolerance keeps many points.
+        var coordinates: [Coordinate] = []
+        for index in 0..<600 {
+            let latitude = 47.5 + (index.isMultiple(of: 2) ? 0.0 : 0.000005)
+            coordinates.append(
+                Coordinate(latitude: latitude, longitude: 19.0 + Double(index) * 0.00002)
+            )
+        }
+
+        let simplified = PolylineSimplifier.simplify(
+            coordinates,
+            toleranceMeters: 0.1,
+            maximumPoints: 20
+        )
+
+        XCTAssertLessThanOrEqual(simplified.count, 20)
+        XCTAssertEqual(simplified.first, coordinates.first)
+        XCTAssertEqual(simplified.last, coordinates.last)
+    }
+
+    @MainActor
+    func testRouteSnapperSimplifiesOnlyWhenEnabled() {
+        let start = Date()
+        let points = (0..<50).map { index in
+            TrackPoint(
+                latitude: 47.5,
+                longitude: 19.0 + Double(index) * 0.00001,
+                timestamp: start.addingTimeInterval(Double(index))
+            )
+        }
+
+        let plain = RouteSnapper()
+        plain.update(points: points)
+        XCTAssertEqual(plain.segments.count, 1)
+        XCTAssertEqual(plain.segments.first?.coordinates.count, 50)
+
+        let simplified = RouteSnapper()
+        simplified.simplifiesSegments = true
+        simplified.update(points: points)
+        XCTAssertEqual(simplified.segments.count, 1)
+        XCTAssertEqual(simplified.segments.first?.coordinates.count, 2)
+        XCTAssertEqual(simplified.segments.first?.coordinates.first?.latitude, 47.5)
+        XCTAssertEqual(simplified.segments.first?.coordinates.last?.longitude, points.last?.longitude)
+    }
 }

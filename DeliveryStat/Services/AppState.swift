@@ -436,6 +436,112 @@ final class AppState: NSObject, ObservableObject {
         }
     }
 
+    /// Undoes the last recorded order event of the active shift. The shared
+    /// store is merged first so an event recorded from the widget or the Live
+    /// Activity is in memory and can be undone too.
+    func undoLastEvent() {
+        guard state.activeShift != nil else { return }
+
+        reloadFromStore()
+        guard state.activeShift != nil else { return }
+
+        guard let removed = ShiftEngine.undoLastEvent(state: &state) else {
+            haptic(.light)
+            showToast("Nincs visszavonható esemény")
+            return
+        }
+
+        persist(force: true)
+        updateLiveActivity(force: true)
+        haptic(.medium)
+        showToast(removed.kind == .pickup ? "Felvétel visszavonva" : "Leadás visszavonva")
+    }
+
+    /// Edits the time and/or position of a recorded order event. Returns false
+    /// when the event is missing, the values are invalid or nothing changed.
+    @discardableResult
+    func updateEvent(
+        eventID: UUID,
+        timestamp: Date? = nil,
+        coordinate: Coordinate? = nil
+    ) -> Bool {
+        let closedShiftID = state.shifts.first {
+            $0.events.contains { $0.id == eventID }
+        }?.id
+
+        guard ShiftEngine.updateEvent(
+            eventID: eventID,
+            timestamp: timestamp,
+            coordinate: coordinate,
+            state: &state
+        ) else {
+            return false
+        }
+
+        persist(force: true)
+        if let closedShiftID {
+            syncShiftChanged?(closedShiftID)
+        } else {
+            updateLiveActivity(force: true)
+        }
+        showToast("Esemény módosítva")
+        return true
+    }
+
+    /// Edits the start and/or end of a shift. Returns false when the new
+    /// interval is invalid, would leave recorded events outside of it, or
+    /// nothing changed.
+    @discardableResult
+    func updateShiftInterval(shiftID: UUID, start: Date, end: Date?) -> Bool {
+        let wasClosed = state.shifts.contains { $0.id == shiftID }
+        guard ShiftEngine.setShiftInterval(
+            shiftID: shiftID,
+            start: start,
+            end: end,
+            state: &state
+        ) else {
+            return false
+        }
+
+        persist(force: true)
+        if wasClosed {
+            syncShiftChanged?(shiftID)
+            showToast("Műszak ideje módosítva")
+        } else {
+            showToast("Műszak kezdete módosítva")
+        }
+        return true
+    }
+
+    /// Adds a missed, closed shift with manually entered values. It joins the
+    /// usual sync queue like any other closed shift.
+    @discardableResult
+    func addManualShift(
+        start: Date,
+        end: Date,
+        payout: Int?,
+        distanceMeters: Double,
+        manualDropCount: Int?
+    ) -> Shift? {
+        guard let shift = ShiftEngine.addManualShift(
+            start: start,
+            end: end,
+            payout: payout,
+            distanceMeters: distanceMeters,
+            manualDropCount: manualDropCount,
+            state: &state
+        ) else {
+            showToast("Ellenőrizd a műszak kezdetét és végét")
+            return nil
+        }
+
+        persist(force: true)
+        syncShiftChanged?(shift.id)
+        haptic(.medium)
+        showToast("Kimaradt műszak hozzáadva")
+        return shift
+    }
+
     private func resolveRestaurantName(for event: OrderEvent) {
         let location = CLLocation(
             latitude: event.coordinate.latitude,
