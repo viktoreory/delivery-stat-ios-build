@@ -88,9 +88,9 @@ Xcode requires macOS. From this Windows PC, see
 [`docs/IOS_BUILD_SHIP.md`](docs/IOS_BUILD_SHIP.md) for the build/sign/install
 options.
 
-Before the first run, complete the Phase 0 setup in
-[`docs/PHASE0_SETUP.md`](docs/PHASE0_SETUP.md): Supabase / Google Cloud /
-hCaptcha configuration and `Config/Secrets.xcconfig`.
+Before the first run, complete the backend setup in
+[`docs/BACKEND_SETUP.md`](docs/BACKEND_SETUP.md): Supabase / Google Cloud /
+Apple / hCaptcha configuration and `Config/Secrets.xcconfig`.
 
 1. Open `DeliveryStat.xcodeproj` in Xcode 16.3 or newer.
 2. Select the **DeliveryStat** target → **Signing & Capabilities**:
@@ -223,9 +223,11 @@ DeliveryStat/
 │   ├── index.html                  # Interactive browser mock
 │   └── districts.js                # Simplified OSM district boundaries
 ├── docs/
+│   ├── BACKEND_SETUP.md            # Supabase / Google / Apple / hCaptcha setup
+│   ├── BUGFIX_PLAN.md              # 2026-12-15 fix plan & log (#1–#41)
 │   ├── BUGS.md                     # Audit findings and their status
+│   ├── IDEAS.md                    # Idea backlog
 │   ├── IOS_BUILD_SHIP.md
-│   ├── PHASE0_SETUP.md
 │   └── SUPABASE_SYNC_DEPLOY.md
 ├── .github/workflows/ios-ci.yml    # build + test, unsigned .ipa for sideload
 └── scripts/                        # Archive, icon, GitHub helpers
