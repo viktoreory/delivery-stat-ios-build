@@ -269,4 +269,7 @@ DeliveryStat/
 - Change the palette in `DeliveryStat/Theme.swift`.
 - Change bundle IDs / App Group as described above.
 - Replace the app icon in `Assets.xcassets/AppIcon.appiconset` (keep it 24-bit
-  RGB without an alpha channel for App Store submission).
+  RGB without an alpha channel for App Store submission). The current 1024×1024
+  icon is full-bleed artwork (no pre-rounded corners); the preview favicon/logo
+  (`preview/app-icon.png`, 256×256) is a downscaled copy of it.
+  `scripts/make-icon.ps1` can generate a simple procedural alternative.
