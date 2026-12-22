@@ -1,7 +1,10 @@
-# Phase 0 – Projekt setup (Supabase Auth + sync)
+# Backend setup – Supabase, Google Cloud, Apple, hCaptcha
 
-Ez a dokumentum a 1.0-s Supabase Auth + sync munkaterv **0. fázisának** kézi
-beállításait gyűjti össze. A repóban már megtörtént:
+Ez a dokumentum a Supabase Auth + sync backend kézi beállításait gyűjti össze:
+a Supabase / Google Cloud / Apple Developer / hCaptcha dashboardokon
+elvégzendő lépéseket, valamint a `Config/Secrets.xcconfig` kitöltését.
+
+A repóban már megtörtént:
 
 - a három SPM csomag hozzáadása és pinelése,
 - `Config/Base.xcconfig` + `Config/Secrets.example.xcconfig` + gitignore,
@@ -9,34 +12,13 @@ beállításait gyűjti össze. A repóban már megtörtént:
 - a Sign in with Apple entitlement és Xcode capability bejegyzés.
 
 A lenti lépésekhez Supabase, Google Cloud, Apple Developer és hCaptcha
-fiókok/dashboardok kellenek, ezért ezeket kézzel kell elvégezni.
+fiókok/dashboardok kellenek, ezért ezeket kézzel kell elvégezni. A DB/sync és a
+migrációk üzembe helyezését lásd:
+[`SUPABASE_SYNC_DEPLOY.md`](SUPABASE_SYNC_DEPLOY.md).
 
 ---
 
-## 1. Xcode / SPM
-
-A projektben már benne van:
-
-| Csomag | Verzió | Product |
-|---|---|---|
-| [supabase-swift](https://github.com/supabase/supabase-swift) | **pontosan 2.55.8** | `Supabase` |
-| [GoogleSignIn-iOS](https://github.com/google/GoogleSignIn-iOS) | `>= 10.1.0, < 11.0.0` | `GoogleSignIn` |
-| [HCaptcha-ios-sdk](https://github.com/hCaptcha/HCaptcha-ios-sdk) | `>= 4.1.0, < 5.0.0` | `HCaptcha` |
-
-> **Fontos:** a `supabase-swift` 2.55.8 `swift-tools-version: 6.1`-et használ,
-> ezért **Xcode 16.3 vagy újabb** kell a buildeléshez. A CI `macos-15` runnerén
-> ez elérhető; egy régebbi Xcode 15-tel a csomag nem fordul.
-
-Első megnyitáskor Xcode automatikusan feloldja a csomagokat. Ha nem:
-
-`File → Packages → Resolve Package Versions`
-
-A `Package.resolved` jelenleg gitignore-olt; ha később reprodukálható
-buildet szeretnél, vedd ki a `.gitignore`-ból.
-
----
-
-## 2. `Config/Secrets.xcconfig` kitöltése
+## 1. `Config/Secrets.xcconfig` kitöltése
 
 A repóban van egy üres `Config/Secrets.xcconfig` (gitignore-olt). Töltsd ki a
 `Config/Secrets.example.xcconfig` alapján:
@@ -68,8 +50,8 @@ Ezek a build settingek bekerülnek az app `Info.plist`-jába:
 | `HCaptchaDomain` | `HCAPTCHA_DOMAIN` |
 | `CFBundleURLTypes[0].CFBundleURLSchemes[0]` | `GOOGLE_REVERSED_CLIENT_ID` |
 
-> A service role key **soha** nem kerülhet az appba vagy a repóba. Csak
-> Edge Function secret lehet (5. fázis).
+> A service role key **soha** nem kerülhet az appba vagy a repóba. Csak Edge
+> Function secret lehet.
 
 A `Config/Secrets.xcconfig` hiányában is buildelhető a projekt (a
 `Base.xcconfig` opcionális `#include?`-tal húzza be), de a Supabase/Google
@@ -77,11 +59,11 @@ műveletek üres kulcsokkal nem fognak működni.
 
 ---
 
-## 3. Supabase dashboard
+## 2. Supabase dashboard
 
 Projekt létrehozása után (javasolt régió: EU):
 
-### 3.1 Authentication → Providers
+### 2.1 Authentication → Providers
 
 - **Email**: enabled.
 - **Confirm email**: **OFF – kötelező.** Az app regisztrációnál azonnali
@@ -97,7 +79,7 @@ Projekt létrehozása után (javasolt régió: EU):
     2. a Google Cloud **iOS** client ID.
   - **Skip nonce check**: **ON** (a supabase-swift natív iOS flow-hoz).
 
-### 3.2 Authentication → Attack Protection / CAPTCHA
+### 2.2 Authentication → Attack Protection / CAPTCHA
 
 - **Enable CAPTCHA protection**: ON.
 - Provider: **hCaptcha**.
@@ -105,36 +87,36 @@ Projekt létrehozása után (javasolt régió: EU):
 - Mód: **Passive / 99.9% Passive**.
 - Theme: dark, locale: `hu`.
 
-### 3.3 Authentication → Rate limits
+### 2.3 Authentication → Rate limits
 
 Állíts be ésszerű limiteket az emailes signup / signin / token request
-végpontokra. A kliensoldali cooldown (3 hibás próba után ~30 mp) a 2. fázisban
-készül el.
+végpontokra. A kliensoldali cooldown (3 hibás próba után ~30 mp) az appban már
+megvan.
 
-### 3.4 Project Settings → API
+### 2.4 Project Settings → API
 
 - **Project URL** → `SUPABASE_URL`
 - **Publishable key** (vagy a régi anon key) → `SUPABASE_ANON_KEY`
 
 A `service_role` kulcsot ne másold ki az app konfigjába.
 
-### 3.5 URL Configuration
+### 2.5 URL Configuration
 
-Az 1.0-ban nincs magic link és nincs self-service jelszó-visszaállítás, ezért
+Az appban nincs magic link és nincs self-service jelszó-visszaállítás, ezért
 app deep link / redirect URL beállítás nem kötelező. A Google Cloud redirect
-URI és a Supabase provider callback ettől függetlenül kell (lásd 4. pont).
+URI és a Supabase provider callback ettől függetlenül kell (lásd 3. pont).
 
-### 3.6 Data API
+### 2.6 Data API
 
 A `shifts` tábla, az RLS és a grantek a `supabase/migrations` alatt már
-megvannak (`20261212000000_create_shifts.sql`), és a kliens
-(`SyncCoordinator`) használja is őket. Indulás előtt ellenőrizni kell, hogy a
-`public` séma szerepel-e a Data API exposed sémák között, és hogy az `anon`
-role nem kap hozzáférést.
+megvannak (lásd [`SUPABASE_SYNC_DEPLOY.md`](SUPABASE_SYNC_DEPLOY.md)), és a
+kliens (`SyncCoordinator`) használja is őket. Indulás előtt ellenőrizni kell,
+hogy a `public` séma szerepel-e a Data API exposed sémák között, és hogy az
+`anon` role nem kap hozzáférést.
 
 ---
 
-## 4. Google Cloud
+## 3. Google Cloud
 
 1. Hozz létre / válassz egy projektet a Google Cloud Console-ban.
 2. **OAuth consent screen**:
@@ -158,7 +140,7 @@ role nem kap hozzáférést.
 
 ---
 
-## 5. Apple Developer
+## 4. Apple Developer
 
 1. [Apple Developer](https://developer.apple.com/account) → Certificates,
    Identifiers & Profiles → **Identifiers**.
@@ -183,7 +165,7 @@ Az entitlement a repóban:
 
 ---
 
-## 6. hCaptcha
+## 5. hCaptcha
 
 1. Regisztrálj a [hCaptcha dashboardon](https://dashboard.hcaptcha.com/).
 2. Hozz létre egy site-ot:
@@ -197,31 +179,7 @@ Az entitlement a repóban:
 
 ---
 
-## 7. Build ellenőrzés
-
-Xcode / macOS nélkül a CI ad vissza jelzést. Helyben, Macen:
-
-```bash
-xcodebuild -list -project DeliveryStat.xcodeproj
-xcodebuild build \
-  -project DeliveryStat.xcodeproj \
-  -scheme DeliveryStat \
-  -destination 'generic/platform=iOS Simulator' \
-  CODE_SIGNING_ALLOWED=NO
-```
-
-A build után ellenőrizhető, hogy a kulcsok bekerültek-e:
-
-```bash
-plutil -p build/Build/Products/Debug-iphonesimulator/DeliveryStat.app/Info.plist
-```
-
-A `SUPABASE_URL`, `SUPABASE_KEY`, `GIDClientID`, `HCaptchaKey` és a Google URL
-scheme értéke nem lehet üres, ha a `Secrets.xcconfig` ki van töltve.
-
----
-
-## 8. Kézi teendők összefoglalója
+## 6. Kézi teendők összefoglalója
 
 - [X] `Config/Secrets.xcconfig` kitöltése (Supabase URL + publishable key,
       Google web/iOS client ID + reversed ID, hCaptcha sitekey/domain).
@@ -231,11 +189,9 @@ scheme értéke nem lehet üres, ha a `Secrets.xcconfig` ki van töltve.
       iOS OAuth client (`com.negahadan.deliverystat`).
 - [] Apple Developer: App ID Sign in with Apple capability engedélyezése.
 - [P] hCaptcha: sitekey + secret, secret a Supabase CAPTCHA beállításban.
-- [] Xcode 16.3+ (a supabase-swift 2.55.8 miatt), csomagok feloldása.
-- [] Xcode-ban a Team kiválasztása és a Sign in with Apple ellenőrzése.
 
-A Phase 0 után az 1–5. fázis kódja már a repóban van: `SupabaseConfig`,
-`AccountStore`, `LaunchGateView`, `AuthView`, a sync réteg, a DB migráció és a
-`delete-account` Edge Function. A futtatáshoz már csak a fenti dashboard
-beállítások és a `Config/Secrets.xcconfig` kitöltése kell. A DB/sync üzembe
-helyezését lásd: [`SUPABASE_SYNC_DEPLOY.md`](SUPABASE_SYNC_DEPLOY.md).
+A kliensoldali kód (auth, sync, DB migrációk és a `delete-account` Edge
+Function) már a repóban van: `SupabaseConfig`, `AccountStore`,
+`LaunchGateView`, `AuthView`, a sync réteg. A futtatáshoz már csak a fenti
+dashboard-beállítások és a `Config/Secrets.xcconfig` kitöltése kell. A DB/sync
+üzembe helyezését lásd: [`SUPABASE_SYNC_DEPLOY.md`](SUPABASE_SYNC_DEPLOY.md).

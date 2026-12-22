@@ -5,11 +5,22 @@
 > átnézésekor talált hibák következnek. Minden tételnél külön javítási javaslat
 > szerepel.
 >
-> **Állapot:** a #1–#21 és a 2026-12-15-i második kör (#22–#41) tételei
-> javítva. Ahol a tételnél `**Állapot:** javítva (dátum)` és `**Javítás:**`
-> blokk szerepel, ott a javítás meg is történt (a CI `xcodebuild test`
-> futtatja a hozzá tartozó teszteket). A javítás nélküli tételek a lista
-> végén, a „Javasolt javítási sorrend" alatt vannak összefoglalva.
+> **Állapot (2026-12-22):**
+> - **Javítva:** #1–#16, #18–#36, #38–#44. Ahol a tételnél
+>   `**Állapot:** javítva (dátum)` és `**Javítás:**` blokk szerepel, ott a
+>   javítás meg is történt (a CI `xcodebuild test` futtatja a hozzá tartozó
+>   teszteket). A #1–#21 tételeknél a részletes állapot a lenti
+>   „Javítások állapota (2026-12-15)” táblázatban van.
+> - **Részben:** #17 – a DevMode terméktulajdonosi döntésre Release-ben is
+>   elérhető, jelszóval védve (lásd a tétel 2026-12-16-i megjegyzését).
+> - **Nyitva:** #37 – `persist` szinkron fájl-I/O a fő szálon, szándékosan
+>   (csak mérés után érdemes aszinkron író sort bevezetni).
+> - **Nyitva:** #45–#51 – a 2026-12-20-i **éles használat** hibái a fájl
+>   végén, az „Éles használat” szakaszban.
+>
+> A „Javasolt javítási sorrend” és a „Megjegyzés a teszteléshez” szakasz a
+> javítások előtti állapotot rögzíti (történeti dokumentum); a
+> `docs/BUGFIX_PLAN.md` a #1–#41 2026-12-15-i javítási terve és naplója.
 
 ---
 
@@ -391,6 +402,7 @@ jelenik meg a felhasználónak.
 **Súlyosság:** magas (biztonság / App Store)
 **Hely:** `Services/AppState.swift` – `DevControl`
 (11–18. sor), `unlockDevMode` (299–304. sor)
+**Állapot:** részben javítva (tudatos eltérés – lásd a megjegyzést)
 
 **Ok:** a `Victorka12!` jelszó a forráskódban, ezáltal a kész binárisban van; a
 DevMode bárki számára elérhető, szimulált GPS-t, teleportot és hamis
@@ -510,7 +522,8 @@ ezek a fenti 3., 4., 5. és 7. hibák regresszióit is elkapnák.
 
 ## Javítások állapota (2026-12-15)
 
-A fenti tételek javítása megtörtént. A részletek:
+A fenti tételek javítása megtörtént (a #17 kivételével, amely részben
+javított – lásd a táblázatban). A részletek:
 
 | # | Állapot | Hol |
 |---|---|---|
@@ -1106,6 +1119,7 @@ hívást is jelent, így minden előtérbe kerülésnél (akár változatlan ada
 **Súlyosság:** alacsony (UI-akadás)
 **Hely:** `Services/AppState.swift` – `persist` (529–555. sor);
 `Shared/SharedStore.swift` – `loadResult`/`save`
+**Állapot:** nyitva (szándékosan – csak mérés után)
 
 **Ok:** minden force mentés a main threaden dekódolja a tárolt JSON-t
 (merge-hez), majd `NSFileCoordinator`-ral ír. Nagy útvonal esetén (több ezer
@@ -1347,7 +1361,10 @@ csoport-suite-ra vált, ami üres → az app tiszta állapotról indulna, a műs
 
 ## Állapot összefoglaló (2026-12-16)
 
-**Javítva:** #1–#36, #38–#44 (a javítás leírása az egyes tételeknél).
+**Javítva:** #1–#16, #18–#36, #38–#44 (a javítás leírása az egyes
+tételeknél). **Részben:** #17 – a DevMode Release-ben is elérhető maradt,
+jelszóval védve (tudatos terméktulajdonosi döntés, lásd a tétel
+megjegyzését).
 
 **Nyitva:** **#37** – `persist` szinkron fájl-I/O a fő szálon. Szándékosan
 nyitva maradt:
@@ -1362,3 +1379,230 @@ nyitva maradt:
 
 A **CI** minden pushra lefuttatja a teszteket (`xcodebuild test`,
 `DeliveryStatTests`), a Debug szimulátor buildet és a Release device buildet.
+
+---
+
+# Éles használat (2026-12-20)
+
+Az app első valós műszakjában (2026-12-20, 16:03–22:36) tapasztalt hibák. A
+műszak 12 futásból állt: 5 dupla kör (10 rendelés) + 7 egyes kör (7 rendelés) =
+**17 valódi rendelés**. A szinkronizált műszak rekordjában ehhez képest 18
+felvétel és 17 leadás szerepel; a többlet egy fantom felvétel (`FALS! TÖRÖLNI!`),
+amit a felhasználó nem tudott eltüntetni (lásd #45). A műszak adatai: 35 060 Ft,
+90,83 km mért távolság, 8 415 útvonalpont, 35 esemény. A tételek a
+felhasználó éles visszajelzései alapján készültek, a kód ezekben a tételekben
+még nincs javítva.
+
+### 45. Az „Utolsó visszavonása” (undo) nem működik – a `persist` visszameríti a törölt eseményt
+
+**Súlyosság:** magas (a felhasználó nem tud javítani egy elrontott vagy fantom eseményt)
+**Hely:** `DeliveryStat/Services/AppState.swift` – `undoLastEvent()` (442–458. sor),
+`persist(force:)` (833–869. sor); `DeliveryStat/Shared/ShiftEngine.swift` –
+`undoLastEvent` (257–282. sor), `mergeActive` (679–698. sor);
+`DeliveryStat/Views/MapView.swift` – undo gomb (538–555. sor)
+**Állapot:** nyitva
+
+**Tünet:** a térkép „Utolsó visszavonása” gombja lefut, és a buborék kiírja,
+hogy „Felvétel visszavonva” / „Leadás visszavonva”, de az esemény rövidesen
+(újratöltés vagy a következő mentés után) **újra megjelenik**. Éles műszakban az
+undo gyakorlatilag minden esetben hatástalan volt; a tévesen felvett
+`FALS! TÖRÖLNI!` esemény sem volt így eltávolítható.
+
+**Ok:**
+1. `ShiftEngine.undoLastEvent` kiveszi az eseményt a memóriabeli
+   `activeShift.events`-ből, majd **növeli** a `state.changeToken`-t
+   (280. sor).
+2. `AppState.undoLastEvent` ezután `persist(force: true)`-t hív. A `persist`
+   feltétele `SharedStore.currentChangeToken() != state.changeToken`
+   (843. sor) most igaz, mert a token épp a visszavonás miatt nőtt – a
+   `persist` azt hiszi, hogy a widget módosított, betölti a **még mindig az
+   eseményt tartalmazó** store-t, és lefuttatja a `SharedStateMerge.merge`-t.
+3. A `mergeActive` a store-ból visszatesz minden olyan eseményt, amely a
+   memóriában már nincs benne (689–694. sor), és a hiányzó útvonalpontokat is
+   (682–687. sor) – így pontosan a most törölt esemény kerül vissza. A
+   `distanceMeters = max(memory, stored)` (696. sor) ugyanígy megtartja a
+   törölt pontok távolságát.
+4. Mivel az esemény rögzítésekor már megtörténik a mentés (a token a store-hoz
+   képest eggyel nagyobb lesz, és a store a következő íráskor megkapja), a
+   visszavonás **rendszeresen** ebbe a csapdába fut, nem csak ritka
+   versenyhelyzetben.
+
+**Javítási javaslat:**
+- A visszavonást is helyi törlésként kell nyilvántartani, a
+  `locallyDeletedShiftIDs` mintájára (`locallyDeletedEventIDs`, illetve
+  pontoknál `locallyDeletedPointIDs`), és a merge ezeket hagyja ki a stored
+  oldalról.
+- A `persist` merge-ágát csak akkor futtasd, ha a store tokenje **tényleg
+  idegen** változásból származik (pl. a `lastSeenStoreToken`-hez képest), ne
+  akkor, ha a saját memóriabeli módosítás (undo) növelte a tokent.
+- A `mergeActive` ne `max`-olja a távolságot a pontok újraszámolása nélkül; a
+  távolság a pontokból legyen származtatva, vagy a törölt pontok távolsága is
+  vonódjon ki.
+- Teszt: esemény rögzítése → mentés → `undoLastEvent()` → `persist` →
+  az esemény nem tér vissza; widgetből rögzített esemény visszavonása is.
+
+---
+
+### 46. A Live Activity gombjai érezhetően lassan reagálnak
+
+**Súlyosság:** közepes (használhatóság, intent-időtúllépés kockázata)
+**Hely:** `DeliveryStat/Shared/ShiftActivity.swift` – `ShiftActivityActions.record`
+(122–132. sor), `stopShift` (134–140. sor); `DeliveryStat/Shared/SharedStore.swift`
+– `load`/`save`
+**Állapot:** nyitva
+
+**Ok:** a `record` és a `stopShift` minden gombnyomásnál a **teljes állapotot**
+tölti be (`SharedStore.load()`), módosítja, majd a teljes állapotot visszaírja
+(`SharedStore.save`). Az éles műszakban ez 8 415 útvonalpontot és a hozzájuk
+tartozó összes műszakot jelent (~1,3 MB JSON); a dekódolás + kódolás + fájl-I/O
+az intent útján történik, ezért a gomb megnyomása után a kártya csak késve
+frissül. Ugyanez a teljes állapot írása miatt a `record` a mentés után még a
+reverse geocoding válaszára is vár (`fillRestaurantName`, 131. sor), ami tovább
+nyújtja az intent futását.
+
+**Javítási javaslat:**
+- A Live Activity útvonala ne a teljes állapotot olvassa/írja: elég az aktív
+  műszak (illetve egy külön, kis „aktív műszak” fájl). A lezárt műszakok és a
+  teljes útvonal ne kerüljön be a gombnyomás útjába.
+- Az útvonalpontokat érdemes külön fájlba tenni a műszak-metaadattól (lásd #47
+  is), így a gombok csak a kis metaadat-fájlt írják.
+- A geocoding ne blokkolja a kártya frissítését: a `push(state)` már a mentés
+  után megtörténik, de az intent ne várja meg, ha nem szükséges.
+
+---
+
+### 47. Az Előzmények lassan nyílnak / görgetnek nagy műszaknál
+
+**Súlyosság:** közepes (UI-lassulás)
+**Hely:** `DeliveryStat/Services/AppState.swift` – `handleScenePhase`
+(219–230. sor), `reloadFromStore()` (874–916. sor);
+`DeliveryStat/Shared/SharedStore.swift` – `loadResult()` (68–111. sor)
+**Állapot:** nyitva
+
+**Ok:** a `reloadFromStore()` minden alkalommal, amikor az app aktív állapotba
+kerül, a **teljes** állapotot dekódolja (`SharedStore.loadResult()`), majd a
+teljes állapotot merge-öli – az összes műszakot és azok összes útvonalpontját
+is. Az éles műszak 8 415 pontja (több ezer JSON-tömb-elem) mellett ez érezhető
+lassulás az Előzmények megnyitásakor és a műszakok közötti váltásnál. A
+token-összehasonlítás csak a dekódolás **után** történik, tehát változatlan
+állapotnál is kifizetjük a teljes JSON feldolgozását.
+
+**Javítási javaslat:**
+- Előbb csak a `changeToken`-t olvasd ki (kis fájl vagy könnyű fejléc), és
+  csak változás esetén dekódolj.
+- Az útvonalpontokat válaszd le a műszak-metaadatról (külön fájl / külön
+  tábla); az Előzmények listája ne dekódolja a pontokat, csak a részletnézet
+  töltse be őket.
+- A nagy dekódolást és merge-et háttérsoron végezd, a fő szálon csak a
+  kész eredményt alkalmazd (kapcsolódik a #37-hez).
+
+---
+
+### 48. A mért távolság jelentősen több a valósnál – gyaloglás és GPS-sodródás
+
+**Súlyosság:** közepes (hibás statisztika, Ft/km és útvonal)
+**Hely:** `DeliveryStat/Shared/ShiftEngine.swift` – `appendPoint` (48–76. sor)
+**Állapot:** nyitva
+
+**Ok:** az éles műszakban a rögzített útvonal hossza **90,83 km**, miközben az
+autó km-órája **82,9 km**-t mutatott: +7,93 km, azaz kb. **+8,7%** túlmérés. Az
+útvonal elemzése szerint kb. **7,4 km** olyan szakaszon történt, ahol a
+sebesség 10,8 km/h alatt volt (gyaloglás az étteremtől/vevőtől), és **8,69 km**
+esik az események (felvétel/leadás) 40 méteres körzetébe. A túlmérés tehát
+nagyobbrészt a kiszálláskori gyaloglás és az épületek közötti GPS-sodródás
+összege. A jelenlegi szűrés (`appendPoint` 62–65. sor) csak a 4 méternél
+kisebb lépéseket és a 45 m/s-nál gyorsabb „ugrásokat” dobja el; a gyaloglás
+tempójú, 4–10 méteres GPS-mozgásokat mind meg hozzáadja a távolsághoz.
+
+**Javítási javaslat:**
+- Vezess be sebesség szerinti szűrést: pl. a 2 km/h alatti szakaszok ne
+  számítsanak bele a megtett távolságba (vagy külön „gyaloglás” kategória
+  legyen, ami a statisztikában nem szerepel).
+- Vagy simítsd az útvonalat a távolság számítása előtt (mozgóátlag /
+  Kalman-szűrő), és a szűrt pontokból számold a `distanceMeters`-t.
+- Az események környezetében (pl. 30–50 m-en belül) felvett pontok külön
+  kezelhetők, ha az adatok ezt támasztják alá.
+- Teszt: gyaloglás-tempójú GPS-zajt tartalmazó minta ne növelje aránytalanul
+  a távolságot.
+
+---
+
+### 49. Leadásnál is „Étterem neve” a mező felirata
+
+**Súlyosság:** alacsony (félrevezető felület)
+**Hely:** `DeliveryStat/Views/HistoryView.swift` – `eventCell` (667–697. sor),
+`TextField("Étterem neve", …)` (676. sor), `accessibilityLabel` (683. sor)
+**Állapot:** nyitva
+
+**Tünet:** az Előzmények műszak-részleteinél **minden** esemény alatt ugyanaz
+az étteremnév-mező jelenik meg, `fork.knife` ikonnal és „Étterem neve”
+felirattal – leadás esetén is. Leadásnál viszont a név jellemzően a vevőre
+vagy a címre vonatkozik, nem étteremre; a felirat így félrevezeti a
+felhasználót, és a `restaurantName` mezőbe is vevőnevek kerülnek.
+
+**Javítási javaslat:**
+- Az esemény típusa szerint változzon a felirat és az ikon:
+  - felvétel → „Étterem neve” (`fork.knife`)
+  - leadás → „Vevő / cím neve” (`house` vagy `mappin`)
+- Az `accessibilityLabel` is kövesse a típust.
+- A natív és a preview felülete legyen egységes. (A mező szétválasztása külön
+  ötlet – lásd `docs/IDEAS.md`.)
+
+---
+
+### 50. Szóköz elvész az étteremnév szerkesztésekor (debounce + trim)
+
+**Súlyosság:** közepes (több szavas nevek beírhatatlanok)
+**Hely:** `DeliveryStat/Views/HistoryView.swift` – `scheduleRestaurantCommit`
+(432–439. sor), `commitRestaurant` (442–453. sor); `DeliveryStat/Shared/ShiftEngine.swift`
+– `normalizedRestaurant` (245–249. sor)
+**Állapot:** nyitva
+
+**Ok:** az Előzmények étteremnév-mezője 700 ms gépelési szünet után ment
+(`scheduleRestaurantCommit`). A `commitRestaurant` a draftot törli
+(`restaurantDrafts[eventID] = nil`), a mentett értéket pedig a
+`ShiftEngine.normalizedRestaurant(draft)` adja, ami **levágja** a szöveg elejéről
+és végéről a szóközöket (245–249. sor). Ha a felhasználó egy szó után
+megáll (pl. két szó között egy pillanatra), a mentés levágja a záró szóközt, a
+mező visszaolvassa a rövidebb értéket, és a következő szó már
+összeolvadva kerül utána. Több szavas nevet így nem lehet természetes módon
+beírni.
+
+**Javítási javaslat:**
+- A draftot csak fókuszvesztéskor / `onSubmit`-nál töröld, ne a debounce-olt
+  mentéskor; amíg a mező szerkesztésben van, a felület a draftot mutassa.
+- A trimmelést ténylegesen csak a szerkesztés végén alkalmazd (a mentett
+  érték persze maradhat trimmelt).
+- A „változott-e” összehasonlítás is a normalizált értékekre történjen.
+- Teszt: „Pizza Hut” beírása szünetekkel is „Pizza Hut” marad.
+
+---
+
+### 51. Megtévesztő „Térkép adatok – © OpenStreetMap közreműködők” sor a Beállításokban
+
+**Súlyosság:** alacsony (félrevezető attribúció)
+**Hely:** `DeliveryStat/Views/SettingsView.swift` – `aboutSettings`
+(823–833. sor)
+**Állapot:** nyitva
+
+**Ok:** a Beállítások „Névjegy” csoportjában a „Térkép adatok” sor azt írja,
+hogy a térképi adatok „© OpenStreetMap közreműködők”, és az OpenStreetMap
+oldalát nyitja meg. A natív app térképe viszont az Apple **MapKit** (`Map` a
+`MapView`-ban), amely a saját attribúcióját automatikusan megjeleníti; az
+OpenStreetMap-sor tévesen azt sugallja, hogy az app OSM-adatokat használ, és
+rossz helyre irányítja az attribúciót.
+
+**Javítási javaslat:**
+- Távolítsd el a sort, vagy cseréld a valós helyre: pl. „Térkép: Apple Térkép
+  (MapKit)” link nélkül, vagy az Apple saját attribúciójára mutató szöveggel –
+  attól függően, hogy a preview/webfelület használ-e OSM-ot.
+- Ellenőrizd, hogy a preview-ban használt térkép és a natív app attribúciója
+  ne mondjon ellent egymásnak.
+
+---
+
+## Állapot összefoglaló (2026-12-22)
+
+**Nyitva:** #45–#51 (az éles használat hibái). A korábbi nyitott tétel (#37)
+változatlanul nyitva; #17 részben (a DevMode Release-ben is elérhető maradt,
+tudatos eltérésként).
