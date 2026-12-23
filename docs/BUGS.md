@@ -6,7 +6,7 @@
 > szerepel.
 >
 > **Állapot (2026-12-22):**
-> - **Javítva:** #1–#16, #18–#36, #38–#45. Ahol a tételnél
+> - **Javítva:** #1–#16, #18–#36, #38–#45, #49. Ahol a tételnél
 >   `**Állapot:** javítva (dátum)` és `**Javítás:**` blokk szerepel, ott a
 >   javítás meg is történt (a CI `xcodebuild test` futtatja a hozzá tartozó
 >   teszteket). A #1–#21 tételeknél a részletes állapot a lenti
@@ -15,7 +15,7 @@
 >   elérhető, jelszóval védve (lásd a tétel 2026-12-16-i megjegyzését).
 > - **Nyitva:** #37 – `persist` szinkron fájl-I/O a fő szálon, szándékosan
 >   (csak mérés után érdemes aszinkron író sort bevezetni).
-> - **Nyitva:** #46–#51 – a 2026-12-20-i **éles használat** hibái a fájl
+> - **Nyitva:** #46–#48, #50–#51 – a 2026-12-20-i **éles használat** hibái a fájl
 >   végén, az „Éles használat” szakaszban.
 >
 > A „Javasolt javítási sorrend” és a „Megjegyzés a teszteléshez” szakasz a
@@ -1390,8 +1390,8 @@ műszak 12 futásból állt: 5 dupla kör (10 rendelés) + 7 egyes kör (7 rende
 felvétel és 17 leadás szerepel; a többlet egy fantom felvétel (`FALS! TÖRÖLNI!`),
 amit a felhasználó nem tudott eltüntetni (lásd #45). A műszak adatai: 35 060 Ft,
 90,83 km mért távolság, 8 415 útvonalpont, 35 esemény. A tételek a
-felhasználó éles visszajelzései alapján készültek. A #45 javítása megvan
-(lásd a tételnél); a többi tétel kódja egyelőre nincs javítva.
+felhasználó éles visszajelzései alapján készültek. A #45 és a #49 javítása
+megvan (lásd a tételeknél); a többi tétel kódja egyelőre nincs javítva.
 
 ### 45. Az „Utolsó visszavonása” (undo) nem működik – a `persist` visszameríti a törölt eseményt
 
@@ -1552,8 +1552,9 @@ tempójú, 4–10 méteres GPS-mozgásokat mind meg hozzáadja a távolsághoz.
 
 **Súlyosság:** alacsony (félrevezető felület)
 **Hely:** `DeliveryStat/Views/HistoryView.swift` – `eventCell` (667–697. sor),
-`TextField("Étterem neve", …)` (676. sor), `accessibilityLabel` (683. sor)
-**Állapot:** nyitva
+`eventRow` accessibilityLabel; `DeliveryStat/Shared/SharedModels.swift` –
+`OrderKind` placeFieldTitle / placeFieldIcon; `preview/index.html` – `eventRow`
+**Állapot:** javítva (2026-12-23)
 
 **Tünet:** az Előzmények műszak-részleteinél **minden** esemény alatt ugyanaz
 az étteremnév-mező jelenik meg, `fork.knife` ikonnal és „Étterem neve”
@@ -1568,6 +1569,19 @@ felhasználót, és a `restaurantName` mezőbe is vevőnevek kerülnek.
 - Az `accessibilityLabel` is kövesse a típust.
 - A natív és a preview felülete legyen egységes. (A mező szétválasztása külön
   ötlet – lásd `docs/IDEAS.md`.)
+
+**Javítás:**
+- `OrderKind` új, típus szerinti feliratai és ikonjai: felvétel →
+  „Étterem neve” / `fork.knife`, leadás → „Átadás helye” / `house`; a hiányzó
+  érték accessibility szövege is típus szerinti (`nincs étterem` / `nincs
+  átadási hely`).
+- A natív `HistoryView.eventCell` a mező placeholderét, az `accessibilityLabel`-t
+  és a vezető ikont is ezekből veszi; az `eventRow` kombinált accessibility
+  felirata szintén a típus szerinti hiányzó szöveget használja.
+- A preview `eventRow`-ja ugyanazt a feliratot és ikont választja típus szerint
+  (új `i-cutlery` és `i-house` SVG szimbólumokkal), a placeholder és az
+  `aria-label` is típusfüggő.
+- Teszt: `testEventPlaceFieldCopyFollowsTheEventKind` (`ShiftEngineTests`).
 
 ---
 
@@ -1634,4 +1648,8 @@ tudatos eltérésként).
 csak idegen store-token esetén merge-el, a visszavont esemény pedig
 `locallyDeletedEventIDs`-ként kimarad a merge-ből).
 
-**Nyitva:** #46–#51; #37 változatlanul; #17 részben.
+**Javítva:** #49 – az esemény alatti hely-mező felirata és ikonja típus szerinti
+(felvétel: „Étterem neve” / `fork.knife`, leadás: „Átadás helye” / `house`),
+natívan és a preview-ban is.
+
+**Nyitva:** #46–#48, #50–#51; #37 változatlanul; #17 részben.

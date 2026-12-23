@@ -2567,6 +2567,8 @@
       <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7Z" fill="currentColor"/></symbol>
       <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
       <symbol id="i-box" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5V8Z"/><path d="m3 8 9 5 9-5M12 13v8"/></symbol>
+      <symbol id="i-cutlery" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3v5a2 2 0 0 0 4 0V3M9 3v18"/><path d="M16 3c2 1.5 2 5 0 7v11"/></symbol>
+      <symbol id="i-house" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></symbol>
       <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
       <symbol id="i-check-plain" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></symbol>
       <symbol id="i-location" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11Z"/><circle cx="12" cy="10" r="2.5"/></symbol>
@@ -4890,6 +4892,8 @@ function renderSettings() {
 
 function eventRow(event, shift, last) {
   const restaurant = event.restaurant || '';
+  const placeLabel = event.kind === 'pickup' ? 'Étterem neve' : 'Átadás helye';
+  const placeIcon = event.kind === 'pickup' ? 'cutlery' : 'house';
   return `
     <div class="event-block">
       <div class="event-row-wrap">
@@ -4906,10 +4910,10 @@ function eventRow(event, shift, last) {
         <button class="round-edit-btn" data-action="editEvent" data-event-id="${event.id}" aria-label="Esemény szerkesztése">${icon('pencil')}</button>
       </div>
       <label class="event-editor ${event.kind}">
-        ${icon('box')}
+        ${icon(placeIcon)}
         <input class="restaurant-input" type="text" data-event-id="${event.id}"
-               value="${escapeHTML(restaurant)}" placeholder="Étterem neve"
-               autocomplete="off" aria-label="Étterem neve" />
+               value="${escapeHTML(restaurant)}" placeholder="${placeLabel}"
+               autocomplete="off" aria-label="${placeLabel}" />
         <span class="event-saved ${restaurant ? '' : 'hidden'}" data-saved-id="${event.id}">${icon('check')}</span>
       </label>
     </div>
