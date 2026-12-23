@@ -29,8 +29,7 @@
 		CC0000000000000000000010 /* SharedModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000C /* SharedModels.swift */; };
 		CC0000000000000000000011 /* SharedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000D /* SharedStore.swift */; };
 		CC0000000000000000000012 /* ShiftEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000E /* ShiftEngine.swift */; };
-		CC0000000000000000000013 /* DeliveryStatWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000012 /* DeliveryStatWidget.swift */; };
-		CC0000000000000000000014 /* WidgetIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000013 /* WidgetIntents.swift */; };
+		CC0000000000000000000013 /* ShiftLiveActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000012 /* ShiftLiveActivityWidget.swift */; };
 		CC0000000000000000000015 /* DeliveryStatWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000011 /* DeliveryStatWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		CC0000000000000000000016 /* BudapestDistricts.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000016 /* BudapestDistricts.swift */; };
 		CC0000000000000000000017 /* RouteSnapper.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000017 /* RouteSnapper.swift */; };
@@ -108,8 +107,7 @@
 		AA000000000000000000000F /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		AA0000000000000000000010 /* DeliveryStat.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DeliveryStat.entitlements; sourceTree = "<group>"; };
 		AA0000000000000000000011 /* DeliveryStatWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DeliveryStatWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		AA0000000000000000000012 /* DeliveryStatWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliveryStatWidget.swift; sourceTree = "<group>"; };
-		AA0000000000000000000013 /* WidgetIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetIntents.swift; sourceTree = "<group>"; };
+		AA0000000000000000000012 /* ShiftLiveActivityWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShiftLiveActivityWidget.swift; sourceTree = "<group>"; };
 		AA0000000000000000000014 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		AA0000000000000000000015 /* DeliveryStatWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DeliveryStatWidget.entitlements; sourceTree = "<group>"; };
 		AA0000000000000000000016 /* BudapestDistricts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudapestDistricts.swift; sourceTree = "<group>"; };
@@ -285,8 +283,7 @@
 		BB0000000000000000000008 /* DeliveryStatWidget */ = {
 			isa = PBXGroup;
 			children = (
-				AA0000000000000000000012 /* DeliveryStatWidget.swift */,
-				AA0000000000000000000013 /* WidgetIntents.swift */,
+				AA0000000000000000000012 /* ShiftLiveActivityWidget.swift */,
 				AA0000000000000000000014 /* Info.plist */,
 				AA0000000000000000000015 /* DeliveryStatWidget.entitlements */,
 				AA0000000000000000000037 /* PrivacyInfo.xcprivacy */,
@@ -499,8 +496,7 @@
 				CC0000000000000000000010 /* SharedModels.swift in Sources */,
 				CC0000000000000000000011 /* SharedStore.swift in Sources */,
 				CC0000000000000000000012 /* ShiftEngine.swift in Sources */,
-				CC0000000000000000000013 /* DeliveryStatWidget.swift in Sources */,
-				CC0000000000000000000014 /* WidgetIntents.swift in Sources */,
+				CC0000000000000000000013 /* ShiftLiveActivityWidget.swift in Sources */,
 				CC0000000000000000000038 /* ShiftActivity.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

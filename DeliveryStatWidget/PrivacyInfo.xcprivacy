@@ -12,7 +12,7 @@
 	<array>
 		<dict>
 			<!-- SharedStore reads and writes the app-group UserDefaults so the
-			     widget can show and toggle the current shift. -->
+			     app state mirror and Live Activity actions work across processes. -->
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
 			<key>NSPrivacyAccessedAPITypeReasons</key>

@@ -4,9 +4,9 @@ Native SwiftUI iPhone app for tracking delivery shifts on a live map. The entire
 interface is Hungarian, distances are shown in **km**, and money in **Ft**.
 
 The app opens directly on the GPS map. Start a shift, drive, and mark pickups and
-drop-offs with the two glass pin buttons. Everything is recorded locally, and
-interactive Home Screen widgets let you start/stop a shift or mark an order
-without opening the app.
+drop-offs with the two glass pin buttons. Everything is recorded locally, and a
+Live Activity lets you see the running shift and mark orders from the Lock Screen
+and Dynamic Island.
 
 ## What works
 
@@ -18,15 +18,16 @@ without opening the app.
   is active.
 - **Pickup / drop-off pins** — amber for `Rendelés felvétele`, lime for
   `Rendelés leadása`. Each pin stores its coordinate, timestamp and an optional
-  restaurant name. Tapping a pin shows the resolved road/house number, the
-  exact location and the creation time in Hungary local time
-  (`Europe/Budapest`, including seconds). Restaurant names are filled from
-  reverse geocoding when available and can be edited for every event from the
-  shift history.
+  place name: restaurant name for pickups, handover place for drop-offs.
+  Tapping a pin shows the resolved road/house number, the exact location and
+  the creation time in Hungary local time (`Europe/Budapest`, including
+  seconds). Place names are filled from reverse geocoding when available and
+  can be edited for every event from the shift history; the field label and icon
+  follow the event type (`Étterem neve` / `Átadás helye`).
 - **Only drop-offs count** — pickups are visible on the map and in the shift
   detail, but the counter and earnings only use drop-offs. Every drop-off needs
   a previously recorded pickup: `pickups >= drop-offs >= 0` is enforced in the
-  shared engine, the map, the widget and the Live Activity alike.
+  shared engine, the map and the Live Activity alike.
 - **History** — shifts grouped by month, `Mind` / `Aktív` / `Lezárt` filters,
   detail screen with an interactive route map, metrics, order list and delete.
   Every shift has an empty **payout** cell: enter the amount you actually earned
@@ -43,14 +44,13 @@ without opening the app.
 - **Settings** — haptics, location permission status, background-tracking info,
   account/sync controls, data reset, diagnostics and the password-protected
   **Developer Mode**.
-- **Home Screen widgets** — small and medium WidgetKit widgets with interactive
-  buttons for start/stop, pickup and drop-off.
 - **Live Activity** — Lock Screen card and Dynamic Island with pickup/drop-off
-  buttons while a shift runs. Its UI lives in the embedded widget extension, so
-  the `-nowidget` sideload variant skips it instead of showing an empty black
-  card.
-- **Shared state** — the app and widget extension read/write the same App Group
-  container, with a `UserDefaults` mirror as a fallback.
+  buttons while a shift runs. Its UI lives in the embedded `DeliveryStatWidget`
+  extension, which now hosts only this Live Activity (there is no Home Screen
+  widget).
+- **Shared state** — the app stores state in the App Group container, with a
+  `UserDefaults` mirror as a fallback. The Live Activity receives its content
+  through `Activity.update(...)`.
 - **Design** — dark grey / green / amber palette, amber pickups, lime drop-offs,
   custom Liquid-Glass-style surfaces built with public iOS 17 APIs. Every pin,
   map control and action button uses the same translucent, tinted glass
@@ -62,7 +62,7 @@ without opening the app.
 |---|---|
 | Xcode | 16.3 or newer (required by `supabase-swift` 2.55.8 / Swift 6.1) |
 | iOS deployment target | iOS 17.0 |
-| Device | iPhone (background location and widgets are best tested on a real device) |
+| Device | iPhone (background location and Live Activity are best tested on a real device) |
 | Apple ID | Free account works for personal installs; paid account for TestFlight |
 | App Group | `group.com.negahadan.deliverystat` |
 
@@ -71,9 +71,8 @@ without opening the app.
 | Thing | Identifier |
 |---|---|
 | App bundle ID | `com.negahadan.deliverystat` |
-| Widget bundle ID | `com.negahadan.deliverystat.widget` |
+| Extension bundle ID | `com.negahadan.deliverystat.widget` |
 | App Group | `group.com.negahadan.deliverystat` |
-| Widget kind | `DeliveryStatWidget` |
 
 If another team already owns the bundle IDs, change them in Xcode (or in
 `DeliveryStat.xcodeproj/project.pbxproj`) and update the App Group string in:
@@ -97,12 +96,13 @@ Apple / hCaptcha configuration and `Config/Secrets.xcconfig`.
    - choose your **Team**,
    - add the **App Groups** capability and enable
      `group.com.negahadan.deliverystat`.
-3. Select the **DeliveryStatWidget** target and do the same (same Team, same
-   App Group). The widget target is embedded in the app automatically.
+3. Select the **DeliveryStatWidget** extension target and do the same (same
+   Team, same App Group). The extension hosts the Live Activity UI and is
+   embedded in the app automatically.
 4. Select an iPhone and press **Run**.
 
 The simulator can show the UI and the map, but real background route recording
-and interactive widgets are meant for a physical iPhone.
+and the Live Activity are meant for a physical iPhone.
 
 ## First run and permissions
 
@@ -115,17 +115,12 @@ and interactive widgets are meant for a physical iPhone.
   checks for it before enabling background updates, so a misconfigured
   `Info.plist` cannot crash the app.
 
-## Widgets
+## Live Activity
 
-1. Long-press the Home Screen → **+** → search **DeliveryStat**.
-2. Choose the small or medium widget.
-3. The buttons start/stop a shift and mark pickups/drop-offs.
-
-Widget actions use the **last location saved by the app**, because a widget
-extension cannot reliably request a fresh GPS fix. Open the app once before using
-the widget so a location is available. If no coordinate exists yet, pickup and
-drop-off buttons do nothing; start/stop still works. The drop-off button stays
-disabled until there is an open pickup to deliver.
+While a shift runs, a Live Activity appears on the Lock Screen and in the
+Dynamic Island. Its buttons record pickups/drop-offs and stop the shift without
+opening the app. The card is rendered by the embedded `DeliveryStatWidget`
+extension; the app pushes the current shift state to it.
 
 ## Developer Mode
 
@@ -143,10 +138,10 @@ solid green traveled route. This mirrors the browser preview's test mode.
 Open `preview/index.html` in any browser. It is an **interactive Hungarian mock**
 of the real app: start/stop a shift, follow your real browser GPS position while
 recording, pan/zoom a live Budapest map with district borders, add pickups and
-drop-offs, tap pins for the resolved road + house number, coordinates, restaurant
-name and Budapest timestamps, edit restaurant names from the history, set a
-per-shift payout in history, browse statistics, and switch between the four tabs.
-Sample shifts are generated relative to today's date.
+drop-offs, tap pins for the resolved road + house number, coordinates, place
+name and Budapest timestamps, edit place names (restaurant / handover place) from
+the history, set a per-shift payout in history, browse statistics, and switch
+between the four tabs. Sample shifts are generated relative to today's date.
 
 The preview uses MapLibre GL with a dark raster basemap (Esri/OpenStreetMap) and
 simplified OpenStreetMap district boundaries bundled in `preview/districts.js`.
@@ -185,6 +180,7 @@ DeliveryStat/
 │   │   ├── SharedModels.swift      # Codable state, shifts, events, settings
 │   │   ├── SharedStore.swift       # App Group JSON + UserDefaults mirror
 │   │   ├── ShiftEngine.swift       # Shared state transitions
+│   │   ├── ShiftActivity.swift     # Live Activity attributes + actions
 │   │   └── BudapestDistricts.swift # Bundled OSM district geometries
 │   ├── Views/
 │   │   ├── MapView.swift           # Live map, controls, clickable pins
@@ -202,8 +198,7 @@ DeliveryStat/
 │   ├── Assets.xcassets
 │   └── DeliveryStat.entitlements
 ├── DeliveryStatWidget/
-│   ├── DeliveryStatWidget.swift    # Small/medium widget layouts
-│   ├── WidgetIntents.swift         # Interactive App Intents
+│   ├── ShiftLiveActivityWidget.swift # Live Activity UI (Lock Screen + Dynamic Island)
 │   ├── PrivacyInfo.xcprivacy       # Required-reason manifest (UserDefaults)
 │   ├── Info.plist
 │   └── DeliveryStatWidget.entitlements
@@ -217,14 +212,17 @@ DeliveryStat/
 │   ├── Base.xcconfig
 │   └── Secrets.example.xcconfig
 ├── supabase/
-│   ├── migrations/20261212000000_create_shifts.sql
+│   ├── migrations/
+│   │   ├── 20261212000000_create_shifts.sql
+│   │   ├── 20261220000000_add_manual_drop_count.sql
+│   │   └── 20261220000100_harden_shifts_privileges.sql
 │   └── functions/delete-account/index.ts
 ├── preview/
 │   ├── index.html                  # Interactive browser mock
 │   └── districts.js                # Simplified OSM district boundaries
 ├── docs/
 │   ├── BACKEND_SETUP.md            # Supabase / Google / Apple / hCaptcha setup
-│   ├── BUGFIX_PLAN.md              # 2026-12-15 fix plan & log (#1–#41)
+│   ├── BUGFIX_PLAN.md              # 2026-12-15 fix plan (#1–#41) + later updates
 │   ├── BUGS.md                     # Audit findings and their status
 │   ├── IDEAS.md                    # Idea backlog
 │   ├── IOS_BUILD_SHIP.md
@@ -250,7 +248,7 @@ DeliveryStat/
   (> 45 m/s) are ignored.
 - Order invariant: `felvett rendelés >= leadott rendelés >= 0`. A drop-off
   without an undelivered pickup is rejected with a clear message in the app and
-  disabled controls in the widget/Live Activity.
+  disabled controls in the Live Activity.
 - Without an account nothing is uploaded; all data stays on the device. When you
   sign in, closed shifts are synced to your Supabase project (see
   [`docs/SUPABASE_SYNC_DEPLOY.md`](docs/SUPABASE_SYNC_DEPLOY.md)). The active

@@ -2,9 +2,9 @@ import Foundation
 
 // MARK: - Shift engine
 
-/// Pure state transitions shared by the app and the widget extension.
-/// Keeping them here means an interactive widget button behaves exactly
-/// like the same button inside the app.
+/// Pure state transitions shared by the app and the Live Activity extension.
+/// Keeping them here means a Live Activity action behaves exactly
+/// like the same action inside the app.
 enum ShiftEngine {
     @discardableResult
     static func startShift(
@@ -131,7 +131,7 @@ enum ShiftEngine {
 
     /// Adds a pickup or drop-off. A drop-off is rejected when there is no
     /// undelivered pickup: `pickupCount >= dropCount >= 0` holds for every
-    /// recorded shift (app, widget, Live Activity and DevMode alike).
+    /// recorded shift (app, Live Activity and DevMode alike).
     static func recordEvent(
         state: inout SharedState,
         kind: OrderKind,
@@ -249,7 +249,7 @@ enum ShiftEngine {
     }
 
     /// Removes the most recently recorded order event from the active shift.
-    /// Works for events recorded in the app, the widget or the Live Activity:
+    /// Works for events recorded in the app or the Live Activity:
     /// callers only have to merge the shared store into memory first.
     /// Returns the removed event, or nil when there was nothing to undo or
     /// removing it would break `pickupCount >= eventDropCount`.
@@ -486,7 +486,7 @@ enum ShiftEngine {
 // MARK: - Payout
 
 /// Parsing and formatting for the payout field. Shared by the app and the
-/// widget so the displayed value and the stored value always agree.
+/// Live Activity extension so the displayed value and the stored value always agree.
 enum Payout {
     static let maximumDigits = 8
     static let maximumValue = 99_999_999
@@ -509,7 +509,7 @@ enum Payout {
     }
 
     /// One cached formatter so the payout field groups exactly like the money
-    /// labels in the UI (#38). `ShiftEngine` is linked into the widget, which
+    /// labels in the UI (#38). `ShiftEngine` is linked into the extension, which
     /// cannot see the app's `AppFormat`, hence the locale duplicated here.
     private static let groupingFormatter: NumberFormatter = {
         let formatter = NumberFormatter()
@@ -590,8 +590,8 @@ enum ShiftMerge {
 
 // MARK: - State merge
 
-/// Combines the in-memory state with the state another process (the widget)
-/// wrote to the App Group. The app and the widget write the whole state to one
+/// Combines the in-memory state with the state another process wrote to the
+/// App Group. The app and Live Activity actions write the whole state to one
 /// file, so a plain overwrite would drop whichever side wrote last.
 enum SharedStateMerge {
     /// - Closed shifts are unioned by id; the newer `syncTimestamp` wins.
@@ -626,7 +626,7 @@ enum SharedStateMerge {
                     closedByID[shift.id] = shift
                 }
             } else if memory.activeShift?.id == shift.id {
-                // The widget closed the active shift while the app was open.
+                // A Live Activity action closed the active shift while the app was open.
                 closedByID[shift.id] = shift
                 result.activeShift = nil
             } else if stored.changeToken > memory.changeToken {
@@ -669,7 +669,7 @@ enum SharedStateMerge {
                   let storedActive = stored.activeShift,
                   !locallyDeletedIDs.contains(storedActive.id),
                   stored.changeToken > memory.changeToken {
-            // The widget started a shift while the app was not tracking it.
+            // A Live Activity action started a shift while the app was not tracking it.
             result.activeShift = storedActive
         }
 

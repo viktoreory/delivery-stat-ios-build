@@ -261,7 +261,7 @@ final class SyncCoordinator: ObservableObject {
         }
 
         if decision != .quarantineLocalData {
-            // Catches shifts the widget created or closed while the app was not
+            // Catches shifts a Live Activity action created or closed while the app was not
             // running: their stamp no longer matches what the cloud holds.
             reconcileLocalShifts()
         }
@@ -270,7 +270,7 @@ final class SyncCoordinator: ObservableObject {
     }
 
     /// Marks closed shifts whose current stamp differs from the stamp the cloud
-    /// already holds. This is what makes a widget-recorded shift sync after a
+    /// already holds. This is what makes a Live Activity-recorded shift sync after a
     /// cold start; no clock comparison is involved.
     func reconcileLocalShifts() {
         guard let appState else { return }
