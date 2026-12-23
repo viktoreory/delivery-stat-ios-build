@@ -45,7 +45,7 @@ and Dynamic Island.
   account/sync controls, data reset, diagnostics and the password-protected
   **Developer Mode**.
 - **Live Activity** — Lock Screen card and Dynamic Island with pickup/drop-off
-  buttons while a shift runs. Its UI lives in the embedded `DeliveryStatWidget`
+  buttons while a shift runs. Its UI lives in the embedded `DeliveryStatLiveActivity`
   extension, which now hosts only this Live Activity (there is no Home Screen
   widget).
 - **Shared state** — the app stores state in the App Group container, with a
@@ -71,14 +71,14 @@ and Dynamic Island.
 | Thing | Identifier |
 |---|---|
 | App bundle ID | `com.negahadan.deliverystat` |
-| Extension bundle ID | `com.negahadan.deliverystat.widget` |
+| Extension bundle ID | `com.negahadan.deliverystat.liveactivity` |
 | App Group | `group.com.negahadan.deliverystat` |
 
 If another team already owns the bundle IDs, change them in Xcode (or in
 `DeliveryStat.xcodeproj/project.pbxproj`) and update the App Group string in:
 
 - `DeliveryStat/DeliveryStat.entitlements`
-- `DeliveryStatWidget/DeliveryStatWidget.entitlements`
+- `DeliveryStatLiveActivity/DeliveryStatLiveActivity.entitlements`
 - `DeliveryStat/Shared/SharedModels.swift` (`SharedConfig.appGroupID`)
 
 ## Open and run
@@ -96,7 +96,7 @@ Apple / hCaptcha configuration and `Config/Secrets.xcconfig`.
    - choose your **Team**,
    - add the **App Groups** capability and enable
      `group.com.negahadan.deliverystat`.
-3. Select the **DeliveryStatWidget** extension target and do the same (same
+3. Select the **DeliveryStatLiveActivity** extension target and do the same (same
    Team, same App Group). The extension hosts the Live Activity UI and is
    embedded in the app automatically.
 4. Select an iPhone and press **Run**.
@@ -119,7 +119,7 @@ and the Live Activity are meant for a physical iPhone.
 
 While a shift runs, a Live Activity appears on the Lock Screen and in the
 Dynamic Island. Its buttons record pickups/drop-offs and stop the shift without
-opening the app. The card is rendered by the embedded `DeliveryStatWidget`
+opening the app. The card is rendered by the embedded `DeliveryStatLiveActivity`
 extension; the app pushes the current shift state to it.
 
 ## Developer Mode
@@ -197,11 +197,11 @@ DeliveryStat/
 │   │       └── SyncStatusBubble.swift
 │   ├── Assets.xcassets
 │   └── DeliveryStat.entitlements
-├── DeliveryStatWidget/
+├── DeliveryStatLiveActivity/
 │   ├── ShiftLiveActivityWidget.swift # Live Activity UI (Lock Screen + Dynamic Island)
 │   ├── PrivacyInfo.xcprivacy       # Required-reason manifest (UserDefaults)
 │   ├── Info.plist
-│   └── DeliveryStatWidget.entitlements
+│   └── DeliveryStatLiveActivity.entitlements
 ├── DeliveryStatTests/              # Unit tests, run by the CI job
 │   ├── AuthValidatorTests.swift    # + ConfigValidationTests
 │   ├── PayoutTests.swift

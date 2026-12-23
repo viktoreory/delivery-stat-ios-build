@@ -15,7 +15,7 @@ This document is the shortest honest path from here to the app on your iPhone.
 |---|---|---|
 | A macOS build host | `xcodebuild` + iOS SDK + code signing exist only on macOS | Borrowed Mac, cloud Mac, or CI runner |
 | An Apple ID | Signing identity and provisioning profile | Free Apple ID works for personal installs |
-| A unique bundle identifier | Identifies *your* app to Apple | App: `com.negahadan.deliverystat`; extension: `com.negahadan.deliverystat.widget` |
+| A unique bundle identifier | Identifies *your* app to Apple | App: `com.negahadan.deliverystat`; extension: `com.negahadan.deliverystat.liveactivity` |
 | An App Group | Container for the app's state; the extension target carries the same group | `group.com.negahadan.deliverystat`, enabled on **both** targets |
 
 No Windows tool (AltStore, Sideloadly, 3uTools, iMazing) can replace the macOS
@@ -59,9 +59,9 @@ If you refuse to pay, route A works, but you must re-install from a Mac every
 4. Set **Bundle Identifier** to something unique (`com.negahadan.deliverystat`).
 5. Add the **App Groups** capability and enable
    `group.com.negahadan.deliverystat`. If Xcode offers to register it, accept.
-6. Select the **DeliveryStatWidget** extension target and repeat steps 3–5 with
+6. Select the **DeliveryStatLiveActivity** extension target and repeat steps 3–5 with
    the same Team and the same App Group. It hosts the Live Activity UI and its
-   bundle ID is `com.negahadan.deliverystat.widget`.
+   bundle ID is `com.negahadan.deliverystat.liveactivity`.
 7. Plug in the iPhone, unlock it, tap **Trust**, enable **Developer Mode**
    (Settings → Privacy & Security → Developer Mode → restart).
 8. Select the phone as the run destination and press **Run**.
@@ -175,8 +175,7 @@ Then, from the project root:
 That signs you in with `gh` (browser), creates a **private** repo, pushes `main`,
 and opens it. Then watch **Actions → iOS build** for the first compile.
 
-> The workflow builds the app **and** the embedded widget extension, which now
-> hosts only the Live Activity UI. If signing fails only for the extension, the
+> The workflow builds the app **and** the embedded Live Activity extension. If signing fails only for the extension, the
 > App Group or the extension bundle ID is missing on the Apple Developer portal.
 
 ### Enable signed builds
@@ -354,7 +353,7 @@ closed shifts are backed up to their own Supabase rows (RLS-scoped per user).
 ### Privacy manifest (`PrivacyInfo.xcprivacy`)
 
 Both binaries ship one: `DeliveryStat/PrivacyInfo.xcprivacy` and
-`DeliveryStatWidget/PrivacyInfo.xcprivacy`, each in the target's **Copy Bundle
+`DeliveryStatLiveActivity/PrivacyInfo.xcprivacy`, each in the target's **Copy Bundle
 Resources** phase. Without it, uploads fail with `ITMS-91053`.
 
 Both declare only the UserDefaults required-reason API (`CA92.1`): the sync
@@ -379,8 +378,8 @@ boot time), its reason code must be added to both manifests.
 | `No signing certificate "iOS Development" found` | Add the Apple ID in Xcode → Accounts, or pass `-allowProvisioningUpdates` (CI script already does) |
 | `Failed to register bundle identifier` | Bundle ID already taken by another team — pick a new one |
 | `Provisioning profile doesn't include the App Groups entitlement` | Create `group.com.negahadan.deliverystat` on the Developer portal and enable the App Groups capability on **both** the app and extension targets |
-| Extension target fails to sign | Give the extension the same Team and App Group as the app; its bundle ID must be `com.negahadan.deliverystat.widget` |
-| Live Activity card is empty or missing | Make sure the embedded extension is present in the built `.app` (`PlugIns/DeliveryStatWidget.appex`) and Live Activities are allowed in iOS Settings |
+| Extension target fails to sign | Give the extension the same Team and App Group as the app; its bundle ID must be `com.negahadan.deliverystat.liveactivity` |
+| Live Activity card is empty or missing | Make sure the embedded extension is present in the built `.app` (`PlugIns/DeliveryStatLiveActivity.appex`) and Live Activities are allowed in iOS Settings |
 | Background route stops when the screen locks | Grant **Always** location, keep the `location` background mode, and allow Background App Refresh |
 | App Group container is `nil` in the simulator | Sign in with your Team and enable the App Group; the app falls back to a `UserDefaults` mirror and the Live Activity does not need the container |
 | `Untrusted Developer` on launch | Trust the cert under Settings → General → VPN & Device Management |

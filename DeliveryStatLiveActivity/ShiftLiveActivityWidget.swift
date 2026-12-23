@@ -6,7 +6,7 @@ import WidgetKit
 // MARK: - Widget bundle
 
 @main
-struct DeliveryStatWidgetBundle: WidgetBundle {
+struct DeliveryStatLiveActivityBundle: WidgetBundle {
     var body: some Widget {
         ShiftLiveActivityWidget()
     }
@@ -17,7 +17,7 @@ struct DeliveryStatWidgetBundle: WidgetBundle {
 /// Live Activity for the running shift (Dynamic Island + Lock Screen).
 ///
 /// The card renders the `ContentState` the app pushes via `Activity.update(...)`;
-/// the widget extension never reads the app's store, which is what makes it
+/// the Live Activity extension never reads the app's store, which is what makes it
 /// work without an App Group. The buttons use `LiveActivityIntent`s: those run
 /// in the app's process, not in the extension, so they can write the app's own
 /// store directly (#43 follow-up).
