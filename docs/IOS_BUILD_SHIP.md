@@ -147,14 +147,37 @@ to GitHub and let CI archive; you rarely need the Mac afterwards.
 - **On manual dispatch, when enabled:** archives and exports a signed `.ipa`.
 
 Standard macOS images are free on public repositories, and every pool can be
-congested at peak times: `macos-15` (arm64), `macos-15-intel` (x64) and
-`macos-26` (arm64) have all been seen dropping jobs with "The job was not
-acquired by Runner of type hosted" after ~15 minutes in the queue. The jobs
-currently target `macos-26`; switching the three `runs-on:` lines to
-`macos-15-intel` or `macos-15` is the fallback. The host architecture does not
-change the output (the device build is arm64). The test destination is not
-hard-coded: a `simctl` step picks an available iPhone and exports its UDID, and
-the test step runs verbosely so `XCTAssert` failures are visible in the log.
+congested at peak times: `macos-15` (arm64), `macos-15-intel` (x64),
+`macos-26` (arm64) and `macos-26-intel` (x64) have all been seen dropping jobs
+with "The job was not acquired by Runner of type hosted" after ~15 minutes in
+the queue.
+
+All jobs use:
+
+```yaml
+runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'macos-26' }}
+```
+
+To try another pool for push builds, set the repository variable instead of
+editing the workflow (no extra commit and no extra push run):
+
+```powershell
+gh variable set CI_RUNNER --body macos-15 --repo viktoreory/delivery-stat-ios-build
+```
+
+`scripts/ci-auto-retry.ps1 -Ref <branch>` watches the newest `push` **or**
+`workflow_dispatch` run for the branch. A run still queued after 5 minutes (or
+a run whose jobs were cancelled because no runner was acquired) is cancelled
+and re-dispatched on the next runner label in the list (`macos-26`, `macos-15`,
+`macos-15-intel`, `macos-26-intel`). A run that is already `in_progress` is left
+alone, and a real job failure is not rotated (that is a code problem). The
+rotation does not need a workflow edit or a new commit; only a run stuck on a
+congested pool gets cancelled and replaced.
+
+The host architecture does not change the output (the device build is arm64).
+The test destination is not hard-coded: a `simctl` step picks an available
+iPhone and exports its UDID, and the test step runs verbosely so `XCTAssert`
+failures are visible in the log.
 
 Free-tier math: macOS minutes bill at **10×**. Private repo allowance of
 2,000 min/month ≈ **200 macOS minutes**. Public repos are free. Each run here

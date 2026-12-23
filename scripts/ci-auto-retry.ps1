@@ -2,15 +2,21 @@
 # congested. Intended to be run periodically (every ~5 minutes, e.g. from an
 # OpenCode automation):
 #
-#   - a dispatched run that already has a runner (in_progress)  -> do nothing
-#   - a dispatched run still queued after QueueSwitchSeconds,
-#     or a run whose jobs were all cancelled ("not acquired")    -> cancel it
-#     and dispatch a new run with the NEXT runner image
-#   - a run that really failed (a job ran and failed)           -> do nothing
+#   - the newest push/workflow_dispatch run for the branch is monitored
+#   - a run that already has a runner (in_progress)                  -> do nothing
+#   - a run still queued after QueueSwitchSeconds (default 300s),
+#     or a run whose jobs were all cancelled ("not acquired")        -> cancel it
+#     and dispatch the same branch with the NEXT runner image
+#   - a run that really failed (a job ran and failed)               -> do nothing
 #     (that is a code problem, a different pool will not help)
-#   - a successful run                                          -> do nothing
+#   - a successful run                                              -> do nothing
 #
-# The rotation index is kept in %TEMP%\deliverystat-ci-runner.txt.
+# Pushed runs are included: a push has no `runner` input, so it starts on the
+# workflow default (or CI_RUNNER); the rotation dispatches it explicitly with
+# the next label. No workflow edit or extra commit is needed to change pools.
+#
+# The rotation index is kept in %TEMP%\deliverystat-ci-runner.txt, but the
+# current label is read from the run's job labels when available.
 #
 # Usage:
 #   pwsh -NoProfile -File scripts/ci-auto-retry.ps1 [-Ref <branch>]
@@ -26,18 +32,63 @@ $ErrorActionPreference = "Stop"
 $labels = @("macos-26", "macos-15", "macos-15-intel", "macos-26-intel")
 $stateFile = Join-Path $env:TEMP "deliverystat-ci-runner.txt"
 
-$index = 0
+$savedIndex = 0
 if (Test-Path $stateFile) {
     $saved = Get-Content $stateFile -Raw -ErrorAction SilentlyContinue
     if ($saved -and $saved.Trim() -match "^\d+$") {
-        $index = [int]$saved.Trim() % $labels.Count
+        $savedIndex = [int]$saved.Trim() % $labels.Count
     }
 }
-$current = $labels[$index]
 
-$raw = gh run list --repo $Repo --workflow $Workflow --event workflow_dispatch --branch $Ref --limit 1 --json databaseId,status,conclusion,createdAt 2>$null
-if (-not $raw) { Write-Output "no workflow_dispatch run found"; exit 0 }
-$run = @($raw | ConvertFrom-Json)[0]
+function Get-RunJobLabels([string]$RunId) {
+    try {
+        $raw = gh api "repos/$Repo/actions/runs/$RunId/jobs" 2>$null
+    } catch {
+        return @()
+    }
+    if (-not $raw) { return @() }
+    $parsed = $raw | ConvertFrom-Json
+    return @($parsed.jobs | ForEach-Object { $_.labels } | Select-Object -Unique)
+}
+
+function Get-RunJobs([string]$RunId) {
+    $jobRaw = gh run view $RunId --repo $Repo --json jobs 2>$null
+    if (-not $jobRaw) { return @() }
+    return @(($jobRaw | ConvertFrom-Json).jobs)
+}
+
+$raw = gh run list --repo $Repo --workflow $Workflow --branch $Ref --limit 20 --json databaseId,event,status,conclusion,createdAt,headSha,url 2>$null
+if (-not $raw) { Write-Output "no workflow run found for branch $Ref"; exit 0 }
+$runs = @(
+    $raw | ConvertFrom-Json |
+        Where-Object { $_.event -in @("push", "workflow_dispatch") } |
+        Sort-Object createdAt -Descending
+)
+if ($runs.Count -eq 0) {
+    Write-Output "no push/workflow_dispatch run found for branch $Ref"
+    exit 0
+}
+$run = $runs[0]
+
+# Do not rotate a stale run after the branch has moved: wait for the run of the
+# new tip to appear and rotate that one instead.
+$tip = $null
+try {
+    $tipRaw = gh api "repos/$Repo/git/ref/heads/$Ref" 2>$null
+    if ($tipRaw) { $tip = ($tipRaw | ConvertFrom-Json).object.sha }
+} catch {
+    $tip = $null
+}
+if ($tip -and $run.headSha -and $run.headSha -ne $tip) {
+    Write-Output "latest run $($run.databaseId) is for $($run.headSha.Substring(0, 7)); branch tip is $($tip.Substring(0, 7)) - waiting for the new run"
+    exit 0
+}
+
+$jobLabels = @(Get-RunJobLabels $run.databaseId)
+$current = $labels | Where-Object { $jobLabels -contains $_ } | Select-Object -First 1
+$index = if ($current) { [Array]::IndexOf($labels, $current) } else { $savedIndex }
+if ($index -lt 0) { $index = $savedIndex }
+$current = $labels[$index]
 
 if ($run.status -eq "completed" -and $run.conclusion -eq "success") {
     Write-Output "run $($run.databaseId) succeeded - nothing to do"
@@ -53,11 +104,8 @@ $switch = $false
 
 if ($run.status -eq "completed") {
     # Distinguish "no runner was ever acquired" (jobs cancelled) from a real
-    # build failure (a job ran and failed). Only the former is worth retrying
-    # on another pool.
-    $jobRaw = gh run view $run.databaseId --repo $Repo --json jobs 2>$null
-    $jobs = @()
-    if ($jobRaw) { $jobs = @(($jobRaw | ConvertFrom-Json).jobs) }
+    # build failure. Only the former is worth retrying on another pool.
+    $jobs = Get-RunJobs $run.databaseId
     $realFailure = @($jobs | Where-Object { $_.conclusion -eq "failure" }).Count -gt 0
 
     if ($realFailure) {
