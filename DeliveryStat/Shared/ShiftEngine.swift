@@ -603,10 +603,14 @@ enum SharedStateMerge {
     ///
     /// - Parameter locallyDeletedIDs: ids this app instance deleted since the
     ///   last save. Without them a stale stored copy would bring the shift back.
+    /// - Parameter locallyDeletedEventIDs: order events removed by an undo since
+    ///   the last save. The stored active shift still contains them until the
+    ///   save lands, so the merge must not union them back (#45).
     static func merge(
         memory: SharedState,
         stored: SharedState,
-        locallyDeletedIDs: Set<UUID> = []
+        locallyDeletedIDs: Set<UUID> = [],
+        locallyDeletedEventIDs: Set<UUID> = []
     ) -> SharedState {
         var result = memory
 
@@ -655,7 +659,11 @@ enum SharedStateMerge {
 
         if let memoryActive = result.activeShift {
             if let storedActive = stored.activeShift, storedActive.id == memoryActive.id {
-                result.activeShift = mergeActive(memoryActive, storedActive)
+                result.activeShift = mergeActive(
+                    memoryActive,
+                    storedActive,
+                    locallyDeletedEventIDs: locallyDeletedEventIDs
+                )
             }
         } else if memory.activeShift == nil,
                   let storedActive = stored.activeShift,
@@ -676,7 +684,11 @@ enum SharedStateMerge {
         return result
     }
 
-    private static func mergeActive(_ memory: Shift, _ stored: Shift) -> Shift {
+    private static func mergeActive(
+        _ memory: Shift,
+        _ stored: Shift,
+        locallyDeletedEventIDs: Set<UUID> = []
+    ) -> Shift {
         var merged = memory
 
         var knownPoints = Set(merged.points.map { $0.id })
@@ -687,7 +699,8 @@ enum SharedStateMerge {
         merged.points.sort { $0.timestamp < $1.timestamp }
 
         var knownEvents = Set(merged.events.map { $0.id })
-        for event in stored.events where !knownEvents.contains(event.id) {
+        for event in stored.events
+        where !knownEvents.contains(event.id) && !locallyDeletedEventIDs.contains(event.id) {
             merged.events.append(event)
             knownEvents.insert(event.id)
         }

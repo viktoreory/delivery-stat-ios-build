@@ -219,6 +219,39 @@ final class ShiftEngineTests: XCTestCase {
         XCTAssertEqual(merged.activeShift?.distanceMeters, 900)
     }
 
+    func testMergeDoesNotResurrectALocallyUndoneEvent() {
+        let id = UUID()
+        let start = Date().addingTimeInterval(-3600)
+        let event = OrderEvent(
+            kind: .pickup,
+            coordinate: Coordinate(latitude: 47.50, longitude: 19.04),
+            timestamp: start.addingTimeInterval(60)
+        )
+
+        var memoryShift = Shift(id: id, startDate: start, updatedAt: start.addingTimeInterval(120))
+        memoryShift.events = []
+        var memory = SharedState()
+        memory.activeShift = memoryShift
+        memory.changeToken = 3
+
+        // The stored copy still has the event and a newer token (for example
+        // after a concurrent widget action): the undone event must stay gone.
+        var storedShift = memoryShift
+        storedShift.events = [event]
+        var stored = SharedState()
+        stored.activeShift = storedShift
+        stored.changeToken = 4
+
+        let merged = SharedStateMerge.merge(
+            memory: memory,
+            stored: stored,
+            locallyDeletedEventIDs: [event.id]
+        )
+
+        XCTAssertEqual(merged.activeShift?.id, id)
+        XCTAssertTrue(merged.activeShift?.events.isEmpty ?? false)
+    }
+
     func testMergeKeepsQuarantinedShiftsSeparate() {
         let quarantined = Shift(
             id: UUID(),

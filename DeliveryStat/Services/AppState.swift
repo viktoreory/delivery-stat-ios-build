@@ -97,6 +97,15 @@ final class AppState: NSObject, ObservableObject {
     /// Ids deleted in this session. The store merge uses this set so a stale
     /// copy written by the widget cannot resurrect a deleted shift.
     private var locallyDeletedShiftIDs: Set<UUID> = []
+    /// Order events removed by undo since the last successful save. Without
+    /// this the stored active shift would bring the undone event back on the
+    /// next merge (#45).
+    private var locallyDeletedEventIDs: Set<UUID> = []
+    /// Change token of the shared store as last loaded or saved by this app
+    /// process. Local mutations also bump `state.changeToken`, so comparing
+    /// the store token directly with the memory token made every local save
+    /// look like a foreign (widget) change and triggered a merge (#45).
+    private var lastObservedStoreToken = 0
     /// The Live Activity of the running shift (nil outside a shift).
     private var liveActivity: Activity<ShiftActivityAttributes>?
     /// GPS fixes arrive every second; the card is refreshed at most this often.
@@ -118,6 +127,7 @@ final class AppState: NSObject, ObservableObject {
             storeIsReadOnly = !SharedStore.preserveUnreadableStore()
             loadFailed = true
         }
+        lastObservedStoreToken = state.changeToken
 
         authorizationStatus = .notDetermined
         isDevMode = DevControl.isAvailable
@@ -451,6 +461,7 @@ final class AppState: NSObject, ObservableObject {
             return
         }
 
+        locallyDeletedEventIDs.insert(removed.id)
         persist(force: true)
         updateLiveActivity(force: true)
         haptic(.medium)
@@ -837,17 +848,22 @@ final class AppState: NSObject, ObservableObject {
         // A state file we could not read must never be overwritten.
         guard !storeIsReadOnly else { return }
 
-        // A widget action may have changed the shared state while the app was
-        // tracking in the background. Adopt its changes before writing - for
-        // structural saves too, otherwise a `force` save silently drops them.
-        if SharedStore.currentChangeToken() != state.changeToken,
+        // A widget or Live Activity action may have changed the shared state
+        // while the app was tracking in the background. Adopt its changes
+        // before writing - for structural saves too, otherwise a `force` save
+        // silently drops them. A token that only differs because of our own
+        // local mutation must not trigger a merge: the store still holds the
+        // pre-undo copy of the active shift (#45).
+        if SharedStore.currentChangeToken() != lastObservedStoreToken,
            case .success(let loaded) = SharedStore.loadResult(),
            let stored = loaded {
             state = SharedStateMerge.merge(
                 memory: state,
                 stored: stored,
-                locallyDeletedIDs: locallyDeletedShiftIDs
+                locallyDeletedIDs: locallyDeletedShiftIDs,
+                locallyDeletedEventIDs: locallyDeletedEventIDs
             )
+            lastObservedStoreToken = stored.changeToken
         }
 
         // The Live Activity (or the widget) may have stopped the shift while
@@ -863,6 +879,8 @@ final class AppState: NSObject, ObservableObject {
         lastSavedAt = now
         if SharedStore.save(state, reloadWidgets: force) {
             locallyDeletedShiftIDs.removeAll()
+            locallyDeletedEventIDs.removeAll()
+            lastObservedStoreToken = state.changeToken
         } else {
             NSLog("[AppState] save failed")
         }
@@ -879,6 +897,7 @@ final class AppState: NSObject, ObservableObject {
             stored = loaded
             // A previous read failure is no longer relevant.
             stateLoadError = nil
+            lastObservedStoreToken = stored.changeToken
         case .failure(let error):
             // Do not switch the whole session to read-only here: the store is
             // often only locked for a moment by the widget. The memory state is
@@ -897,7 +916,8 @@ final class AppState: NSObject, ObservableObject {
         state = SharedStateMerge.merge(
             memory: state,
             stored: stored,
-            locallyDeletedIDs: locallyDeletedShiftIDs
+            locallyDeletedIDs: locallyDeletedShiftIDs,
+            locallyDeletedEventIDs: locallyDeletedEventIDs
         )
 
         // Closed shifts created or edited by the widget must join the sync
