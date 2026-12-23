@@ -669,18 +669,18 @@ struct ShiftDetailView: View {
             eventRow(event)
 
             HStack(spacing: 8) {
-                Image(systemName: "fork.knife")
+                Image(systemName: event.kind.placeFieldIcon)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(event.kind.tint)
 
-                TextField("Étterem neve", text: restaurantBinding(for: event))
+                TextField(event.kind.placeFieldTitle, text: restaurantBinding(for: event))
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .foregroundStyle(AppTheme.textPrimary)
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
                     .submitLabel(.done)
                     .onSubmit { commitRestaurant(for: event.id) }
-                    .accessibilityLabel("Étterem neve")
+                    .accessibilityLabel(event.kind.placeFieldTitle)
 
                 if event.restaurant != nil {
                     Image(systemName: "checkmark.circle.fill")
@@ -756,7 +756,7 @@ struct ShiftDetailView: View {
                 focusNonce += 1
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(event.kind.shortTitle), \(event.restaurant ?? "nincs étterem"), \(AppFormat.hungaryDateTime(event.timestamp)), \(AppFormat.coordinate(event.coordinate))")
+            .accessibilityLabel("\(event.kind.shortTitle), \(event.restaurant ?? event.kind.missingPlaceLabel), \(AppFormat.hungaryDateTime(event.timestamp)), \(AppFormat.coordinate(event.coordinate))")
             .accessibilityHint("Megjeleníti a jelölő helyét a térképen")
 
             Button {

@@ -61,6 +61,29 @@ enum OrderKind: String, Codable, CaseIterable, Identifiable {
         case .dropoff: return "checkmark.circle.fill"
         }
     }
+
+    /// Label and icon of the optional place field under a recorded event.
+    /// Pickups store the restaurant; drop-offs store the handover place.
+    var placeFieldTitle: String {
+        switch self {
+        case .pickup: return "Étterem neve"
+        case .dropoff: return "Átadás helye"
+        }
+    }
+
+    var placeFieldIcon: String {
+        switch self {
+        case .pickup: return "fork.knife"
+        case .dropoff: return "house"
+        }
+    }
+
+    var missingPlaceLabel: String {
+        switch self {
+        case .pickup: return "nincs étterem"
+        case .dropoff: return "nincs átadási hely"
+        }
+    }
 }
 
 struct OrderEvent: Codable, Identifiable, Hashable {

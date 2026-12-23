@@ -421,6 +421,15 @@ final class ShiftEngineTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(shift?.dropCount ?? -1, 0)
     }
 
+    func testEventPlaceFieldCopyFollowsTheEventKind() {
+        XCTAssertEqual(OrderKind.pickup.placeFieldTitle, "Étterem neve")
+        XCTAssertEqual(OrderKind.dropoff.placeFieldTitle, "Átadás helye")
+        XCTAssertEqual(OrderKind.pickup.placeFieldIcon, "fork.knife")
+        XCTAssertEqual(OrderKind.dropoff.placeFieldIcon, "house")
+        XCTAssertEqual(OrderKind.pickup.missingPlaceLabel, "nincs étterem")
+        XCTAssertEqual(OrderKind.dropoff.missingPlaceLabel, "nincs átadási hely")
+    }
+
     // MARK: DevMode (release parity)
 
     func testDevTeleportIsExcludedFromDistanceButMarkedAsJump() {
