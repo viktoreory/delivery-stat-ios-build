@@ -464,7 +464,7 @@ final class ShiftEngineTests: XCTestCase {
     }
 
     func testLiveActivityRequiresEmbeddedWidgetExtension() {
-        let appex = URL(fileURLWithPath: "/tmp/DeliveryStat.app/PlugIns/DeliveryStatWidget.appex")
+        let appex = URL(fileURLWithPath: "/tmp/DeliveryStat.app/PlugIns/DeliveryStatLiveActivity.appex")
         let other = URL(fileURLWithPath: "/tmp/DeliveryStat.app/PlugIns/Readme.txt")
 
         XCTAssertTrue(

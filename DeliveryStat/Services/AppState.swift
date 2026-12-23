@@ -36,7 +36,7 @@ enum DevControl {
 // MARK: - Live Activity support
 
 /// A Live Activity has no UI of its own: the card and Dynamic Island layout
-/// live in the embedded widget extension. Builds without that extension
+/// live in the embedded Live Activity extension. Builds without that extension
 /// (`LiveActivitySupport.isAvailable == false`) end leftover activities instead
 /// of showing an empty (black) Dynamic Island and no Lock Screen card.
 enum LiveActivitySupport {
@@ -309,7 +309,7 @@ final class AppState: NSObject, ObservableObject {
     }
 
     /// Removes any Live Activity left over from a build without the embedded
-    /// widget extension, where there is no UI to show it.
+    /// Live Activity extension, where there is no UI to show it.
     private func endUnsupportedLiveActivitiesIfNeeded() {
         let activities = Activity<ShiftActivityAttributes>.activities
         liveActivity = nil
