@@ -174,6 +174,12 @@ alone, and a real job failure is not rotated (that is a code problem). The
 rotation does not need a workflow edit or a new commit; only a run stuck on a
 congested pool gets cancelled and replaced.
 
+Once merged to `main`, `.github/workflows/ci-rotator.yml` runs the same script
+with `-AllBranches` on a schedule every 5 minutes (on `ubuntu-latest`, using
+`GITHUB_TOKEN` with `actions: write`). It rotates queued runs for every branch
+automatically, without needing this PC or a manual command. Until then, run the
+script locally on the feature branch as above.
+
 The host architecture does not change the output (the device build is arm64).
 The test destination is not hard-coded: a `simctl` step picks an available
 iPhone and exports its UDID, and the test step runs verbosely so `XCTAssert`

@@ -1,8 +1,8 @@
 # Keeps the iOS CI moving while the GitHub-hosted macOS runner pools are
-# congested. Intended to be run periodically (every ~5 minutes, e.g. from an
-# OpenCode automation):
+# congested. Run locally or from .github/workflows/ci-rotator.yml (scheduled
+# every 5 minutes) with -AllBranches:
 #
-#   - the newest push/workflow_dispatch run for the branch is monitored
+#   - the newest push/workflow_dispatch run for each branch is monitored
 #   - a run that already has a runner (in_progress)                  -> do nothing
 #   - a run still queued after QueueSwitchSeconds (default 300s),
 #     or a run whose jobs were all cancelled ("not acquired")        -> cancel it
@@ -19,11 +19,13 @@
 # current label is read from the run's job labels when available.
 #
 # Usage:
-#   pwsh -NoProfile -File scripts/ci-auto-retry.ps1 [-Ref <branch>]
+#   pwsh -NoProfile -File scripts/ci-auto-retry.ps1 -Ref <branch>
+#   pwsh -NoProfile -File scripts/ci-auto-retry.ps1 -AllBranches
 param(
     [string]$Repo = "viktoreory/delivery-stat-ios-build",
     [string]$Workflow = "ios-ci.yml",
     [string]$Ref = "main",
+    [switch]$AllBranches,
     [int]$QueueSwitchSeconds = 300
 )
 
@@ -57,87 +59,105 @@ function Get-RunJobs([string]$RunId) {
     return @(($jobRaw | ConvertFrom-Json).jobs)
 }
 
-$raw = gh run list --repo $Repo --workflow $Workflow --branch $Ref --limit 20 --json databaseId,event,status,conclusion,createdAt,headSha,url 2>$null
-if (-not $raw) { Write-Output "no workflow run found for branch $Ref"; exit 0 }
-$runs = @(
-    $raw | ConvertFrom-Json |
-        Where-Object { $_.event -in @("push", "workflow_dispatch") } |
-        Sort-Object createdAt -Descending
-)
-if ($runs.Count -eq 0) {
-    Write-Output "no push/workflow_dispatch run found for branch $Ref"
-    exit 0
-}
-$run = $runs[0]
-
-# Do not rotate a stale run after the branch has moved: wait for the run of the
-# new tip to appear and rotate that one instead.
-$tip = $null
-try {
-    $tipRaw = gh api "repos/$Repo/git/ref/heads/$Ref" 2>$null
-    if ($tipRaw) { $tip = ($tipRaw | ConvertFrom-Json).object.sha }
-} catch {
-    $tip = $null
-}
-if ($tip -and $run.headSha -and $run.headSha -ne $tip) {
-    Write-Output "latest run $($run.databaseId) is for $($run.headSha.Substring(0, 7)); branch tip is $($tip.Substring(0, 7)) - waiting for the new run"
-    exit 0
-}
-
-$jobLabels = @(Get-RunJobLabels $run.databaseId)
-$current = $labels | Where-Object { $jobLabels -contains $_ } | Select-Object -First 1
-$index = if ($current) { [Array]::IndexOf($labels, $current) } else { $savedIndex }
-if ($index -lt 0) { $index = $savedIndex }
-$current = $labels[$index]
-
-if ($run.status -eq "completed" -and $run.conclusion -eq "success") {
-    Write-Output "run $($run.databaseId) succeeded - nothing to do"
-    exit 0
-}
-
-if ($run.status -eq "in_progress") {
-    Write-Output "run $($run.databaseId) is running on $current - waiting"
-    exit 0
-}
-
-$switch = $false
-
-if ($run.status -eq "completed") {
-    # Distinguish "no runner was ever acquired" (jobs cancelled) from a real
-    # build failure. Only the former is worth retrying on another pool.
-    $jobs = Get-RunJobs $run.databaseId
-    $realFailure = @($jobs | Where-Object { $_.conclusion -eq "failure" }).Count -gt 0
-
-    if ($realFailure) {
-        Write-Output "run $($run.databaseId) failed in a job - not rotating, the code needs a look"
-        exit 0
+function Invoke-Rotation([string]$TargetRef) {
+    $prefix = "[$TargetRef]"
+    $raw = gh run list --repo $Repo --workflow $Workflow --branch $TargetRef --limit 20 --json databaseId,event,status,conclusion,createdAt,headSha,url 2>$null
+    if (-not $raw) { Write-Output "$prefix no workflow run found"; return }
+    $runs = @(
+        $raw | ConvertFrom-Json |
+            Where-Object { $_.event -in @("push", "workflow_dispatch") } |
+            Sort-Object createdAt -Descending
+    )
+    if ($runs.Count -eq 0) {
+        Write-Output "$prefix no push/workflow_dispatch run found"
+        return
     }
-    $switch = $true
-} else {
-    # `[datetime]::Parse(..., RoundtripKind)` returns Kind=Unspecified for a
-    # trailing Z on this host, and ToUniversalTime() would then treat the UTC
-    # value as local time (one hour of error). DateTimeOffset handles Z.
-    $createdUtc = [datetimeoffset]::Parse(
-        $run.createdAt,
-        [System.Globalization.CultureInfo]::InvariantCulture
-    ).UtcDateTime
-    $age = ([datetime]::UtcNow - $createdUtc).TotalSeconds
-    if ($age -ge $QueueSwitchSeconds) {
+    $run = $runs[0]
+
+    # Do not rotate a stale run after the branch has moved: wait for the run of
+    # the new tip to appear and rotate that one instead.
+    $tip = $null
+    try {
+        $tipRaw = gh api "repos/$Repo/git/ref/heads/$TargetRef" 2>$null
+        if ($tipRaw) { $tip = ($tipRaw | ConvertFrom-Json).object.sha }
+    } catch {
+        $tip = $null
+    }
+    if ($tip -and $run.headSha -and $run.headSha -ne $tip) {
+        Write-Output "$prefix latest run $($run.databaseId) is for $($run.headSha.Substring(0, 7)); branch tip is $($tip.Substring(0, 7)) - waiting for the new run"
+        return
+    }
+
+    $jobLabels = @(Get-RunJobLabels $run.databaseId)
+    $current = $labels | Where-Object { $jobLabels -contains $_ } | Select-Object -First 1
+    $index = if ($current) { [Array]::IndexOf($labels, $current) } else { $savedIndex }
+    if ($index -lt 0) { $index = $savedIndex }
+    $current = $labels[$index]
+
+    if ($run.status -eq "completed" -and $run.conclusion -eq "success") {
+        Write-Output "$prefix run $($run.databaseId) succeeded - nothing to do"
+        return
+    }
+
+    if ($run.status -eq "in_progress") {
+        Write-Output "$prefix run $($run.databaseId) is running on $current - waiting"
+        return
+    }
+
+    $switch = $false
+
+    if ($run.status -eq "completed") {
+        # Distinguish "no runner was ever acquired" (jobs cancelled) from a real
+        # build failure. Only the former is worth retrying on another pool.
+        $jobs = @(Get-RunJobs $run.databaseId)
+        $realFailure = @($jobs | Where-Object { $_.conclusion -eq "failure" }).Count -gt 0
+
+        if ($realFailure) {
+            Write-Output "$prefix run $($run.databaseId) failed in a job - not rotating, the code needs a look"
+            return
+        }
         $switch = $true
     } else {
-        Write-Output "run $($run.databaseId) queued for $([int]$age)s (< ${QueueSwitchSeconds}s) on $current - waiting"
-        exit 0
+        # `[datetime]::Parse(..., RoundtripKind)` returns Kind=Unspecified for a
+        # trailing Z on this host, and ToUniversalTime() would then treat the
+        # UTC value as local time (one hour of error). DateTimeOffset handles Z.
+        $createdUtc = [datetimeoffset]::Parse(
+            $run.createdAt,
+            [System.Globalization.CultureInfo]::InvariantCulture
+        ).UtcDateTime
+        $age = ([datetime]::UtcNow - $createdUtc).TotalSeconds
+        if ($age -ge $QueueSwitchSeconds) {
+            $switch = $true
+        } else {
+            Write-Output "$prefix run $($run.databaseId) queued for $([int]$age)s (< ${QueueSwitchSeconds}s) on $current - waiting"
+            return
+        }
     }
+
+    $nextIndex = ($index + 1) % $labels.Count
+    $next = $labels[$nextIndex]
+    Write-Output "$prefix switching runner: $current -> $next (run $($run.databaseId) was $($run.status) $($run.conclusion))"
+
+    if ($run.status -ne "completed") {
+        gh run cancel $run.databaseId --repo $Repo 2>$null | Out-Null
+        Start-Sleep -Seconds 3
+    }
+
+    gh workflow run $Workflow --repo $Repo --ref $TargetRef -f "runner=$next"
+    Set-Content -Path $stateFile -Value $nextIndex -Encoding utf8
 }
 
-$nextIndex = ($index + 1) % $labels.Count
-$next = $labels[$nextIndex]
-Write-Output "switching runner: $current -> $next (run $($run.databaseId) was $($run.status) $($run.conclusion))"
-
-if ($run.status -ne "completed") {
-    gh run cancel $run.databaseId --repo $Repo 2>$null | Out-Null
-    Start-Sleep -Seconds 3
+if ($AllBranches) {
+    $raw = gh run list --repo $Repo --workflow $Workflow --limit 100 --json headBranch,event,status,conclusion,createdAt 2>$null
+    if (-not $raw) { Write-Output "no workflow runs found"; exit 0 }
+    $branches = @(
+        $raw | ConvertFrom-Json |
+            Where-Object { $_.event -in @("push", "workflow_dispatch") } |
+            Select-Object -ExpandProperty headBranch -Unique
+    )
+    foreach ($branch in $branches) {
+        Invoke-Rotation $branch
+    }
+} else {
+    Invoke-Rotation $Ref
 }
-
-gh workflow run $Workflow --repo $Repo --ref $Ref -f "runner=$next"
-Set-Content -Path $stateFile -Value $nextIndex -Encoding utf8
