@@ -3,12 +3,12 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-// MARK: - Widget bundle
+// MARK: - Extension entry point
 
 @main
 struct DeliveryStatLiveActivityBundle: WidgetBundle {
     var body: some Widget {
-        ShiftLiveActivityWidget()
+        ShiftLiveActivity()
     }
 }
 
@@ -21,7 +21,7 @@ struct DeliveryStatLiveActivityBundle: WidgetBundle {
 /// work without an App Group. The buttons use `LiveActivityIntent`s: those run
 /// in the app's process, not in the extension, so they can write the app's own
 /// store directly (#43 follow-up).
-struct ShiftLiveActivityWidget: Widget {
+struct ShiftLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ShiftActivityAttributes.self) { context in
             ShiftLiveActivityCard(state: context.state)

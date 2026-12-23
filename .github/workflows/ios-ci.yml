@@ -152,8 +152,8 @@ jobs:
   # The bundle is **not** signed: Sideloadly (Windows) re-signs it with the
   # user's free Apple ID and installs it over USB, see docs/IOS_BUILD_SHIP.md
   # "Route E". One variant comes out of the archive:
-  #   - DeliveryStat-unsigned.ipa  app + Live Activity extension (no Home
-  #     Screen widget; the extension is required for the Live Activity UI)
+  #   - DeliveryStat-unsigned.ipa  app + Live Activity extension (the extension
+  #     is required for the Live Activity UI)
   unsigned-ipa:
     name: Archive unsigned .ipa (sideload)
     if: github.event_name == 'workflow_dispatch'

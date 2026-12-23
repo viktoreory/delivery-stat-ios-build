@@ -215,11 +215,9 @@ Actions → **iOS build** → *Run workflow*. The `unsigned-ipa` job produces th
 
 | File | Contents |
 |---|---|
-| `DeliveryStat-unsigned.ipa` | app + Live Activity extension (no Home Screen widget) |
+| `DeliveryStat-unsigned.ipa` | app + Live Activity extension |
 
-There is no separate widget-less variant: the embedded extension is required
-for the Live Activity card and Dynamic Island, so stripping it would also remove
-the Live Activity.
+The embedded extension is required for the Live Activity card and Dynamic Island.
 
 ```powershell
 gh run download <run-id> -n unsigned-ipa -D .\ipa

@@ -163,11 +163,11 @@ final class SharedStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testUndoRemovesAnEventRecordedByTheWidget() throws {
+    func testUndoRemovesAnEventRecordedByLiveActivity() throws {
         try withDevModeAppState { appState in
             appState.startShift()
 
-            // The widget/Live Activity path: load the shared state, record an
+            // The Live Activity path: load the shared state, record an
             // event, save it. The app's memory has not seen this event yet.
             var stored = SharedStore.load()
             let event = try XCTUnwrap(ShiftEngine.addEvent(state: &stored, kind: .pickup, at: nil))

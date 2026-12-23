@@ -46,8 +46,7 @@ and Dynamic Island.
   **Developer Mode**.
 - **Live Activity** — Lock Screen card and Dynamic Island with pickup/drop-off
   buttons while a shift runs. Its UI lives in the embedded `DeliveryStatLiveActivity`
-  extension, which now hosts only this Live Activity (there is no Home Screen
-  widget).
+  extension.
 - **Shared state** — the app stores state in the App Group container, with a
   `UserDefaults` mirror as a fallback. The Live Activity receives its content
   through `Activity.update(...)`.
@@ -198,7 +197,7 @@ DeliveryStat/
 │   ├── Assets.xcassets
 │   └── DeliveryStat.entitlements
 ├── DeliveryStatLiveActivity/
-│   ├── ShiftLiveActivityWidget.swift # Live Activity UI (Lock Screen + Dynamic Island)
+│   ├── ShiftLiveActivity.swift     # Live Activity UI (Lock Screen + Dynamic Island)
 │   ├── PrivacyInfo.xcprivacy       # Required-reason manifest (UserDefaults)
 │   ├── Info.plist
 │   └── DeliveryStatLiveActivity.entitlements
