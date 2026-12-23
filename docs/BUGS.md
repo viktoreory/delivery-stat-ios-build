@@ -6,7 +6,7 @@
 > szerepel.
 >
 > **Állapot (2026-12-22):**
-> - **Javítva:** #1–#16, #18–#36, #38–#44. Ahol a tételnél
+> - **Javítva:** #1–#16, #18–#36, #38–#45. Ahol a tételnél
 >   `**Állapot:** javítva (dátum)` és `**Javítás:**` blokk szerepel, ott a
 >   javítás meg is történt (a CI `xcodebuild test` futtatja a hozzá tartozó
 >   teszteket). A #1–#21 tételeknél a részletes állapot a lenti
@@ -15,7 +15,7 @@
 >   elérhető, jelszóval védve (lásd a tétel 2026-12-16-i megjegyzését).
 > - **Nyitva:** #37 – `persist` szinkron fájl-I/O a fő szálon, szándékosan
 >   (csak mérés után érdemes aszinkron író sort bevezetni).
-> - **Nyitva:** #45–#51 – a 2026-12-20-i **éles használat** hibái a fájl
+> - **Nyitva:** #46–#51 – a 2026-12-20-i **éles használat** hibái a fájl
 >   végén, az „Éles használat” szakaszban.
 >
 > A „Javasolt javítási sorrend” és a „Megjegyzés a teszteléshez” szakasz a
@@ -1390,8 +1390,8 @@ műszak 12 futásból állt: 5 dupla kör (10 rendelés) + 7 egyes kör (7 rende
 felvétel és 17 leadás szerepel; a többlet egy fantom felvétel (`FALS! TÖRÖLNI!`),
 amit a felhasználó nem tudott eltüntetni (lásd #45). A műszak adatai: 35 060 Ft,
 90,83 km mért távolság, 8 415 útvonalpont, 35 esemény. A tételek a
-felhasználó éles visszajelzései alapján készültek, a kód ezekben a tételekben
-még nincs javítva.
+felhasználó éles visszajelzései alapján készültek. A #45 javítása megvan
+(lásd a tételnél); a többi tétel kódja egyelőre nincs javítva.
 
 ### 45. Az „Utolsó visszavonása” (undo) nem működik – a `persist` visszameríti a törölt eseményt
 
@@ -1400,7 +1400,7 @@ még nincs javítva.
 `persist(force:)` (833–869. sor); `DeliveryStat/Shared/ShiftEngine.swift` –
 `undoLastEvent` (257–282. sor), `mergeActive` (679–698. sor);
 `DeliveryStat/Views/MapView.swift` – undo gomb (538–555. sor)
-**Állapot:** nyitva
+**Állapot:** javítva (2026-12-23)
 
 **Tünet:** a térkép „Utolsó visszavonása” gombja lefut, és a buborék kiírja,
 hogy „Felvétel visszavonva” / „Leadás visszavonva”, de az esemény rövidesen
@@ -1440,6 +1440,27 @@ undo gyakorlatilag minden esetben hatástalan volt; a tévesen felvett
   vonódjon ki.
 - Teszt: esemény rögzítése → mentés → `undoLastEvent()` → `persist` →
   az esemény nem tér vissza; widgetből rögzített esemény visszavonása is.
+
+**Javítás:**
+- `AppState` mostantól nyilvántartja, melyik store-változatot látta utoljára
+  (`lastObservedStoreToken`, initkor a betöltött állapot tokene, `reloadFromStore`
+  után és sikeres mentés után frissül). A `persist` csak akkor merge-el, ha a
+  store `currentChangeToken()` értéke ettől **eltér** – vagyis tényleg a widget
+  vagy a Live Activity írt közbe. A saját helyi módosítás (pl. undo) által
+  megnövelt `state.changeToken` már nem számít idegen változásnak.
+- A visszavont esemény id-je bekerül a `locallyDeletedEventIDs` halmazba
+  (`locallyDeletedShiftIDs` mintájára), amit a `persist` és a `reloadFromStore`
+  merge-e átad a `SharedStateMerge.merge`-nek. A `mergeActive` a stored oldalról
+  nem teszi vissza a halmazban lévő eseményt – ez akkor is véd, ha az undo után
+  a store-ba tényleg beírt a widget. A halmaz csak sikeres mentés után ürül.
+- `undoLastEvent()` a visszavonás után rögzíti az id-t, majd ment; a widgetből
+  vagy Live Activityből rögzített eseményt a `reloadFromStore()` hozza be
+  memóriába, onnan az undo ugyanígy eltávolítja.
+- Tesztek: `testMergeDoesNotResurrectALocallyUndoneEvent` (`ShiftEngineTests`),
+  `testUndoLastEventDoesNotComeBackAfterPersist`,
+  `testUndoRemovesAnEventRecordedByTheWidget` (`SharedStoreTests`).
+- A `mergeActive` `distanceMeters = max(...)` sorához nem kellett nyúlni: az undo
+  eseményt töröl, útvonalpontot nem, így a távolság nem része ennek a hibának.
 
 ---
 
@@ -1606,3 +1627,11 @@ rossz helyre irányítja az attribúciót.
 **Nyitva:** #45–#51 (az éles használat hibái). A korábbi nyitott tétel (#37)
 változatlanul nyitva; #17 részben (a DevMode Release-ben is elérhető maradt,
 tudatos eltérésként).
+
+## Állapot összefoglaló (2026-12-23)
+
+**Javítva:** #45 – az undo többé nem hozza vissza a törölt eseményt (a `persist`
+csak idegen store-token esetén merge-el, a visszavont esemény pedig
+`locallyDeletedEventIDs`-ként kimarad a merge-ből).
+
+**Nyitva:** #46–#51; #37 változatlanul; #17 részben.

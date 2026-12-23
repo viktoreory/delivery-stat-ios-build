@@ -126,4 +126,59 @@ final class SharedStoreTests: XCTestCase {
             XCTFail("the fresh store must load, got \(error)")
         }
     }
+
+    // MARK: Undo persists over the stale store copy (#45)
+
+    @MainActor
+    private func withDevModeAppState(_ body: (AppState) throws -> Void) throws {
+        let previousDevMode = UserDefaults.standard.bool(forKey: DevControl.enabledDefaultsKey)
+        UserDefaults.standard.set(true, forKey: DevControl.enabledDefaultsKey)
+        defer {
+            if previousDevMode {
+                UserDefaults.standard.set(true, forKey: DevControl.enabledDefaultsKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: DevControl.enabledDefaultsKey)
+            }
+        }
+
+        try body(AppState())
+    }
+
+    @MainActor
+    func testUndoLastEventDoesNotComeBackAfterPersist() throws {
+        try withDevModeAppState { appState in
+            appState.startShift()
+            appState.addOrder(.pickup)
+
+            let eventID = try XCTUnwrap(appState.activeShift?.events.first?.id)
+            XCTAssertEqual(appState.activeShift?.events.count, 1)
+
+            appState.undoLastEvent()
+
+            XCTAssertTrue(appState.activeShift?.events.isEmpty ?? false)
+            let stored = SharedStore.load()
+            XCTAssertTrue(stored.activeShift?.events.isEmpty ?? false)
+            XCTAssertFalse(stored.activeShift?.events.contains { $0.id == eventID } ?? false)
+        }
+    }
+
+    @MainActor
+    func testUndoRemovesAnEventRecordedByTheWidget() throws {
+        try withDevModeAppState { appState in
+            appState.startShift()
+
+            // The widget/Live Activity path: load the shared state, record an
+            // event, save it. The app's memory has not seen this event yet.
+            var stored = SharedStore.load()
+            let event = try XCTUnwrap(ShiftEngine.addEvent(state: &stored, kind: .pickup, at: nil))
+            XCTAssertTrue(SharedStore.save(stored, reloadWidgets: false))
+
+            appState.undoLastEvent()
+
+            XCTAssertTrue(appState.activeShift?.events.isEmpty ?? false)
+            let afterUndo = SharedStore.load()
+            XCTAssertTrue(afterUndo.activeShift?.events.isEmpty ?? false)
+            XCTAssertFalse(afterUndo.activeShift?.events.contains { $0.id == event.id } ?? false)
+        }
+    }
 }
