@@ -3,10 +3,11 @@
 > **Történeti dokumentum.** Ez a fájl a 2026-12-15-i javítási kör (#1–#41)
 > terve és naplója; azóta a `docs/BUGS.md` tovább bővült (#42–#51). A
 > naprakész állapot mindig a `docs/BUGS.md`-ben van. A lezárás óta felülírt
-> részeket a fájl végén a „Frissítés (2026-12-22)” szakasz sorolja fel.
+> részeket a fájl végén a „Frissítés (2026-12-22)” és „Frissítés (2026-12-23)”
+> szakaszok sorolják fel.
 
 Forrás: `DeliveryStat/docs/BUGS.md`. A doksi sorszámai a valós útvonalakra:
-`DeliveryStat/DeliveryStat/...` (az app), `DeliveryStat/DeliveryStatWidget/...` (widget).
+`DeliveryStat/DeliveryStat/...` (az app), `DeliveryStat/DeliveryStatLiveActivity/...` (Live Activity extension).
 
 ## Állapot: mind a 7 fázis végrehajtva (2026-12-15)
 
@@ -17,7 +18,7 @@ Forrás: `DeliveryStat/docs/BUGS.md`. A doksi sorszámai a valós útvonalakra:
 | 2 | #6, #5, #12, #13 + `DeliveryStatTests` cél + CI `xcodebuild test` | kész |
 | 3 | #7 egy óra (`uploadedUpdatedAt`), #8 `pendingSync` sor | kész |
 | 4 | #3 `AccountSwitchPolicy` + karantén + fióktörlés journal-ürítés | kész |
-| 5 | #4 `reconcileLocalShifts()`, #19 widget dialógus + letiltás | kész |
+| 5 | #4 `reconcileLocalShifts()` | kész |
 | 6 | #15 `bestDays`, #20 dokumentáció | kész |
 
 (*) A **#17** később, terméktulajdonosi döntésre módosult: a DevMode
@@ -30,7 +31,7 @@ jelszó nélkül) – lásd `BUGS.md` #17 megjegyzése (2026-12-16) és „Friss
 - **#7 (órák):** nincs DB-séma változás. A journal a felhőben lévő
   `updatedAt` értéket tárolja (`uploadedUpdatedAt`), a merge ezt hasonlítja a
   helyi `syncTimestamp`-hoz – azonos értéktér, nincs gépóra vs. szerveróra.
-- **#4 (widget):** ugyanez az érték adja a cold-start felismerést: dirty, ha
+- **#4 (cold-start):** ugyanez az érték adja a cold-start felismerést: dirty, ha
   `uploadedUpdatedAt[id] != shift.syncTimestamp`.
 - **#3 (fiókváltás):** `AccountSwitchPolicy` – migráció csak az első fióknál.
   Más fióknál a helyi műszakok kezdetben `localOnlyShiftIDs`-be kerültek: soha
@@ -43,7 +44,8 @@ jelszó nélkül) – lásd `BUGS.md` #17 megjegyzése (2026-12-16) és „Friss
 - **#5/#6 (tárolás):** `NSFileCoordinator` + `.bak` + `loadResult()`; sérült
   fájl esetén az app nem ír (read-only mód), és figyelmeztet.
   `SharedStateMerge` nem támaszt fel törölt műszakot
-  (`locallyDeletedShiftIDs`).
+  (`locallyDeletedShiftIDs`; később a #45 az eseményekre is bevezette a
+  `locallyDeletedEventIDs`-t).
 
 ## Nyitott pont (nem kód)
 
@@ -102,7 +104,7 @@ lent: „Javított új tételek”, „Lezárás”).
 ## Javított új tételek (2026-12-15)
 
 - **#22** privacy manifest: `DeliveryStat/PrivacyInfo.xcprivacy` +
-  `DeliveryStatWidget/PrivacyInfo.xcprivacy`, mindkettő a target
+  `DeliveryStatLiveActivity/PrivacyInfo.xcprivacy`, mindkettő a target
   Copy Bundle Resources fázisában; UserDefaults `CA92.1`, nincs tracking.
 - **#24** GPS-batch: `ShiftEngine.appendPoints(state:samples:)`, a teljes batch
   időrendben, a műszak kezdete előtti minták kiszűrve.
@@ -125,8 +127,7 @@ Minden tétel javítva a #37 kivételével:
   megerősítés kivéve, #30 formatter-cache, #31 inkrementális szegmentálás,
   #32 StreetDetail cache, #33 átfedés-alapú statisztika + órabér, #34 docs,
   #35 POST-only edge function, #36 felesleges írás kihagyva, #38 közös
-  számformázó, #39 őszinte preview, #40 widget koordináta nélkül, #41
-  egyszeri migráció.
+  számformázó, #39 őszinte preview, #41 egyszeri migráció.
 - Tesztek bővítve: batch, karantén-merge, migráció, sérült tár, config
   validáció, payout formázás.
 - Nyitva: **#37** – csak mérés után érdemes aszinkron író sort bevezetni.
@@ -146,7 +147,25 @@ történeti napló marad, a naprakész állapot a `BUGS.md`-ben van:
   tervben: `UIBackgroundModes` a buildelt bundle-ben (#42), B→A fiókváltás
   RLS 42501 (#43), App Group megjelenésekor történő migráció (#44).
 - **#37** – változatlanul szándékosan nyitva.
-- **#45–#51** – a 2026-12-20-i éles használat hibái, mind **nyitva** (a
-  `BUGS.md` „Éles használat” szakasza).
+- **#45–#51** – a 2026-12-20-i éles használat hibái; 2026-12-22-én mind
+  **nyitva** volt. 2026-12-23-án a **#45** és a **#49** javítva lett, a többi
+  nyitva (lásd lent).
 - A **#1–#41** tételek sorszáma és a fenti javítási leírások ettől függetlenül
   érvényesek, kivéve a fent jelzett #17-et és #23-at.
+
+## Frissítés (2026-12-23)
+
+- **#45 – javítva:** az `undoLastEvent()` által törölt esemény többé nem jön
+  vissza. Az `AppState` mostantól `lastObservedStoreToken`-nel különbözteti meg
+  a saját helyi módosítást az idegen (Live Activity) store-írástól, a
+  visszavont esemény id-je pedig `locallyDeletedEventIDs`-ként kimarad a
+  `SharedStateMerge.merge` / `mergeActive` stored oldaláról. Tesztek:
+  `testMergeDoesNotResurrectALocallyUndoneEvent`,
+  `testUndoLastEventDoesNotComeBackAfterPersist`,
+  `testUndoRemovesAnEventRecordedByLiveActivity`.
+- **#49 – javítva:** az esemény alatti hely-mező felirata és ikonja típus
+  szerinti (felvétel: „Étterem neve” / `fork.knife`, leadás: „Átadás helye” /
+  `house`), a natív `HistoryView`-ban és a `preview/index.html`-ben is, az
+  accessibility feliratokkal együtt. Teszt:
+  `testEventPlaceFieldCopyFollowsTheEventKind`.
+- **Nyitva:** #46–#48, #50–#51; #37 változatlanul; #17 részben.

@@ -152,7 +152,7 @@ hogy a `public` séma szerepel-e a Data API exposed sémák között, és hogy a
      jegyezve a projektbe/entitlementbe; ha az Xcode mégis újra kéri,
      add hozzá a `+ Capability` gombbal.
 4. A provisioning profile-t Xcode automatikus signing mellett újragenerálja.
-   A widget App ID-nak nem kell Apple Sign In.
+   A Live Activity extension App ID-jának nem kell Apple Sign In.
 
 Az entitlement a repóban:
 

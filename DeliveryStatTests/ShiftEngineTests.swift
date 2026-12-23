@@ -25,7 +25,7 @@ final class ShiftEngineTests: XCTestCase {
         var state = SharedState()
         ShiftEngine.startShift(state: &state, at: nil)
 
-        // No GPS fix yet: the widget/UI must be able to tell this apart from
+        // No GPS fix yet: the UI must be able to tell this apart from
         // "an event was recorded".
         XCTAssertNil(ShiftEngine.addEvent(state: &state, kind: .pickup, at: nil))
     }
@@ -77,13 +77,13 @@ final class ShiftEngineTests: XCTestCase {
 
     // MARK: Merge
 
-    func testMergeKeepsAWidgetClosedShiftTheAppDoesNotKnow() {
+    func testMergeKeepsALiveActivityClosedShiftTheAppDoesNotKnow() {
         let appShift = Shift(
             id: UUID(),
             startDate: Date().addingTimeInterval(-7200),
             endDate: Date().addingTimeInterval(-3600)
         )
-        let widgetShift = Shift(
+        let activityShift = Shift(
             id: UUID(),
             startDate: Date().addingTimeInterval(-1800),
             endDate: Date()
@@ -93,16 +93,16 @@ final class ShiftEngineTests: XCTestCase {
         memory.shifts = [appShift]
 
         var stored = SharedState()
-        stored.shifts = [widgetShift]
-        // The widget wrote after the app's last save.
+        stored.shifts = [activityShift]
+        // A Live Activity action wrote after the app's last save.
         stored.changeToken = 1
 
         let merged = SharedStateMerge.merge(memory: memory, stored: stored)
 
-        XCTAssertEqual(Set(merged.shifts.map { $0.id }), Set([appShift.id, widgetShift.id]))
+        XCTAssertEqual(Set(merged.shifts.map { $0.id }), Set([appShift.id, activityShift.id]))
     }
 
-    func testMergeAdoptsTheShiftTheWidgetJustClosed() {
+    func testMergeAdoptsTheShiftTheLiveActivityJustClosed() {
         let id = UUID()
         let start = Date().addingTimeInterval(-3600)
 
@@ -235,7 +235,7 @@ final class ShiftEngineTests: XCTestCase {
         memory.changeToken = 3
 
         // The stored copy still has the event and a newer token (for example
-        // after a concurrent widget action): the undone event must stay gone.
+        // after a concurrent Live Activity action): the undone event must stay gone.
         var storedShift = memoryShift
         storedShift.events = [event]
         var stored = SharedState()
@@ -463,7 +463,7 @@ final class ShiftEngineTests: XCTestCase {
         XCTAssertFalse(DevControl.passwordMatches("wrong"))
     }
 
-    func testLiveActivityRequiresEmbeddedWidgetExtension() {
+    func testLiveActivityRequiresEmbeddedExtension() {
         let appex = URL(fileURLWithPath: "/tmp/DeliveryStat.app/PlugIns/DeliveryStatLiveActivity.appex")
         let other = URL(fileURLWithPath: "/tmp/DeliveryStat.app/PlugIns/Readme.txt")
 

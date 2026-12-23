@@ -5,7 +5,7 @@
 >
 > - **Forrás:** 🤖 Proaktív (AI javaslat) · 🙋 Saját (felhasználói ötlet) · 🤝 Vegyes
 >   (a szövegben szegmensenként: `[🙋]` / `[🤖]`)
-> - **Nehézség:** 🟢 Könnyű (~1 nap) · 🟡 Közepes (több nap, modell/sync/widget
+> - **Nehézség:** 🟢 Könnyű (~1 nap) · 🟡 Közepes (több nap, modell/sync/Live Activity
 >   érintettség) · 🔴 Nehéz (új target, külső szolgáltatás, jelentős architektúra)
 >
 > Állapot: **Ötlet** (még nincs eldöntve, hogy bekerül-e) · ✅ **Kész** (implementálva) ·
@@ -19,7 +19,7 @@
 - **Leírás:** Minden leadáshoz hozzárendeljük a hozzá tartozó felvételt, és a
   műszak részleteinél látszik a rendelésenkénti idő, távolság, várakozás az
   étteremben és a Ft/rendelés. A párosítási logika a `ShiftEngine`-be kerül,
-  így offline is működik, és a widget / Live Activity is ugyanazt használhatja.
+  így offline is működik, és a Live Activity is ugyanazt használhatja.
 - **Miért hasznos:** Az adatok már ma is megvannak (`OrderEvent` időbélyeggel,
   típushoz kötött események), csak kiaknázatlanok.
 - **Nyitott kérdés:** Több nyitott felvétel esetén melyik leadás melyikhez
@@ -34,23 +34,23 @@
 ### Utolsó esemény visszavonása
 - **Forrás:** 🤖 Proaktív
 - **Nehézség:** 🟢 Könnyű
-- **Állapot:** 🟨 Részben kész – a gomb elkészült (PR #1, 2026-12-20), de éles
-  használatban (2026-12-20) a visszavonás nem érvényesült: a törölt esemény a
-  mentés után visszakerült. A hiba: `docs/BUGS.md` #45. Az újratervezés ötlete a
-  „Felhasználói ötletek” között van.
+- **Állapot:** ✅ Kész (PR #1, 2026-12-20; a #45 mentési hiba javítva
+  2026-12-23)
 - **Leírás:** Véletlen felvétel/leadás visszavonása (undo) a térképen és a
-  widget/Live Activity után is.
+  Live Activity után is.
 - **Megvalósítás:** Undo gomb a térképen (natív + preview); a legfrissebb
   időbélyegű eseményt vonja vissza, ha a `pickupCount >= eventDropCount`
-  invariáns sértetlen marad. Megosztott store újratöltés miatt a widgetből /
-  Live Activityből érkezett esemény is visszavonható.
+  invariáns sértetlen marad. Megosztott store újratöltés miatt a Live
+  Activityből érkezett esemény is visszavonható; a törölt esemény
+  `locallyDeletedEventIDs`-ként a merge-ből is kimarad, így mentés után sem
+  kerül vissza (`docs/BUGS.md` #45).
 
 ### Esemény idejének és pozíciójának szerkesztése
 - **Forrás:** 🤖 Proaktív
 - **Nehézség:** 🟡 Közepes
 - **Állapot:** ✅ Kész (PR #1, 2026-12-20)
-- **Leírás:** Az előzményekben ma csak az étterem neve szerkeszthető; legyen
-  módosítható az esemény időpontja és helye is.
+- **Leírás:** Az előzményekben korábban csak a hely neve (étterem / átadás
+  helye) volt szerkeszthető; legyen módosítható az esemény időpontja és helye is.
 - **Megvalósítás:** Előzmény műszak-részleteinél esemény-szerkesztő sheet:
   dátum/idő választó + térképes pozícióválasztás (a preview-ban lat/lng mezők
   is), validációval.
@@ -105,14 +105,7 @@
 - **Nehézség:** 🟢 Könnyű – 🟡 Közepes
 - **Leírás:** GPX export vagy megosztható összegző kép egy műszakról.
 
-## Widgetek és rendszerintegráció
-
-### Lock Screen és Control Center widgetek
-- **Forrás:** 🤖 Proaktív
-- **Nehézség:** 🟢 Könnyű – 🟡 Közepes
-- **Leírás:** Accessory widgetek (kör alakú/téglalap: mai leadások, bevétel,
-  műszakidő) és iOS 18 Control Center gomb a műszak indításához/leállításához.
-- **Miért hasznos:** Alacsony ráfordítás, magas napi láthatóság.
+## Rendszerintegráció
 
 ### Siri / Shortcuts / App Intents
 - **Forrás:** 🤖 Proaktív
@@ -154,7 +147,8 @@
 
 > Ide kerülnek a saját ötletek (🙋 Saját), illetve a vegyes ötletek szegmensenként
 > jelölve. Az alábbi tételek a 2026-12-20-i éles használat tapasztalataiból
-> származnak (a kapcsolódó hibákat lásd: `docs/BUGS.md` #45–#51).
+> származnak (a kapcsolódó hibákat lásd: `docs/BUGS.md` #45–#51; közülük a #45
+> és a #49 2026-12-23-án javítva).
 
 ### Rendelési életciklus: elfogadás és megérkezés
 - **Forrás:** 🙋 Saját
@@ -162,8 +156,8 @@
 - **Leírás:** A jelenlegi modell csak felvételt és leadást ismer. Éles műszakban
   hasznos lenne az is, ha a sofőr rögzítheti, hogy a rendelést elfogadta, és
   hogy megérkezett az étteremhez (majd onnan felvette) – így látszódna a valós
-  felvételi időpont és az étteremben töltött várakozás. A térkép gombjai, a
-  widget és a Live Activity is ezt a folyamatot követné.
+  felvételi időpont és az étteremben töltött várakozás. A térkép gombjai és a
+  Live Activity is ezt a folyamatot követné.
 - **Nyitott kérdés:** külön eseménytípusok legyenek-e (`accepted`, `arrived`) a
   meglévő `pickup`/`dropoff` mellett, vagy csak egy „megérkeztem” időbélyeg a
   felvétel mellett?
@@ -171,13 +165,13 @@
 ### Undo újratervezése
 - **Forrás:** 🙋 Saját
 - **Nehézség:** 🟡 Közepes
-- **Leírás:** Az „Utolsó visszavonása” éles használatban nem működött (lásd
-  `BUGS.md` #45), és a jelenlegi forma csak a legfrissebb eseményt vonja vissza,
-  visszajelzés nélkül arról, hogy pontosan melyiket. Az újratervezés: a
-  visszavonás előtt mutassa meg, melyik eseményt fogja törölni (időpont +
-  típus), legyen visszaigazolás vagy redo, és a törölt esemény mentés/újratöltés
-  után se kerüljön vissza. Tetszőleges (nem csak a legutolsó) esemény
-  visszavonása is szóba jöhet.
+- **Leírás:** Az „Utolsó visszavonása” éles használatban nem működött (a mentést
+  követő visszakerülés hibája: `BUGS.md` #45, javítva 2026-12-23). A jelenlegi
+  forma viszont csak a legfrissebb eseményt vonja vissza, visszajelzés nélkül
+  arról, hogy pontosan melyiket. Az újratervezés: a visszavonás előtt mutassa
+  meg, melyik eseményt fogja törölni (időpont + típus), legyen visszaigazolás
+  vagy redo. Tetszőleges (nem csak a legutolsó) esemény visszavonása is szóba
+  jöhet.
 
 ### Esemény törlése egyenként
 - **Forrás:** 🙋 Saját
@@ -185,9 +179,9 @@
 - **Leírás:** Az Előzményekben egy esemény ideje és helye szerkeszthető (PR #1),
   de önmagában nem törölhető. Legyen az esemény-szerkesztőben „Esemény
   törlése” (visszaigazolással), tetszőleges eseményre, a
-  `pickupCount >= eventDropCount` invariáns megtartásával. Ez a
-  `BUGS.md` #45 utáni helyes törlés-kezelésre épül (a törlést a merge-nek is
-  tiszteletben kell tartania).
+  `pickupCount >= eventDropCount` invariáns megtartásával. Ez a #45-nél
+  bevezetett `locallyDeletedEventIDs` alapú törlés-kezelésre épül (a törlést a
+  merge-nek is tiszteletben kell tartania).
 
 ### Az esemény címszövege és a pin szétválasztása
 - **Forrás:** 🙋 Saját
@@ -203,7 +197,7 @@
 - **Nehézség:** 🟡 Közepes
 - **Leírás:** Műszak közbeni szünet (pl. étkezés, tankolás, várakozás)
   jelölhető legyen: a műszakidő és a megtett távolság szünet alatt ne gyűljön
-  (vagy külön „szünet” szakaszként jelenjen meg). A térkép, a widget és a Live
+  (vagy külön „szünet” szakaszként jelenjen meg). A térkép és a Live
   Activity is mutassa a szünet állapotát.
 - **Kapcsolódó:** a Live Activity „Leállítás” gombját a lentebbi „A »Leállítás«
   gomb eltávolítása a Live Activityből” ötlet eltávolítaná, hogy ne lehessen
@@ -254,7 +248,7 @@
 - **Forrás:** 🙋 Saját
 - **Nehézség:** 🟢 Könnyű
 - **Leírás:** A Dynamic Island összecsukott (compact/minimal) állapota most csak
-  ikont és órát mutat (`DeliveryStatWidget.swift` 394–406. sor), pedig a
+  ikont és órát mutat (`ShiftLiveActivity.swift`), pedig a
   `ContentState` már tartalmazza a `distanceMeters`, `pickups`, `dropoffs`
   értékeket. Kerüljön ki a kompakt nézetbe is a megtett km és/vagy a
   felvétel–leadás számláló.
@@ -263,7 +257,7 @@
 - **Forrás:** 🙋 Saját
 - **Nehézség:** 🟢 Könnyű
 - **Leírás:** A Live Activity kártyáján a „Leállítás” gomb
-  (`StopShiftLiveActivityIntent`, `DeliveryStatWidget.swift` 467–472. sor)
+  (`StopShiftLiveActivityIntent`, `ShiftLiveActivity.swift`)
   egyetlen érintéssel, véletlenül is lezárja a műszakot – zsebben, kocsiban
   tartva a telefont. A műszak leállítása maradjon a fő appban (esetleg
   megerősítéssel), a Live Activity csak a felvétel és a leadás gombokat

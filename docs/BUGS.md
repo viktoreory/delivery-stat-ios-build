@@ -1,12 +1,11 @@
 # Ismert hibák
 
 > Teljes projektátvizsgálás: 2026-12-13. A lista a bejelentett hibákkal kezdődik,
-> majd a kód, a Supabase-oldal, a widget, az előnézet és a dokumentáció
-> átnézésekor talált hibák következnek. Minden tételnél külön javítási javaslat
-> szerepel.
+> majd a kód, a Supabase-oldal, az előnézet és a dokumentáció átnézésekor talált
+> hibák következnek. Minden tételnél külön javítási javaslat szerepel.
 >
-> **Állapot (2026-12-22):**
-> - **Javítva:** #1–#16, #18–#36, #38–#45, #49. Ahol a tételnél
+> **Állapot (2026-12-23):**
+> - **Javítva:** #1–#16, #18–#36, #38–#39, #41–#45, #49. Ahol a tételnél
 >   `**Állapot:** javítva (dátum)` és `**Javítás:**` blokk szerepel, ott a
 >   javítás meg is történt (a CI `xcodebuild test` futtatja a hozzá tartozó
 >   teszteket). A #1–#21 tételeknél a részletes állapot a lenti
@@ -139,43 +138,44 @@ is feltöltődik B felhőfiókjába. Ugyanez igaz a törölt fiók után maradt
 
 ---
 
-### 4. A widgettel rögzített/leárt műszak hidegindítás után nem szinkronizálódik
+### 4. A Live Activityből rögzített/leárt műszak hidegindítás után nem szinkronizálódik
 
 **Súlyosság:** kritikus (néma adatvesztés a felhőben)
 **Hely:** `DeliveryStat/Services/AppState.swift` – `init` (50–68. sor),
 `reloadFromStore()` (466–508. sor); `SyncCoordinator.swift` 151–159. sor;
-`DeliveryStatWidget/WidgetIntents.swift` (10–50. sor)
+`DeliveryStat/Shared/ShiftActivity.swift` – `ShiftActivityActions`
 
 **Ok:** az app indításkor a memóriába már a közös állapotot tölti be. A
-`reloadFromStore()` a memóriabeli állapothoz hasonlít, ezért a widget által
-**az app leállítása alatt** létrehozott vagy lezárt műszak `syncTimestamp`-ja
+`reloadFromStore()` a memóriabeli állapothoz hasonlít, ezért a Live Activity
+által **az app leállítása alatt** létrehozott vagy lezárt műszak `syncTimestamp`-ja
 „nem változott”, így nem kap `syncShiftChanged` jelölést. A `syncAfterSignIn`
-csak felhasználónként egyszer jelöl mindent piszkosnak, tehát a widget-műszak
-soha nem kerül fel a felhőbe (legfeljebb ha a felhasználó később szerkeszti).
+csak felhasználónként egyszer jelöl mindent piszkosnak, tehát a Live Activityből
+rögzített műszak soha nem kerül fel a felhőbe (legfeljebb ha a felhasználó később
+szerkeszti).
 
 **Javítási javaslat:**
 - Induláskor jelöld piszkosnak az összes lezárt műszakot, amelynek
   `syncTimestamp > journal.lastSyncedAt` (vagy vezess be műszakonkénti
   `syncedAt`/revízió mezőt).
-- Alternatív megoldás: a widget az App Groupban írjon egy „outbox” bejegyzést,
-  amit az app induláskor feldolgoz és töröl.
-- Teszt: widgettel lezárt műszak → app force-quit → app indítás → a műszak
+- Alternatív megoldás: a Live Activity action az App Groupban írjon egy „outbox”
+  bejegyzést, amit az app induláskor feldolgoz és töröl.
+- Teszt: Live Activityből lezárt műszak → app force-quit → app indítás → a műszak
   jelenjen meg a felhőben és egy másik eszközön.
 
 ---
 
-### 5. Az app és a widget felülírja egymás teljes állapotát (versenyhelyzet)
+### 5. Az app és a Live Activity actionjei felülírják egymás teljes állapotát (versenyhelyzet)
 
 **Súlyosság:** magas (adatelvesztés)
 **Hely:** `DeliveryStat/Shared/SharedStore.swift` – `load()` / `save()`
 (23–53. sor); `DeliveryStat/Services/AppState.swift` – `persist()` (449–462. sor);
-`WidgetIntents.swift` (14–24., 32–37., 44–49. sor)
+`DeliveryStat/Shared/ShiftActivity.swift` – `ShiftActivityActions`
 
 **Ok:** a teljes `SharedState` egyetlen JSON-fájlba íródik, írási zár / merge
-nélkül, két processzből (app + widget). Ha a widget közben leadást rögzít, az app
-egy `force: true` mentése (pl. műszak indítás/leállítás, rendelés) figyelmen
-kívül hagyja a `changeToken` ellenőrzést, és felülírja a widget friss változását.
-Ugyanez fordítva is megtörténhet.
+nélkül, két folyamatból (app + Live Activity action). Ha a Live Activity közben
+leadást rögzít, az app egy `force: true` mentése (pl. műszak indítás/leállítás,
+rendelés) figyelmen kívül hagyja a `changeToken` ellenőrzést, és felülírja a Live
+Activity friss változását. Ugyanez fordítva is megtörténhet.
 
 **Javítási javaslat:**
 - Használj `NSFileCoordinator`-t (vagy app-group szintű lockot) az olvasás/írás
@@ -446,18 +446,18 @@ azonosítóit rögzíti, és ha a fájl valaha nyilvánosságra került, a kulcs
 
 ---
 
-### 19. Widget pickup/dropoff némán nem csinál semmit, ha nincs pozíció
+### 19. Live Activity pickup/dropoff némán nem csinál semmit, ha nincs pozíció
 
 **Súlyosság:** alacsony (UX)
-**Hely:** `DeliveryStatWidget/WidgetIntents.swift` 28–50. sor;
+**Hely:** `DeliveryStat/Shared/ShiftActivity.swift` – `ShiftActivityActions.record`;
 `Shared/ShiftEngine.swift` `addEvent` (110–133. sor)
 
-**Ok:** a gombok csak `isActive` alapján engedélyezettek. Ha az aktív műszakhoz
-még nincs `lastLocation`, az `addEvent` `nil`-t ad vissza, a widget pedig nem
-jelez vissza semmit.
+**Ok:** a gombok csak `isActive`/`canDropoff` alapján engedélyezettek. Ha az aktív
+műszakhoz még nincs `lastLocation`, az `addEvent` `nil`-t ad vissza, a Live
+Activity pedig nem jelez vissza semmit.
 
 **Javítási javaslat:**
-- A widget-intent adjon vissza `dialog`-ot („Nyisd meg az appot, hogy legyen
+- A Live Activity action adjon vissza `dialog`-ot („Nyisd meg az appot, hogy legyen
   GPS-pozíció”), és a gomb legyen letiltva `lastLocation == nil` esetén.
 
 ---
@@ -505,9 +505,9 @@ megbízhatóan).
    bizalmi kérdés, a mockban is.
 2. **1. hiba** (auth gombok / regisztráció) – ugyanaz a felület.
 3. **3. hiba** (más fiók adatainak feltöltése) – adatszivárgás.
-4. **4. hiba** (widget-műszak nem szinkronizál) – néma adatvesztés.
+4. **4. hiba** (Live Activity-műszak nem szinkronizál) – néma adatvesztés.
 5. **6. hiba** (sérült állapot → teljes adatvesztés) és **5. hiba**
-   (app/widget versenyhelyzet).
+   (app/Live Activity versenyhelyzet).
 6. **7. hiba** (LWW órák), **8. hiba** (sync sor), **9. hiba** (lejárt session).
 7. A többi közepes/alacsony tétel, majd a dokumentáció és a konfigurációs
    higiénia.
@@ -531,7 +531,7 @@ javított – lásd a táblázatban). A részletek:
 | 2 | Javítva – kliensoldali validáció, `busy` dob hibát, a sheet csak valódi sessionre zárul | `AuthValidator` (`AccountStore.swift`), `AuthView.swift` |
 | 3 | Javítva – `AccountSwitchPolicy`: migráció csak az első fióknál; fiókváltásnál a korábbi műszakok „quarantine" állapotba kerülnek (soha nem töltődnek fel), a Beállításokban törölhetők; fióktörléskor a journal és a helyi másolatok törlődnek | `ShiftEngine.swift`, `SyncCoordinator.swift`, `SettingsView.swift` |
 | 4 | Javítva – `reconcileLocalShifts()`: a műszak akkor dirty, ha a `syncTimestamp` eltér a felhőben lévő értéktől (nincs óra-összehasonlítás) | `SyncCoordinator.swift` |
-| 5 | Javítva – `NSFileCoordinator` minden olvasás/írás körül, `force` mentés előtt merge a widget állapotával | `SharedStore.swift`, `SharedStateMerge` (`ShiftEngine.swift`), `AppState.swift` |
+| 5 | Javítva – `NSFileCoordinator` minden olvasás/írás körül, `force` mentés előtt merge a tárolt állapottal | `SharedStore.swift`, `SharedStateMerge` (`ShiftEngine.swift`), `AppState.swift` |
 | 6 | Javítva – `loadResult()` megkülönbözteti az „üres" és a „sérült" állapotot, `.bak` visszaállítás, olvashatatlan fájl esetén a mentés szünetel | `SharedStore.swift`, `AppState.swift` |
 | 7 | Javítva – a merge a `journal.uploadedUpdatedAt` értékkel hasonlít (azonos értéktér), nem keveredik gépóra és szerveróra; DB-séma változatlan | `ShiftMerge` (`ShiftEngine.swift`), `SyncJournal.swift` |
 | 8 | Javítva – `pendingSync`: a futó kör alatti kérés a kör végén újra lefut | `SyncCoordinator.swift` |
@@ -545,7 +545,7 @@ javított – lásd a táblázatban). A részletek:
 | 16 | Javítva – párhuzamos hívás a futó validációt várja meg, nem ad `nil` tokent | `CaptchaService.swift` |
 | 17 | Részben – Release-ben is él a DevMode, jelszóval védve (sózott SHA-256 digest a binárisban, nincs nyílt jelszó); a kliensoldali jelszó-védelem gyengébb, mint egy szerveroldali egyszer használatos kód | `AppState.swift`, `SettingsView.swift` |
 | 18 | Javítva – a minta-konfig helyőrzőket tartalmaz | `Config/Secrets.example.xcconfig` |
-| 19 | Javítva – a widget gombjai pozíció nélkül letiltva, az intent magyarázó dialógust ad | `DeliveryStatWidget.swift`, `WidgetIntents.swift` |
+| 19 | Nyitva – a Live Activity action pozíció nélkül csendben visszatér | `ShiftActivity.swift`, `ShiftEngine.swift` |
 | 20 | Javítva – hálózati partnerek, fázis-táblázat, hCaptcha bekezdés | `docs/IOS_BUILD_SHIP.md`, `docs/PHASE0_SETUP.md` |
 | 21 | Javítva – egyetlen felelős zárja a sheetet (`onFinished`), nincs `dismiss()` | `AuthView.swift` |
 
@@ -564,7 +564,7 @@ email be van kapcsolva. A `shifts` tábla sémája nem változott.
 
 A javítások utáni teljes újraátvizsgálás. A tételek egy része a javított kódon
 talált hiba (regresszió vagy hiányos javítás), a többi a korábban nem
-részletesen nézett részeken (widget, SQL/Edge Function, CI, dokumentáció). A
+részletesen nézett részeken (SQL/Edge Function, CI, dokumentáció). A
 kód ezekben a tételekben **nincs** módosítva, mindegyiknél javítási javaslat
 szerepel.
 
@@ -579,12 +579,12 @@ szerepel.
 
 **Ok:** 2024 májusa óta a feltöltéshez kötelező a privacy manifest az ún.
 required-reason API-khoz; a `UserDefaults` ebbe tartozik (`CA92.1`). Enélkül a
-feltöltés `ITMS-91053` hibát ad. A widget szintén ér `UserDefaults`-ot, tehát
-neki is kell saját manifest.
+feltöltés `ITMS-91053` hibát ad. A Live Activity extension szintén ér
+`UserDefaults`-ot, tehát neki is kell saját manifest.
 
 **Javítási javaslat:**
 - Vegyél fel `DeliveryStat/PrivacyInfo.xcprivacy` és
-  `DeliveryStatWidget/PrivacyInfo.xcprivacy` fájlt, vedd be mindkét target
+  `DeliveryStatLiveActivity/PrivacyInfo.xcprivacy` fájlt, vedd be mindkét target
   **Copy Bundle Resources** fázisába.
 - Tartalom: `NSPrivacyTracking = false`, `NSPrivacyCollectedDataTypes` üres
   (vagy e-mail, ha a bejelentkezés kötelezővé válik), valamint
@@ -594,7 +594,8 @@ neki is kell saját manifest.
 
 **Javítás:**
 - Új fájlok: `DeliveryStat/PrivacyInfo.xcprivacy` és
-  `DeliveryStatWidget/PrivacyInfo.xcprivacy` (külön manifest a widgetnek).
+  `DeliveryStatLiveActivity/PrivacyInfo.xcprivacy` (külön manifest az
+  extensionnek).
 - Mindkettő bekerült a saját target **Copy Bundle Resources** fázisába
   (`project.pbxproj`: `CC…0035`/`CC…0036` build file,
   `AA…0036`/`AA…0037` fájlhivatkozás).
@@ -760,7 +761,7 @@ emailes bejelentkezést elront — pontosan a #11 tünete.
 
 **Ok:** a #6 javítása óta bármely olvasási hiba `storeIsReadOnly = true`-t
 állít, és az app a továbbiakban **egyáltalán nem ment** (a `persist` azonnal
-visszatér). Egy átmeneti hiba (koordinációs ütközés, félig írt fájl a widget
+visszatér). Egy átmeneti hiba (koordinációs ütközés, félig írt fájl egy másik
 processzből) így az aktuális munkamenet minden új műszakát, beállítását és
 bevételét elveszíti, csak egy figyelmeztetés jelenik meg.
 
@@ -775,7 +776,7 @@ bevételét elveszíti, csak egy figyelmeztetés jelenik meg.
 **Javítás:**
 - `SharedStore.loadResult()` most **háromszor** próbálja a teljes láncot
   (elsődleges, `.bak`, UserDefaults-tükör) 40 ms szünettel – egy pillanatnyi
-  koordinációs ütközés vagy a widget félig írt fájlja nem viszi el a
+  koordinációs ütközés vagy félig írt fájl nem viszi el a
   munkamenetet. A késleltetés csak a hibás ágon jelentkezik (max. 80 ms).
 - Új `SharedStore.preserveUnreadableStore()`: ha mindhárom próba bukott, az
   olvashatatlan fájlokat **félreteszi** (`…-state.json.corrupt-<ISO8601>`,
@@ -908,8 +909,8 @@ A `Payout.format` ugyanezt teszi.
   `hourRateFormatter`.
 - A formázó függvények ezeket használják, így az előzménylista soronként nem
   épít 4–6 új példányt.
-- A formatterek csak a fő szálon futó UI-kódból használtak (a widget külön
-  process), ezért a megosztott példány biztonságos.
+- A formatterek csak a fő szálon futó UI-kódból használtak, ezért a megosztott
+  példány biztonságos.
 - A `Payout.format` saját cache-elt `NumberFormatter`-t kapott (lásd #38).
 
 ---
@@ -1084,7 +1085,7 @@ naiv kliensnél.
 
 ---
 
-### 36. Minden szinkron `changeToken`-t növel és widgetet tölt újra
+### 36. Minden szinkron `changeToken`-t növel és feleslegesen ment
 
 **Súlyosság:** alacsony (akkumulátor)
 **Hely:** `Services/AppState.swift` - `applySyncedShifts` (601-616. sor)
@@ -1092,25 +1093,23 @@ naiv kliensnél.
 
 **Ok:** a pull a `>= since` miatt minden lezárt műszakot visszaad, az
 `applySyncedShifts` pedig feltétel nélkül `changeToken += 1`-et és
-`persist(force: true)`-t végez. A force mentés `WidgetCenter.reloadAllTimelines()`
-hívást is jelent, így minden előtérbe kerülésnél (akár változatlan adatokkal)
-újratölt a widget.
+`persist(force: true)`-t végez. A force mentés a teljes állapot kiírását is
+jelenti, így minden előtérbe kerülésnél (akár változatlan adatokkal) felesleges
+mentés történik.
 
 **Javítási javaslat:**
 - Csak akkor növeld a tokent és persistálj, ha a merge ténylegesen módosított
   valamit (mélyebb összehasonlítás vagy a merge `changed` jelzője).
-- A widget újratöltést kösd a tényleges állapotváltozáshoz.
 
 **Javítás:**
 - `applySyncedShifts` a merge után `guard merged != state.shifts else { return }`
   ellenőrzést végez (`Shift` `Equatable`): változatlan pull esetén **nincs**
-  `changeToken`-növelés, nincs `persist(force: true)`, tehát nincs
-  `WidgetCenter.reloadAllTimelines()` sem.
+  `changeToken`-növelés és nincs `persist(force: true)` sem.
 - Ez azért elég, mert a `SyncCoordinator.merge` a `ShiftMerge.shouldTakeRemote`
   döntés alapján a helyi példányt hagyja meg, amikor a sor nem változott, így a
   kapott lista valóban azonos a memóriabeli állapottal.
 - A pull továbbra is lefut (`gte since` miatt minden sort visszaad), csak a
-  felesleges írás és widget-újratöltés marad el.
+  felesleges írás marad el.
 
 ---
 
@@ -1188,34 +1187,6 @@ legyenek letiltva, ha a mock konfig nincs kitöltve.
 
 ---
 
-### 40. Widgetből indított műszak koordináta nélkül jöhet létre
-
-**Súlyosság:** alacsony
-**Hely:** `DeliveryStatWidget/WidgetIntents.swift` – `ToggleShiftIntent`
-(14–25. sor); `Shared/ShiftEngine.swift` – `startShift`
-**Állapot:** javítva (2026-12-15)
-
-**Ok:** ha az app még sosem kapott GPS-fixet (`lastLocation == nil`), a widget
-koordináta nélkül indít műszakot. A térkép nem tud kezdőpontot rajzolni, a
-pickup/dropoff gombok letiltva maradnak (#19 javítása óta), és a felhasználó
-nem érti, miért nem működik semmi.
-
-**Javítási javaslat:** ilyenkor a `ToggleShiftIntent` adjon `dialog`-ot
-(„Nyisd meg az appot a műszak indításához”), vagy indítson, de a widget
-jelezze a „nincs pozíció” állapotot.
-
-**Javítás:**
-- A `ToggleShiftIntent.perform()` `some IntentResult & ProvidesDialog`
-  szignatúrát kapott (mint a pickup/dropoff), és GPS-pozíció nélkül **nem
-  indít** műszakot: „Nyisd meg egyszer az appot, hogy legyen GPS-pozíció,
-  utána innen is indíthatod a műszakot.”
-- Leállításnál és indításnál is van visszajelzés („Műszak lezárva.” /
-  „Műszak elindítva.”).
-- Így a widget sosem hoz létre koordináta nélküli műszakot, amit a térkép nem
-  tud kirajzolni és a pickup/dropoff gombok letiltottak maradnak mellette.
-
----
-
 ### 41. Frissítés után minden lezárt műszak újra feltöltődik
 
 **Súlyosság:** alacsony-közepes (adatforgalom, lassú szinkron)
@@ -1233,7 +1204,7 @@ hosszú előzménynél ez több száz kérés és nagy adatforgalom lehet.
   tekintsd a meglévő sorokat feltöltöttnek (a `reconcile` csak a
   `lastSyncedAt` utáni módosításokat jelölje), vagy vezess be
   `journal.schemaVersion`-t.
-- A migráció után a widget által hidegen létrehozott műszakokat a
+- A migráció után a Live Activity által hidegen létrehozott műszakokat a
   `reconcileLocalShifts` úgyis megtalálja.
 
 **Javítás:**
@@ -1247,7 +1218,7 @@ hosszú előzménynél ez több száz kérés és nagy adatforgalom lehet.
   (`didBind`), a session-kezelés előtt; utána `SyncJournalStore.save`.
 - Ha még sosem volt szinkron (`lastSyncedAt == nil`), nem lesz minden „feltöltött",
   mert akkor tényleg mindent fel kell tölteni.
-- A widget által hidegen létrehozott műszakokat továbbra is a
+- A Live Activity által hidegen létrehozott műszakokat továbbra is a
   `reconcileLocalShifts` találja meg (a stamp nem egyezik a felhővel).
 - Tesztek: `testLegacyJournalMovesTheQuarantineAndSeedsTheStamps`,
   `testMigrationWithoutAnySyncHistoryDoesNotPretendRowsAreUploaded`,
@@ -1325,8 +1296,7 @@ Ugyanez a felületi tünet: B műszakja megjelent A előzményeiben is.
   `pullRemoteShifts` (a `merge` előtt) és a `pushDirtyShifts` minden `await`
   után ellenőrzi, és a régi fiókra indult kör nem ír az új állapotába.
 - Diagnosztika a Beállításokban: App Group elérhető-e, tároló típusa, fiók,
-  karantén/dirty/feltöltött darabszámok, utolsó szinkron és hiba, valamint
-  „Widget frissítése most” gomb.
+  karantén/dirty/feltöltött darabszámok, utolsó szinkron és hiba.
 - Tesztek: `testSecondAccountQuarantinesEverythingVisible`,
   `testReturningToTheOwnerHandsItsRowsBackAndQuarantinesTheOtherAccount`,
   `testTwoOwnersInTheQuarantineStaySeparate`,
@@ -1361,15 +1331,17 @@ csoport-suite-ra vált, ami üres → az app tiszta állapotról indulna, a műs
 
 ## Állapot összefoglaló (2026-12-16)
 
-**Javítva:** #1–#16, #18–#36, #38–#44 (a javítás leírása az egyes
-tételeknél). **Részben:** #17 – a DevMode Release-ben is elérhető maradt,
-jelszóval védve (tudatos terméktulajdonosi döntés, lásd a tétel
-megjegyzését).
+**Javítva:** #1–#16, #18–#36, #38–#39, #41–#44 (a javítás leírása az egyes
+tételeknél; a későbbi #45 és #49 javítását lásd lent). **Részben:** #17 – a
+DevMode Release-ben is elérhető maradt, jelszóval védve (tudatos
+terméktulajdonosi döntés, lásd a tétel megjegyzését).
 
 **Nyitva:** **#37** – `persist` szinkron fájl-I/O a fő szálon. Szándékosan
 nyitva maradt:
 - a #36 javítása után a `persist` csak tényleges állapotváltozásra fut, és a
-  merge-olvasás is elmarad, ha a `changeToken` nem változott;
+  merge-olvasás is elmarad, ha a store `changeToken`je nem változott (a #45 óta
+  külön `lastObservedStoreToken` követi, hogy a saját helyi módosítás ne
+  számítson idegen változásnak);
 - a tipikus állapot (néhány száz pont) kódolása ~5–15 ms, ami nem indokol egy
   aszinkron író sort a hozzá tartozó versenyhelyzet-kockázatért (a merge
   sorrendje és a `locallyDeletedShiftIDs` törlése a fő szálhoz kötött);
@@ -1415,7 +1387,7 @@ undo gyakorlatilag minden esetben hatástalan volt; a tévesen felvett
 2. `AppState.undoLastEvent` ezután `persist(force: true)`-t hív. A `persist`
    feltétele `SharedStore.currentChangeToken() != state.changeToken`
    (843. sor) most igaz, mert a token épp a visszavonás miatt nőtt – a
-   `persist` azt hiszi, hogy a widget módosított, betölti a **még mindig az
+   `persist` azt hiszi, hogy egy másik folyamat módosított, betölti a **még mindig az
    eseményt tartalmazó** store-t, és lefuttatja a `SharedStateMerge.merge`-t.
 3. A `mergeActive` a store-ból visszatesz minden olyan eseményt, amely a
    memóriában már nincs benne (689–694. sor), és a hiányzó útvonalpontokat is
@@ -1439,26 +1411,26 @@ undo gyakorlatilag minden esetben hatástalan volt; a tévesen felvett
   távolság a pontokból legyen származtatva, vagy a törölt pontok távolsága is
   vonódjon ki.
 - Teszt: esemény rögzítése → mentés → `undoLastEvent()` → `persist` →
-  az esemény nem tér vissza; widgetből rögzített esemény visszavonása is.
+  az esemény nem tér vissza; Live Activityből rögzített esemény visszavonása is.
 
 **Javítás:**
 - `AppState` mostantól nyilvántartja, melyik store-változatot látta utoljára
   (`lastObservedStoreToken`, initkor a betöltött állapot tokene, `reloadFromStore`
   után és sikeres mentés után frissül). A `persist` csak akkor merge-el, ha a
-  store `currentChangeToken()` értéke ettől **eltér** – vagyis tényleg a widget
-  vagy a Live Activity írt közbe. A saját helyi módosítás (pl. undo) által
+  store `currentChangeToken()` értéke ettől **eltér** – vagyis tényleg a Live
+  Activity írt közbe. A saját helyi módosítás (pl. undo) által
   megnövelt `state.changeToken` már nem számít idegen változásnak.
 - A visszavont esemény id-je bekerül a `locallyDeletedEventIDs` halmazba
   (`locallyDeletedShiftIDs` mintájára), amit a `persist` és a `reloadFromStore`
   merge-e átad a `SharedStateMerge.merge`-nek. A `mergeActive` a stored oldalról
   nem teszi vissza a halmazban lévő eseményt – ez akkor is véd, ha az undo után
-  a store-ba tényleg beírt a widget. A halmaz csak sikeres mentés után ürül.
-- `undoLastEvent()` a visszavonás után rögzíti az id-t, majd ment; a widgetből
-  vagy Live Activityből rögzített eseményt a `reloadFromStore()` hozza be
+  a store-ba tényleg beírt a Live Activity. A halmaz csak sikeres mentés után ürül.
+- `undoLastEvent()` a visszavonás után rögzíti az id-t, majd ment; a Live
+  Activityből rögzített eseményt a `reloadFromStore()` hozza be
   memóriába, onnan az undo ugyanígy eltávolítja.
 - Tesztek: `testMergeDoesNotResurrectALocallyUndoneEvent` (`ShiftEngineTests`),
   `testUndoLastEventDoesNotComeBackAfterPersist`,
-  `testUndoRemovesAnEventRecordedByTheWidget` (`SharedStoreTests`).
+  `testUndoRemovesAnEventRecordedByLiveActivity` (`SharedStoreTests`).
 - A `mergeActive` `distanceMeters = max(...)` sorához nem kellett nyúlni: az undo
   eseményt töröl, útvonalpontot nem, így a távolság nem része ennek a hibának.
 
@@ -1637,6 +1609,9 @@ rossz helyre irányítja az attribúciót.
 ---
 
 ## Állapot összefoglaló (2026-12-22)
+
+*(Történeti állapot: ekkor még #45–#51 mind nyitva volt. A 2026-12-23-i
+javításokat lásd a következő szakaszban.)*
 
 **Nyitva:** #45–#51 (az éles használat hibái). A korábbi nyitott tétel (#37)
 változatlanul nyitva; #17 részben (a DevMode Release-ben is elérhető maradt,
