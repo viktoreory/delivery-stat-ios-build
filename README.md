@@ -259,6 +259,10 @@ DeliveryStat/
   and runs the tests on a macOS runner on every push; every pushed branch also
   produces an unsigned `DeliveryStat-unsigned.ipa` artifact (`unsigned-ipa`) that
   can be sideloaded to a phone before merging to `main`.
+- **Runner rotation:** `runs-on` follows the `CI_RUNNER` repository variable
+  (`gh variable set CI_RUNNER --body macos-15`); `scripts/ci-auto-retry.ps1 -Ref <branch>`
+  cancels a push run queued for 5 minutes and dispatches the next pool without
+  any workflow edit or extra commit.
 - **Signed `.ipa`:** `scripts/archive-ios.sh` runs on macOS or in CI.
 - **No Mac at all?** Use TestFlight with a paid Apple Developer account — details
   and cost comparison in [`docs/IOS_BUILD_SHIP.md`](docs/IOS_BUILD_SHIP.md).
