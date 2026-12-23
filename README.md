@@ -255,8 +255,10 @@ DeliveryStat/
 
 ## Build and ship from Windows
 
-- **Compile check:** `.github/workflows/ios-ci.yml` builds the app on a macOS
-  runner on every push (unsigned, no secrets needed).
+- **Compile check + sideload IPA:** `.github/workflows/ios-ci.yml` builds the app
+  and runs the tests on a macOS runner on every push; every pushed branch also
+  produces an unsigned `DeliveryStat-unsigned.ipa` artifact (`unsigned-ipa`) that
+  can be sideloaded to a phone before merging to `main`.
 - **Signed `.ipa`:** `scripts/archive-ios.sh` runs on macOS or in CI.
 - **No Mac at all?** Use TestFlight with a paid Apple Developer account — details
   and cost comparison in [`docs/IOS_BUILD_SHIP.md`](docs/IOS_BUILD_SHIP.md).
