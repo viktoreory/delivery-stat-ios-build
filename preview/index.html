@@ -2072,7 +2072,6 @@
     color: var(--text-2);
   }
   .diag-line b { font-size: 11px; font-weight: 500; color: var(--text); line-height: 1.35; }
-  .diag-message { margin-top: 2px; font-size: 11px; font-weight: 600; color: var(--green); }
   .settings-row.disabled { opacity: 0.6; pointer-events: none; }
 
   @media (max-height: 760px) {
@@ -5933,11 +5932,9 @@ var mockLastSync = (() => {
   }
   return null;
 })();
-var mockDiagnosticsMessage = null;
 var mockAuthNoticeMessage = null;
 let mockBubbleTimer = null;
 let mockSyncTimer = null;
-let mockDiagnosticsTimer = null;
 
 function mockEmail() {
   return localStorage.getItem('ds-mock-email') || 'viktor@pelda.hu';
@@ -6084,13 +6081,7 @@ function mockDiagnosticsHTML() {
       ${mockDiagnosticLine('Feltöltött jelölés', String(uploaded))}
       ${mockDiagnosticLine('Utolsó szinkron', mockLastSync ? huClock(mockLastSync) : '–')}
       ${mockDiagnosticLine('Utolsó hiba', '–')}
-      ${mockDiagnosticsMessage ? `<div class="diag-message">${escapeHTML(mockDiagnosticsMessage)}</div>` : ''}
-    </div>
-    <div class="hairline" style="margin-left:47px"></div>
-    <button class="settings-row" data-action="refreshWidgets" style="width:100%;text-align:left">
-      <div class="s-icon" style="color:var(--green);background:rgba(155,212,74,.12)">${icon('refresh')}</div>
-      <div class="s-main"><b>Widget frissítése most</b></div>
-    </button>`;
+    </div>`;
 }
 
 function renderMockAuth() {
@@ -6356,16 +6347,6 @@ function startMockSync() {
   }, 650);
 }
 
-function refreshMockWidgets() {
-  mockDiagnosticsMessage = 'Widget frissítés kérve';
-  renderMockAuth();
-  clearTimeout(mockDiagnosticsTimer);
-  mockDiagnosticsTimer = setTimeout(() => {
-    mockDiagnosticsMessage = null;
-    renderMockAuth();
-  }, 2500);
-}
-
 function renderAll() {
   renderStatus();
   renderAction();
@@ -6513,7 +6494,6 @@ document.addEventListener('click', event => {
     case 'askDeleteAccount': askMockDeleteAccount(); break;
     case 'closeDeleteAccount': $('#deleteAccountDialog').classList.remove('show'); break;
     case 'confirmDeleteAccount': mockDeleteAccount(); break;
-    case 'refreshWidgets': refreshMockWidgets(); break;
     case 'openHistory': setTab('history'); break;
   }
 });

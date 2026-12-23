@@ -15,8 +15,8 @@ This document is the shortest honest path from here to the app on your iPhone.
 |---|---|---|
 | A macOS build host | `xcodebuild` + iOS SDK + code signing exist only on macOS | Borrowed Mac, cloud Mac, or CI runner |
 | An Apple ID | Signing identity and provisioning profile | Free Apple ID works for personal installs |
-| A unique bundle identifier | Identifies *your* app to Apple | App: `com.negahadan.deliverystat`; widget: `com.negahadan.deliverystat.widget` |
-| An App Group | The app and widget extension share shifts, orders and settings | `group.com.negahadan.deliverystat`, enabled on **both** targets |
+| A unique bundle identifier | Identifies *your* app to Apple | App: `com.negahadan.deliverystat`; extension: `com.negahadan.deliverystat.widget` |
+| An App Group | Container for the app's state; the extension target carries the same group | `group.com.negahadan.deliverystat`, enabled on **both** targets |
 
 No Windows tool (AltStore, Sideloadly, 3uTools, iMazing) can replace the macOS
 step — they install **already-built** `.ipa` files. Something with Xcode has to
@@ -59,9 +59,9 @@ If you refuse to pay, route A works, but you must re-install from a Mac every
 4. Set **Bundle Identifier** to something unique (`com.negahadan.deliverystat`).
 5. Add the **App Groups** capability and enable
    `group.com.negahadan.deliverystat`. If Xcode offers to register it, accept.
-6. Select the **DeliveryStatWidget** target and repeat steps 3–5 with the same
-   Team and the same App Group. Its bundle ID is
-   `com.negahadan.deliverystat.widget`.
+6. Select the **DeliveryStatWidget** extension target and repeat steps 3–5 with
+   the same Team and the same App Group. It hosts the Live Activity UI and its
+   bundle ID is `com.negahadan.deliverystat.widget`.
 7. Plug in the iPhone, unlock it, tap **Trust**, enable **Developer Mode**
    (Settings → Privacy & Security → Developer Mode → restart).
 8. Select the phone as the run destination and press **Run**.
@@ -85,7 +85,7 @@ expiry.
    - Primary language, SKU (any string), **Bundle ID** = the one in the project.
 3. In **Developer portal → Identifiers → App Groups**, create
    `group.com.negahadan.deliverystat` and assign it to both the app ID and the
-   widget app ID. Xcode's automatic signing can also do this for you.
+   extension app ID. Xcode's automatic signing can also do this for you.
 4. Note your **Team ID** (Membership details page, 10 characters).
 
 ### Producing and uploading a build
@@ -175,9 +175,9 @@ Then, from the project root:
 That signs you in with `gh` (browser), creates a **private** repo, pushes `main`,
 and opens it. Then watch **Actions → iOS build** for the first compile.
 
-> The workflow builds the app **and** the embedded widget extension. If signing
-> fails only for the widget, the App Group or the widget bundle ID is missing on
-> the Apple Developer portal.
+> The workflow builds the app **and** the embedded widget extension, which now
+> hosts only the Live Activity UI. If signing fails only for the extension, the
+> App Group or the extension bundle ID is missing on the Apple Developer portal.
 
 ### Enable signed builds
 
@@ -212,12 +212,15 @@ signs with a **free Apple ID**.
 ### Build it
 
 Actions → **iOS build** → *Run workflow*. The `unsigned-ipa` job produces the
-`unsigned-ipa` artifact with two files:
+`unsigned-ipa` artifact with one file:
 
-| File | Contents | When to use |
-|---|---|---|
-| `DeliveryStat-unsigned.ipa` | full app **with** the widget | try this first (App Groups is listed as available to free memberships) |
-| `DeliveryStat-unsigned-nowidget.ipa` | same app, widget extension removed | guaranteed to sign: it needs no App Group |
+| File | Contents |
+|---|---|
+| `DeliveryStat-unsigned.ipa` | app + Live Activity extension (no Home Screen widget) |
+
+There is no separate widget-less variant: the embedded extension is required
+for the Live Activity card and Dynamic Island, so stripping it would also remove
+the Live Activity.
 
 ```powershell
 gh run download <run-id> -n unsigned-ipa -D .\ipa
@@ -273,19 +276,18 @@ value itself).
   is re-signed. Re-installing over the **same bundle ID** is an upgrade, so the
   app's local data survives. Sideloadly's daemon can do this automatically while
   the PC is on.
-- At most **3 App IDs** per free Apple ID (the app + widget extension use 2).
+- At most **3 App IDs** per free Apple ID (the app + extension use 2).
 - **App Groups** and **Background modes** are listed as supported for free
-  memberships in Apple's "Supported capabilities (iOS)" reference, which is why
-  the widget variant is worth trying. In practice the free provisioning profile
-  that Sideloadly creates does **not** include App Groups (the in-app
-  Diagnostics block shows `App Group: NEM érhető el`), and a free account
-  cannot open Certificates, Identifiers & Profiles to add it - so the plain
-  home-screen widget only receives data with a paid account.
+  memberships in Apple's "Supported capabilities (iOS)" reference. In practice
+  the free provisioning profile that Sideloadly creates does **not** include App
+  Groups (the in-app Diagnostics block shows `App Group: NEM érhető el`), and a
+  free account cannot open Certificates, Identifiers & Profiles to add it - the
+  app then falls back to its `UserDefaults` state mirror.
 - **Live Activity** needs no capability at all: only the
   `NSSupportsLiveActivities` Info.plist key. The app pushes the current state
   into the activity (`Activity.update`), the card renders that state, and the
-  widget extension never reads the app's store - so it works on a free profile
-  without an App Group.
+  extension never reads the app's store - so it works on a free profile without
+  an App Group.
 - Cloud sync is unaffected: it uses Supabase, not an Apple service.
 
 ---
@@ -308,7 +310,7 @@ $onDisk = Get-ChildItem -Recurse -Filter *.swift | Select-Object -ExpandProperty
 $names | Where-Object { $onDisk -notcontains (Split-Path $_ -Leaf) } |
   ForEach-Object { "MISSING: $_" }
 
-# entitlements and widget Info.plist are valid XML
+# entitlements and extension Info.plist are valid XML
 Get-ChildItem -Recurse -Include *.entitlements,Info.plist | ForEach-Object {
   [xml](Get-Content $_.FullName -Raw) | Out-Null; "ok $($_.Name)"
 }
@@ -325,15 +327,15 @@ Not required for personal use. The app is functional, so the review work is
 mostly metadata and privacy:
 
 - Add a **privacy policy URL** explaining that location and shift data stay on
-  the device and are not uploaded.
+  the device by default and are uploaded only when the user chooses cloud sync
+  (the network partners below must also be disclosed).
 - Explain the **Always** location request: the route is recorded in the
   background only while a shift is active.
-- Prepare screenshots for the map, history, statistics and the Home Screen
-  widget.
-- The widget bundle ID is embedded in the app; it does **not** need a separate
+- Prepare screenshots for the map, history, statistics and the Live Activity.
+- The extension bundle ID is embedded in the app; it does **not** need a separate
   App Store Connect app record.
-- Test background location and the interactive widget on a physical iPhone
-  before submitting.
+- Test background location and the Live Activity on a physical iPhone before
+  submitting.
 
 The app has no third-party analytics or ads. It does make these network calls,
 which the App Store privacy answers must reflect:
@@ -376,11 +378,11 @@ boot time), its reason code must be added to both manifests.
 |---|---|
 | `No signing certificate "iOS Development" found` | Add the Apple ID in Xcode → Accounts, or pass `-allowProvisioningUpdates` (CI script already does) |
 | `Failed to register bundle identifier` | Bundle ID already taken by another team — pick a new one |
-| `Provisioning profile doesn't include the App Groups entitlement` | Create `group.com.negahadan.deliverystat` on the Developer portal and enable the App Groups capability on **both** the app and widget targets |
-| Widget target fails to sign | Give the widget the same Team and App Group as the app; its bundle ID must be `com.negahadan.deliverystat.widget` |
-| Widget buttons do nothing / no data | Open the app once so a last location exists; confirm the App Group is enabled on both targets |
+| `Provisioning profile doesn't include the App Groups entitlement` | Create `group.com.negahadan.deliverystat` on the Developer portal and enable the App Groups capability on **both** the app and extension targets |
+| Extension target fails to sign | Give the extension the same Team and App Group as the app; its bundle ID must be `com.negahadan.deliverystat.widget` |
+| Live Activity card is empty or missing | Make sure the embedded extension is present in the built `.app` (`PlugIns/DeliveryStatWidget.appex`) and Live Activities are allowed in iOS Settings |
 | Background route stops when the screen locks | Grant **Always** location, keep the `location` background mode, and allow Background App Refresh |
-| App Group container is `nil` in the simulator | Sign in with your Team and enable the App Group; the app falls back to a `UserDefaults` mirror but the widget may not see it |
+| App Group container is `nil` in the simulator | Sign in with your Team and enable the App Group; the app falls back to a `UserDefaults` mirror and the Live Activity does not need the container |
 | `Untrusted Developer` on launch | Trust the cert under Settings → General → VPN & Device Management |
 | Phone doesn't appear in Xcode | Unlock it, tap Trust, same Wi-Fi/USB, Developer Mode on (iOS 16+) |
 | App launches then dies after 7 days | Free provisioning expired — install again with a paid account or TestFlight |

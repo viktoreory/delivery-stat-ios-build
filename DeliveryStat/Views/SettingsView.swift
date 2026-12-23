@@ -1,5 +1,4 @@
 import SwiftUI
-import WidgetKit
 
 // MARK: - Settings
 
@@ -21,7 +20,6 @@ struct SettingsView: View {
     @State private var showDeleteAccountConfirmation = false
     @State private var accountMessage: String?
     @State private var accountError: String?
-    @State private var diagnosticsMessage: String?
 
     private var hapticsBinding: Binding<Bool> {
         Binding(
@@ -272,47 +270,8 @@ struct SettingsView: View {
             diagnosticLine("Feltöltött jelölés", "\(diagnostics.uploadedCount)")
             diagnosticLine("Utolsó szinkron", diagnostics.lastSyncedAt.map { AppFormat.time($0) } ?? "–")
             diagnosticLine("Utolsó hiba", diagnostics.lastError ?? "–")
-
-            if let diagnosticsMessage {
-                Text(diagnosticsMessage)
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .foregroundStyle(AppTheme.green)
-                    .padding(.top, 2)
-            }
         }
         .padding(.vertical, 9)
-
-        Hairline()
-            .padding(.leading, 47)
-
-        Button {
-            WidgetCenter.shared.reloadAllTimelines()
-            diagnosticsMessage = "Widget frissítés kérve"
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 2_500_000_000)
-                diagnosticsMessage = nil
-            }
-        } label: {
-            HStack(spacing: 13) {
-                Image(systemName: "arrow.triangle.2.circlepath")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(AppTheme.green)
-                    .frame(width: 34, height: 34)
-                    .background(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .fill(AppTheme.green.opacity(0.12))
-                    )
-
-                Text("Widget frissítése most")
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    .foregroundStyle(AppTheme.textPrimary)
-
-                Spacer()
-            }
-            .padding(.vertical, 9)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 
     @ViewBuilder

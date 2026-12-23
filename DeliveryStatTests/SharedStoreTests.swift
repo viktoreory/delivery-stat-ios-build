@@ -36,7 +36,7 @@ final class SharedStoreTests: XCTestCase {
         var state = SharedState()
         state.changeToken = 7
 
-        XCTAssertTrue(SharedStore.save(state, reloadWidgets: false))
+        XCTAssertTrue(SharedStore.save(state))
 
         switch SharedStore.loadResult() {
         case .success(let loaded):
@@ -49,12 +49,12 @@ final class SharedStoreTests: XCTestCase {
     func testCorruptPrimaryFileFallsBackToTheBackup() throws {
         var first = SharedState()
         first.changeToken = 1
-        XCTAssertTrue(SharedStore.save(first, reloadWidgets: false))
+        XCTAssertTrue(SharedStore.save(first))
 
         // The second save keeps the first as the rollback copy.
         var second = SharedState()
         second.changeToken = 2
-        XCTAssertTrue(SharedStore.save(second, reloadWidgets: false))
+        XCTAssertTrue(SharedStore.save(second))
 
         // Also drop the UserDefaults mirror so the file chain is what is tested.
         defaults.removeObject(forKey: SharedConfig.stateKey)
@@ -117,7 +117,7 @@ final class SharedStoreTests: XCTestCase {
         // session can keep saving (#26).
         XCTAssertTrue(SharedStore.preserveUnreadableStore())
         XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
-        XCTAssertTrue(SharedStore.save(SharedState(), reloadWidgets: false))
+        XCTAssertTrue(SharedStore.save(SharedState()))
 
         switch SharedStore.loadResult() {
         case .success(let reloaded):
@@ -171,7 +171,7 @@ final class SharedStoreTests: XCTestCase {
             // event, save it. The app's memory has not seen this event yet.
             var stored = SharedStore.load()
             let event = try XCTUnwrap(ShiftEngine.addEvent(state: &stored, kind: .pickup, at: nil))
-            XCTAssertTrue(SharedStore.save(stored, reloadWidgets: false))
+            XCTAssertTrue(SharedStore.save(stored))
 
             appState.undoLastEvent()
 

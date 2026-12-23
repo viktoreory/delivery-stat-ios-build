@@ -8,7 +8,6 @@ enum SharedConfig {
     static let stateKey = "deliveryStat.sharedState.v1"
     static let stateFileName = "deliveryStat-state.json"
     static let changeTokenKey = "deliveryStat.changeToken.v1"
-    static let widgetKind = "DeliveryStatWidget"
 }
 
 // MARK: - Coordinates
@@ -18,7 +17,7 @@ struct Coordinate: Codable, Hashable {
     var longitude: Double
 
     /// Great-circle distance in metres. Kept free of CoreLocation so the
-    /// widget extension can use the exact same logic as the app.
+    /// Live Activity extension can use the exact same logic as the app.
     func distance(to other: Coordinate) -> Double {
         let earthRadius = 6_371_000.0
         let lat1 = latitude * .pi / 180
@@ -382,7 +381,7 @@ struct SharedState: Codable {
     var settings: AppSettings
     var lastLocation: TrackPoint?
     /// Incremented by structural changes (start, stop, order, settings) so
-    /// the app can detect a widget action while it is tracking in the
+    /// the app can detect a Live Activity action while it is tracking in the
     /// background. Route points do not change the token.
     var changeToken: Int
 
