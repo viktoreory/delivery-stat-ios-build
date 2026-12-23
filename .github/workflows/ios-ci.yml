@@ -1,7 +1,9 @@
 name: iOS build
 
-# Compiles the app on Apple-hosted macOS runners, so Windows-only development
-# still gets a real "does this Swift compile?" signal on every push.
+# Compiles and tests the app on Apple-hosted macOS runners, so Windows-only
+# development still gets a real "does this Swift compile and pass the tests?"
+# signal on every push. Every pushed branch also archives an unsigned sideload
+# `.ipa` artifact, so a feature can be tested on a phone before merging to main.
 #
 # Free quota note: macOS runners bill at 10x minutes. The free private-repo
 # allowance (2,000 min/month) is therefore ~200 macOS minutes/month.
@@ -17,7 +19,6 @@ name: iOS build
 
 on:
   push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -156,7 +157,9 @@ jobs:
   #     is required for the Live Activity UI)
   unsigned-ipa:
     name: Archive unsigned .ipa (sideload)
-    if: github.event_name == 'workflow_dispatch'
+    # Every pushed branch (and manual dispatch) gets a sideloadable artifact;
+    # PR runs already cover the same commit via their branch push.
+    if: github.event_name != 'pull_request'
     runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 40
     steps:

@@ -31,7 +31,7 @@ produce that file first.
 | **A. Free Apple ID + a Mac** | $0 | App on your phone, expires every **7 days** | Trying it out once |
 | **B. Paid Apple Developer + TestFlight** | **$99/yr** | Builds install over the air, valid **90 days**, no Mac after setup | **Recommended** |
 | **C. Cloud Mac** | ~$1/hr or ~$25–100/mo | Full Xcode IDE over VNC/SSH | Active visual iteration |
-| **D. CI only** (already configured here) | $0 within free minutes | Compile check on every push; signed `.ipa` with paid account | Vibe-coding loop |
+| **D. CI only** (already configured here) | $0 on public repos | Compile/test + unsigned sideload `.ipa` on every push; signed `.ipa` with paid account | Vibe-coding loop |
 | **E. CI unsigned `.ipa` + Sideloadly** | $0 | App on your phone from Windows, free Apple ID, expires every **7 days** | Personal use without a Mac or paid account |
 
 ### What I recommend for a personal-use app
@@ -136,10 +136,14 @@ to GitHub and let CI archive; you rarely need the Mac afterwards.
 
 `.github/workflows/ios-ci.yml` does two things:
 
-- **On every push/PR:** compiles Debug (simulator), runs the unit tests
-  (`xcodebuild test`), then compiles Release (device, unsigned) on a
-  `macos-26` (arm64, Xcode 26) runner. No secrets, no Apple account needed.
-  This is your "does it still build and do the tests pass?" gate.
+- **On every push:** compiles Debug (simulator), runs the unit tests
+  (`xcodebuild test`), compiles Release (device, unsigned), and archives an
+  unsigned sideload `.ipa` artifact (`unsigned-ipa` /
+  `DeliveryStat-unsigned.ipa`). No secrets, no Apple account needed. This is
+  your "does it still build and do the tests pass, and can I try it on my
+  phone?" gate for every branch before merging to `main`.
+- **On pull requests:** the same compile/test gate; the unsigned artifact is
+  skipped because the branch push already builds it.
 - **On manual dispatch, when enabled:** archives and exports a signed `.ipa`.
 
 Standard macOS images are free on public repositories, and every pool can be
@@ -210,14 +214,17 @@ signs with a **free Apple ID**.
 
 ### Build it
 
-Actions → **iOS build** → *Run workflow*. The `unsigned-ipa` job produces the
-`unsigned-ipa` artifact with one file:
+Just push the branch to GitHub, or run **Actions → iOS build → Run workflow**
+for a manual build. Every push automatically runs the `unsigned-ipa` job, which
+produces the `unsigned-ipa` artifact with one file:
 
 | File | Contents |
 |---|---|
 | `DeliveryStat-unsigned.ipa` | app + Live Activity extension |
 
 The embedded extension is required for the Live Activity card and Dynamic Island.
+For a feature branch, download the artifact from that branch's latest run,
+sideload it with Sideloadly, and test on the phone before merging to `main`.
 
 ```powershell
 gh run download <run-id> -n unsigned-ipa -D .\ipa
