@@ -1,5 +1,4 @@
 import Foundation
-import WidgetKit
 
 // MARK: - Shared persistence
 
@@ -17,12 +16,11 @@ enum SharedStoreError: LocalizedError {
     }
 }
 
-/// Stores the whole app state in the App Group so the app and the widget
-/// extension always see the same shifts, orders and settings.
+/// Stores the whole app state in the App Group container.
 ///
-/// Two processes write this file, so every access goes through
-/// `NSFileCoordinator`. Every successful write keeps the previous decodable
-/// file as `…-state.json.bak`, and `loadResult()` tells the app apart
+/// The app and Live Activity actions write this file, so every access goes
+/// through `NSFileCoordinator`. Every successful write keeps the previous
+/// decodable file as `…-state.json.bak`, and `loadResult()` tells the app apart
 /// "nothing stored yet" from "stored data exists but is unreadable" - the app
 /// must never replace a recoverable file with an empty state.
 enum SharedStore {
@@ -31,10 +29,10 @@ enum SharedStore {
 
     private static let backupSuffix = ".bak"
 
-    /// True when the App Group container exists. The widget is a separate
-    /// process and can only read the shared state through this container, so
-    /// `false` means the app works but the widget cannot show any data
-    /// (typical when a free provisioning profile lacks the App Group).
+    /// True when the App Group container exists, false when only the
+    /// per-process UserDefaults fallback is available (typical when a free
+    /// provisioning profile lacks the App Group). The in-app diagnostics block
+    /// reports this state.
     static var appGroupAvailable: Bool { groupContainerURL != nil }
 
     /// True when the state is written to the shared JSON file, false when only
@@ -66,8 +64,8 @@ enum SharedStore {
     /// data exists but no copy could be decoded; callers must not overwrite it
     /// before offering a way out (see `preserveUnreadableStore()`).
     static func loadResult() -> Result<SharedState?, Error> {
-        // A transient coordinator conflict, or a half-written file from the
-        // widget process, usually clears up on a second attempt. Retrying here
+        // A transient coordinator conflict, or a half-written file from another
+        // process, usually clears up on a second attempt. Retrying here
         // keeps a single unlucky read from taking the whole session down with
         // it (#26). Only the failure path pays the delay.
         var result = loadResultOnce()
@@ -174,7 +172,7 @@ enum SharedStore {
         return remaining.isEmpty
     }
 
-    /// Lenient variant for the widget, which cannot do anything about a broken
+    /// Lenient variant for callers that cannot do anything about a broken
     /// store beyond showing an empty state.
     static func load() -> SharedState {
         switch loadResult() {
@@ -191,7 +189,7 @@ enum SharedStore {
     /// Returns false when the file could not be written. UserDefaults is still
     /// updated as a fallback mirror.
     @discardableResult
-    static func save(_ state: SharedState, reloadWidgets: Bool = true) -> Bool {
+    static func save(_ state: SharedState) -> Bool {
         guard let data = encode(state) else {
             NSLog("[SharedStore] encoding failed")
             return false
@@ -212,10 +210,6 @@ enum SharedStore {
         defaults.set(data, forKey: SharedConfig.stateKey)
         defaults.set(state.changeToken, forKey: SharedConfig.changeTokenKey)
 
-        if reloadWidgets {
-            WidgetCenter.shared.reloadAllTimelines()
-        }
-
         return wroteFile || stateFileURL == nil
     }
 
@@ -234,7 +228,6 @@ enum SharedStore {
         // migrated back into the (now empty) group store on the next launch.
         UserDefaults.standard.removeObject(forKey: SharedConfig.stateKey)
         UserDefaults.standard.removeObject(forKey: SharedConfig.changeTokenKey)
-        WidgetCenter.shared.reloadAllTimelines()
     }
 
     // MARK: Codec
@@ -271,7 +264,7 @@ enum SharedStore {
         return result
     }
 
-    /// Renames a file under coordination (the widget may be reading it).
+    /// Renames a file under coordination (another process may be reading it).
     private static func moveCoordinated(from source: URL, to destination: URL) throws {
         var coordinatorError: NSError?
         var moveError: Error?

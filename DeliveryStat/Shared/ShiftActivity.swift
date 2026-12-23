@@ -7,7 +7,7 @@ import Foundation
 
 /// Attributes and content state of the Live Activity shown while a shift runs.
 ///
-/// This file is compiled into both the app and the widget extension. The card
+/// This file is compiled into both the app and the Live Activity extension. The card
 /// itself runs in the extension, which cannot read the app's store when the App
 /// Group is not provisioned (free Apple ID sideload) - so everything the UI needs
 /// arrives through `Activity.update(...)` from the app process. A Live Activity
@@ -110,11 +110,10 @@ enum PlacemarkName {
 /// Implementation of the Live Activity buttons.
 ///
 /// A `LiveActivityIntent` is performed in the app's process (the system
-/// launches the app in the background when needed), so - unlike a widget
-/// intent, which runs in the extension - it can reach the app's own store
-/// without an App Group. `SharedStore` is the source of truth, exactly like for
-/// the widget intents: the running app merges the change into its memory on the
-/// next save (the change token changed) and on the next foreground.
+/// launches the app in the background when needed), so it can reach the app's
+/// own store without an App Group. `SharedStore` is the source of truth: the
+/// running app merges the change into its memory on the next save (the change
+/// token changed) and on the next foreground.
 enum ShiftActivityActions {
     /// Records the order, pushes it to the card immediately, then resolves the
     /// address and fills the event name in (the intent awaits that, which keeps

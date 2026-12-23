@@ -36,9 +36,9 @@ enum DevControl {
 // MARK: - Live Activity support
 
 /// A Live Activity has no UI of its own: the card and Dynamic Island layout
-/// live in the embedded widget extension. The `-nowidget` sideload variant
-/// strips that extension, so requesting an activity there only produces an
-/// empty (black) Dynamic Island and no Lock Screen card.
+/// live in the embedded widget extension. Builds without that extension
+/// (`LiveActivitySupport.isAvailable == false`) end leftover activities instead
+/// of showing an empty (black) Dynamic Island and no Lock Screen card.
 enum LiveActivitySupport {
     static var isAvailable: Bool {
         let plugInsURL = Bundle.main.bundleURL.appendingPathComponent("PlugIns", isDirectory: true)
@@ -82,7 +82,7 @@ final class AppState: NSObject, ObservableObject {
     @Published private(set) var stateLoadError: String?
 
     // Sync hooks. `SyncCoordinator` fills these in; AppState stays free of
-    // Supabase types so the widget target could keep using the shared code.
+    // Supabase types so the extension target can keep using the shared code.
     var syncShiftChanged: ((UUID) -> Void)?
     var syncShiftDeleted: ((UUID) -> Void)?
     var syncShiftsReset: ((Set<UUID>) -> Void)?
@@ -95,7 +95,7 @@ final class AppState: NSObject, ObservableObject {
     /// would be replaced by an empty state.
     private var storeIsReadOnly = false
     /// Ids deleted in this session. The store merge uses this set so a stale
-    /// copy written by the widget cannot resurrect a deleted shift.
+    /// copy written by another process cannot resurrect a deleted shift.
     private var locallyDeletedShiftIDs: Set<UUID> = []
     /// Order events removed by undo since the last successful save. Without
     /// this the stored active shift would bring the undone event back on the
@@ -104,7 +104,7 @@ final class AppState: NSObject, ObservableObject {
     /// Change token of the shared store as last loaded or saved by this app
     /// process. Local mutations also bump `state.changeToken`, so comparing
     /// the store token directly with the memory token made every local save
-    /// look like a foreign (widget) change and triggered a merge (#45).
+    /// look like a foreign (Live Activity) change and triggered a merge (#45).
     private var lastObservedStoreToken = 0
     /// The Live Activity of the running shift (nil outside a shift).
     private var liveActivity: Activity<ShiftActivityAttributes>?
@@ -308,8 +308,8 @@ final class AppState: NSObject, ObservableObject {
         Task { await activity.update(content) }
     }
 
-    /// Removes any Live Activity left over from a build that had the widget
-    /// extension, when the app now runs without it (`-nowidget` sideload).
+    /// Removes any Live Activity left over from a build without the embedded
+    /// widget extension, where there is no UI to show it.
     private func endUnsupportedLiveActivitiesIfNeeded() {
         let activities = Activity<ShiftActivityAttributes>.activities
         liveActivity = nil
@@ -449,8 +449,8 @@ final class AppState: NSObject, ObservableObject {
     }
 
     /// Undoes the last recorded order event of the active shift. The shared
-    /// store is merged first so an event recorded from the widget or the Live
-    /// Activity is in memory and can be undone too.
+    /// store is merged first so an event recorded from the Live Activity is in
+    /// memory and can be undone too.
     func undoLastEvent() {
         guard state.activeShift != nil else { return }
 
@@ -850,7 +850,7 @@ final class AppState: NSObject, ObservableObject {
         // A state file we could not read must never be overwritten.
         guard !storeIsReadOnly else { return }
 
-        // A widget or Live Activity action may have changed the shared state
+        // A Live Activity action may have changed the shared state
         // while the app was tracking in the background. Adopt its changes
         // before writing - for structural saves too, otherwise a `force` save
         // silently drops them. A token that only differs because of our own
@@ -868,7 +868,7 @@ final class AppState: NSObject, ObservableObject {
             lastObservedStoreToken = stored.changeToken
         }
 
-        // The Live Activity (or the widget) may have stopped the shift while
+        // The Live Activity may have stopped the shift while
         // the app kept tracking in the background. Stop the GPS and finish the
         // card, otherwise the tracker would run until the app is opened.
         if state.activeShift == nil, liveActivity != nil {
@@ -879,7 +879,7 @@ final class AppState: NSObject, ObservableObject {
         }
 
         lastSavedAt = now
-        if SharedStore.save(state, reloadWidgets: force) {
+        if SharedStore.save(state) {
             locallyDeletedShiftIDs.removeAll()
             locallyDeletedEventIDs.removeAll()
             lastObservedStoreToken = state.changeToken
@@ -888,7 +888,7 @@ final class AppState: NSObject, ObservableObject {
         }
     }
 
-    /// Re-reads the store after the widget (or another process) changed it.
+    /// Re-reads the store after the Live Activity (or another process) changed it.
     /// Route points collected in memory are merged back into the same shift.
     /// A failed read never replaces the in-memory state.
     func reloadFromStore() {
@@ -902,7 +902,7 @@ final class AppState: NSObject, ObservableObject {
             lastObservedStoreToken = stored.changeToken
         case .failure(let error):
             // Do not switch the whole session to read-only here: the store is
-            // often only locked for a moment by the widget. The memory state is
+            // often only locked for a moment by another process. The memory state is
             // kept, `persist` keeps writing, and the next successful read heals
             // this warning.
             NSLog("[AppState] reload failed: \(error.localizedDescription)")
@@ -922,7 +922,7 @@ final class AppState: NSObject, ObservableObject {
             locallyDeletedEventIDs: locallyDeletedEventIDs
         )
 
-        // Closed shifts created or edited by the widget must join the sync
+        // Closed shifts created or edited by a Live Activity action must join the sync
         // queue. The combined callback marks the row dirty and starts a sync.
         for shift in state.shifts {
             if let previous = previousClosed[shift.id],
@@ -955,8 +955,7 @@ final class AppState: NSObject, ObservableObject {
 
         // A pull re-returns every row (`gte since`), so an unchanged result is
         // the normal case. Bumping the token and forcing a save here would
-        // rewrite the store and reload every widget on each foreground entry
-        // (#36).
+        // rewrite the store on each foreground entry (#36).
         guard merged != state.shifts else { return }
 
         state.shifts = merged
