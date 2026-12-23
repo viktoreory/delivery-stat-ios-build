@@ -262,7 +262,9 @@ DeliveryStat/
 - **Runner rotation:** `runs-on` follows the `CI_RUNNER` repository variable
   (`gh variable set CI_RUNNER --body macos-15`); `scripts/ci-auto-retry.ps1 -Ref <branch>`
   cancels a push run queued for 5 minutes and dispatches the next pool without
-  any workflow edit or extra commit.
+  any workflow edit or extra commit. Once on `main`, the scheduled
+  `.github/workflows/ci-rotator.yml` does this automatically for every branch
+  every 5 minutes.
 - **Signed `.ipa`:** `scripts/archive-ios.sh` runs on macOS or in CI.
 - **No Mac at all?** Use TestFlight with a paid Apple Developer account — details
   and cost comparison in [`docs/IOS_BUILD_SHIP.md`](docs/IOS_BUILD_SHIP.md).
