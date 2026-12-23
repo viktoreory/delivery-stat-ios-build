@@ -113,21 +113,23 @@ final class AppState: NSObject, ObservableObject {
 
     override init() {
         var loadFailed = false
+        let loadedState: SharedState
 
         switch SharedStore.loadResult() {
         case .success(let stored):
-            state = stored ?? SharedState()
+            loadedState = stored ?? SharedState()
         case .failure(let error):
             // The retries inside `loadResult()` already failed. Keep the broken
             // copies instead of overwriting them, then carry on with a fresh
             // state: a single unreadable file must not cost the whole session
             // its saves (#26).
             NSLog("[AppState] state unreadable: \(error.localizedDescription)")
-            state = SharedState()
+            loadedState = SharedState()
             storeIsReadOnly = !SharedStore.preserveUnreadableStore()
             loadFailed = true
         }
-        lastObservedStoreToken = state.changeToken
+        state = loadedState
+        lastObservedStoreToken = loadedState.changeToken
 
         authorizationStatus = .notDetermined
         isDevMode = DevControl.isAvailable
