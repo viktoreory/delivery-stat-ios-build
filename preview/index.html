@@ -241,7 +241,6 @@
   .la-btn .ic { width: 11px; height: 11px; }
   .la-btn.amber { color: var(--amber); background: rgba(240, 180, 74, 0.15); border-color: rgba(240, 180, 74, 0.30); }
   .la-btn.green { color: var(--green); background: rgba(155, 212, 74, 0.15); border-color: rgba(155, 212, 74, 0.30); }
-  .la-btn.danger { color: var(--danger); background: rgba(228, 120, 103, 0.14); border-color: rgba(228, 120, 103, 0.30); }
   .la-btn:disabled { opacity: 0.4; }
 
   /* ---------- tab bar ---------- */
@@ -3850,7 +3849,6 @@ function renderIsland() {
       <div class="la-actions">
         <button class="la-btn amber" data-action="pickup">${icon('box')}Felvétel</button>
         <button class="la-btn green" data-action="dropoff" ${canDropoff ? '' : 'disabled'}>${icon('check')}Leadás</button>
-        <button class="la-btn danger" data-action="stopFromIsland">${icon('stop')}Leállítás</button>
       </div>
     </div>`;
 }
@@ -6441,10 +6439,6 @@ document.addEventListener('click', event => {
   switch (action) {
     case 'start': startShift(); break;
     case 'confirmStop': confirmStop(); break;
-    case 'stopFromIsland':
-      state.islandExpanded = false;
-      confirmStop();
-      break;
     case 'pickup': addEvent('pickup'); break;
     case 'dropoff': addEvent('dropoff'); break;
     case 'undoEvent': undoLastEvent(); break;

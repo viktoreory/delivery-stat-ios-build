@@ -10,8 +10,6 @@
 >   javítás meg is történt (a CI `xcodebuild test` futtatja a hozzá tartozó
 >   teszteket). A #1–#21 tételeknél a részletes állapot a lenti
 >   „Javítások állapota (2026-12-15)” táblázatban van.
-> - **Nyitva:** #51 – a 2026-12-20-i **éles használat** hibái a fájl végén,
->   az „Éles használat” szakaszban.
 >
 > A „Javasolt javítási sorrend” és a „Megjegyzés a teszteléshez” szakasz a
 > javítások előtti állapotot rögzíti (történeti dokumentum); a
@@ -1759,35 +1757,12 @@ beírni.
 
 ---
 
-### 51. Megtévesztő „Térkép adatok – © OpenStreetMap közreműködők” sor a Beállításokban
-
-**Súlyosság:** alacsony (félrevezető attribúció)
-**Hely:** `DeliveryStat/Views/SettingsView.swift` – `aboutSettings`
-(823–833. sor)
-**Állapot:** nyitva
-
-**Ok:** a Beállítások „Névjegy” csoportjában a „Térkép adatok” sor azt írja,
-hogy a térképi adatok „© OpenStreetMap közreműködők”, és az OpenStreetMap
-oldalát nyitja meg. A natív app térképe viszont az Apple **MapKit** (`Map` a
-`MapView`-ban), amely a saját attribúcióját automatikusan megjeleníti; az
-OpenStreetMap-sor tévesen azt sugallja, hogy az app OSM-adatokat használ, és
-rossz helyre irányítja az attribúciót.
-
-**Javítási javaslat:**
-- Távolítsd el a sort, vagy cseréld a valós helyre: pl. „Térkép: Apple Térkép
-  (MapKit)” link nélkül, vagy az Apple saját attribúciójára mutató szöveggel –
-  attól függően, hogy a preview/webfelület használ-e OSM-ot.
-- Ellenőrizd, hogy a preview-ban használt térkép és a natív app attribúciója
-  ne mondjon ellent egymásnak.
-
----
-
 ## Állapot összefoglaló (2026-12-22)
 
-*(Történeti állapot: ekkor még #45–#51 mind nyitva volt. A 2026-12-23-i
+*(Történeti állapot: ekkor még #45–#50 mind nyitva volt. A 2026-12-23-i
 javításokat lásd a következő szakaszban.)*
 
-**Nyitva:** #45–#51 (az éles használat hibái). A korábbi nyitott tétel (#37)
+**Nyitva:** #45–#50 (az éles használat hibái). A korábbi nyitott tétel (#37)
 változatlanul nyitva; #17 részben (a DevMode Release-ben is elérhető maradt,
 tudatos eltérésként).
 
@@ -1801,7 +1776,7 @@ csak idegen store-token esetén merge-el, a visszavont esemény pedig
 (felvétel: „Étterem neve” / `fork.knife`, leadás: „Átadás helye” / `house`),
 natívan és a preview-ban is.
 
-**Nyitva:** #46–#48, #50–#51; #37 változatlanul; #17 részben.
+**Nyitva:** #46–#48, #50; #37 változatlanul; #17 részben.
 
 ## Állapot összefoglaló (2026-12-24)
 
@@ -1835,4 +1810,4 @@ dialógus kikerült a natív kódból és a preview-ból, a launch egyszeri
 `refreshSession()` hívást végez, a bekapcsolt állapot felhasználónként
 tárolódik, kijelentkezéskor/fiókváltáskor/revoke-kor kikapcsol.
 
-**Nyitva:** #51.
+**Nyitva:** nincs.
