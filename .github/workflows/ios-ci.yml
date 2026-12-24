@@ -263,7 +263,7 @@ jobs:
   rotate:
     name: Rotate queued run
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 50
     permissions:
       actions: write
       contents: read
