@@ -199,8 +199,8 @@
   jelölhető legyen: a műszakidő és a megtett távolság szünet alatt ne gyűljön
   (vagy külön „szünet” szakaszként jelenjen meg). A térkép és a Live
   Activity is mutassa a szünet állapotát.
-- **Kapcsolódó:** a Live Activity „Leállítás” gombját a lentebbi „A »Leállítás«
-  gomb eltávolítása a Live Activityből” ötlet eltávolítaná, hogy ne lehessen
+- **Kapcsolódó:** a Live Activity „Leállítás” gombját eltávolítottuk (lásd
+  lentebb „A »Leállítás« gomb eltávolítása a Live Activityből”), így nem lehet
   véletlenül lezárni a műszakot.
 
 ### Felvétel/leadás hangvezérléssel vagy NFC-vel
@@ -256,6 +256,7 @@
 ### A „Leállítás” gomb eltávolítása a Live Activityből
 - **Forrás:** 🙋 Saját
 - **Nehézség:** 🟢 Könnyű
+- **Állapot:** ✅ Kész (2026-12-24)
 - **Leírás:** A Live Activity kártyáján a „Leállítás” gomb
   (`StopShiftLiveActivityIntent`, `ShiftLiveActivity.swift`)
   egyetlen érintéssel, véletlenül is lezárja a műszakot – zsebben, kocsiban
@@ -263,6 +264,12 @@
   megerősítéssel), a Live Activity csak a felvétel és a leadás gombokat
   mutassa. A véletlen leállítás után a műszak újraindítása már nem ugyanaz,
   mint a folytatása.
+- **Megvalósítás:** A „Leállítás” gomb kikerült a natív Live Activityből
+  (`ShiftLiveActivity.swift`) és a preview Dynamic Islandjéből is; a kártya
+  csak a Felvétel és Leadás gombokat mutatja. A `StopShiftLiveActivityIntent`,
+  a `ShiftActivityActions.stopShift()` és a hozzá tartozó `end(finished:)`
+  törölve. A műszak leállítása a fő appban marad, csúszkás megerősítéssel
+  (`SlideToConfirm` a `MapView`-ban, illetve a preview csúszkája).
 
 ### Payout-bontás a műszak részleteinél
 - **Forrás:** 🙋 Saját
