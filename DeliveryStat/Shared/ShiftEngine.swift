@@ -39,10 +39,30 @@ enum ShiftEngine {
 
         shift.endDate = date
         shift.updatedAt = date
+        shift.odometerFilter = nil
         state.shifts.insert(shift, at: 0)
         state.activeShift = nil
         state.changeToken += 1
         return shift
+    }
+
+    /// Filter parameters for recording the route and the odometer from GPS
+    /// fixes (#48). Walking to the restaurant/customer and GPS drift around
+    /// the events used to add ~9% to the measured distance.
+    private enum GPSFilter {
+        /// Exponential smoothing time constant for dense fixes (seconds).
+        static let smoothingTimeConstant: TimeInterval = 5
+        /// Dense fixes are smoothed with at least this weight so the track
+        /// still follows real turns.
+        static let minimumSmoothingAlpha = 0.2
+        /// Smaller displacements are GPS noise and do not move the odometer
+        /// anchor.
+        static let minimumAnchorDistance = 15.0
+        /// Walking pace (~7.2 km/h) and slower is not counted as driving
+        /// distance; it stays visible on the route.
+        static let minimumCountingSpeed = 2.0
+        static let maximumSpeed = 45.0
+        static let minimumRouteStep = 4.0
     }
 
     static func appendPoint(
@@ -50,28 +70,91 @@ enum ShiftEngine {
         coordinate: Coordinate,
         date: Date = Date()
     ) {
-        let point = TrackPoint(coordinate: coordinate, timestamp: date)
-        state.lastLocation = point
+        let rawPoint = TrackPoint(coordinate: coordinate, timestamp: date)
+        state.lastLocation = rawPoint
 
         guard var shift = state.activeShift else { return }
-
-        if let last = shift.points.last {
-            let distance = last.coordinate.distance(to: coordinate)
-            let elapsed = max(date.timeIntervalSince(last.timestamp), 0.001)
-
-            // Ignore tiny GPS noise and impossible jumps.
-            if distance < 4 { return }
-            if distance / elapsed > 45 { return }
-
-            shift.distanceMeters += distance
-        }
 
         if shift.startLatitude == nil {
             shift.startLatitude = coordinate.latitude
             shift.startLongitude = coordinate.longitude
         }
 
-        shift.points.append(point)
+        var filter: OdometerFilterState
+        if let stored = shift.odometerFilter {
+            filter = stored
+        } else if let last = shift.points.last {
+            // Active shift saved by an older version: continue from its last
+            // stored point instead of starting a new anchor.
+            filter = OdometerFilterState(
+                filtered: last.coordinate,
+                filteredAt: last.timestamp,
+                anchor: last.coordinate,
+                anchorAt: last.timestamp
+            )
+        } else {
+            // First fix after a start without a position.
+            shift.points.append(rawPoint)
+            shift.odometerFilter = OdometerFilterState(
+                filtered: coordinate,
+                filteredAt: date,
+                anchor: coordinate,
+                anchorAt: date
+            )
+            state.activeShift = shift
+            return
+        }
+
+        let elapsedSinceFilter = max(date.timeIntervalSince(filter.filteredAt), 0.001)
+        let jumpDistance = filter.filtered.distance(to: coordinate)
+
+        // Reject impossible jumps before they can pollute the smoothed track.
+        guard jumpDistance / elapsedSinceFilter <= GPSFilter.maximumSpeed else { return }
+
+        // Dense fixes are smoothed strongly; sparse batch fixes catch up at once.
+        let alpha = min(
+            1,
+            max(
+                GPSFilter.minimumSmoothingAlpha,
+                elapsedSinceFilter / GPSFilter.smoothingTimeConstant
+            )
+        )
+        let smoothed = Coordinate(
+            latitude: filter.filtered.latitude
+                + alpha * (coordinate.latitude - filter.filtered.latitude),
+            longitude: filter.filtered.longitude
+                + alpha * (coordinate.longitude - filter.filtered.longitude)
+        )
+        filter.filtered = smoothed
+        filter.filteredAt = date
+
+        // Odometer: only count a segment that leaves the anchor at driving
+        // speed. While the user walks or GPS drift wanders, the anchor stays
+        // put, so the same distance is never added in small noisy pieces.
+        let anchorDistance = filter.anchor.distance(to: smoothed)
+        let elapsedSinceAnchor = max(date.timeIntervalSince(filter.anchorAt), 0.001)
+        let speed = anchorDistance / elapsedSinceAnchor
+        if anchorDistance >= GPSFilter.minimumAnchorDistance,
+           speed >= GPSFilter.minimumCountingSpeed,
+           speed <= GPSFilter.maximumSpeed {
+            shift.distanceMeters += anchorDistance
+            filter.anchor = smoothed
+            filter.anchorAt = date
+        }
+
+        // Route: keep the original ~4 m resolution, but on the smoothed track.
+        if let last = shift.points.last {
+            let routeDistance = last.coordinate.distance(to: smoothed)
+            let routeElapsed = max(date.timeIntervalSince(last.timestamp), 0.001)
+            if routeDistance >= GPSFilter.minimumRouteStep,
+               routeDistance / routeElapsed <= GPSFilter.maximumSpeed {
+                shift.points.append(TrackPoint(coordinate: smoothed, timestamp: date))
+            }
+        } else {
+            shift.points.append(TrackPoint(coordinate: smoothed, timestamp: date))
+        }
+
+        shift.odometerFilter = filter
         state.activeShift = shift
     }
 
@@ -119,6 +202,14 @@ enum ShiftEngine {
             shift.startLongitude = coordinate.longitude
         }
 
+        // Simulated movement is trusted as-is: restart the odometer anchor so
+        // a later real fix continues from the simulated position.
+        shift.odometerFilter = OdometerFilterState(
+            filtered: coordinate,
+            filteredAt: date,
+            anchor: coordinate,
+            anchorAt: date
+        )
         shift.points.append(point)
         state.activeShift = shift
     }
@@ -707,6 +798,15 @@ enum SharedStateMerge {
         merged.events.sort { $0.timestamp < $1.timestamp }
 
         merged.distanceMeters = max(merged.distanceMeters, stored.distanceMeters)
+        if let storedFilter = stored.odometerFilter {
+            if let memoryFilter = merged.odometerFilter {
+                if storedFilter.filteredAt > memoryFilter.filteredAt {
+                    merged.odometerFilter = storedFilter
+                }
+            } else {
+                merged.odometerFilter = storedFilter
+            }
+        }
         return merged
     }
 }

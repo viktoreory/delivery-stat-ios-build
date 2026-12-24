@@ -3191,8 +3191,12 @@ function lineFeature(coords) {
 
 const HUN_TZ = 'Europe/Budapest';
 const FALLBACK_POSITION = { lat: 47.4979, lng: 19.0402, accuracy: null, source: 'fallback' };
-const MIN_GPS_MOVE = 4;
-const MAX_GPS_SPEED = 45; // m/s, same impossible-jump filter as ShiftEngine.appendPoint
+const MIN_GPS_MOVE = 4; // route resolution after smoothing, same as ShiftEngine (#48)
+const MAX_GPS_SPEED = 45; // m/s, same impossible-jump filter as ShiftEngine
+const GPS_SMOOTHING_TIME_CONSTANT = 5; // seconds
+const GPS_MIN_SMOOTHING_ALPHA = 0.2;
+const GPS_MIN_ANCHOR_DISTANCE = 15; // metres
+const GPS_MIN_COUNTING_SPEED = 2; // m/s (~7.2 km/h): walking pace is not driving distance
 const DEV_PASSWORD = 'Victorka12!';
 
 const state = {
@@ -4241,14 +4245,18 @@ function applyDevPosition(coord, countsDistance, isJump = false) {
 
     if (!state.active.startCoord) state.active.startCoord = state.devPos;
 
+    const now = Date.now();
     if (countsDistance && track.length) {
       const moved = haversine(track[track.length - 1], state.devPos);
       if (moved >= 0.5) state.active.distanceMeters += moved;
     }
 
-    track.push(state.devPos);
-    trackTimes.push(Date.now());
+    track.push([state.devPos[0], state.devPos[1]]);
+    trackTimes.push(now);
     jumpFlags.push(isJump === true);
+    // Simulated movement is trusted as-is: restart the odometer anchor so a
+    // later real fix continues from the simulated position (#48).
+    state.active.odometerFilter = makeOdometerFilter(state.devPos, now);
   }
 
   renderStatus();
@@ -5482,6 +5490,91 @@ function followPosition(coord) {
   });
 }
 
+/* Same GPS noise filter and odometer anchor as ShiftEngine.appendPoint (#48). */
+function makeOdometerFilter(coord, timeMs) {
+  return {
+    filtered: [coord[0], coord[1]],
+    filteredAt: timeMs,
+    anchor: [coord[0], coord[1]],
+    anchorAt: timeMs
+  };
+}
+
+function appendTrackPoint(active, coord, timeMs) {
+  const track = Array.isArray(active.track) ? active.track : (active.track = []);
+  const trackTimes = Array.isArray(active.trackTimes)
+    ? active.trackTimes
+    : (active.trackTimes = []);
+  while (trackTimes.length < track.length) trackTimes.push(timeMs);
+  const jumpFlags = Array.isArray(active.jumpFlags)
+    ? active.jumpFlags
+    : (active.jumpFlags = new Array(track.length).fill(false));
+  while (jumpFlags.length < track.length) jumpFlags.push(false);
+
+  const point = [coord[0], coord[1]];
+  if (!active.startCoord) active.startCoord = point;
+
+  if (!active.odometerFilter) {
+    if (!track.length) {
+      track.push(point);
+      trackTimes.push(timeMs);
+      jumpFlags.push(false);
+      active.odometerFilter = makeOdometerFilter(point, timeMs);
+      return;
+    }
+    const last = track[track.length - 1];
+    active.odometerFilter = makeOdometerFilter(last, trackTimes[trackTimes.length - 1]);
+  }
+
+  const filter = active.odometerFilter;
+  const elapsedSinceFilter = Math.max((timeMs - filter.filteredAt) / 1000, 0.001);
+  const jumpDistance = haversine(filter.filtered, point);
+
+  // Reject impossible jumps before they can pollute the smoothed track.
+  if (jumpDistance / elapsedSinceFilter > MAX_GPS_SPEED) return;
+
+  // Dense fixes are smoothed strongly; sparse batch fixes catch up at once.
+  const alpha = Math.min(
+    1,
+    Math.max(GPS_MIN_SMOOTHING_ALPHA, elapsedSinceFilter / GPS_SMOOTHING_TIME_CONSTANT)
+  );
+  const smoothed = [
+    filter.filtered[0] + alpha * (point[0] - filter.filtered[0]),
+    filter.filtered[1] + alpha * (point[1] - filter.filtered[1])
+  ];
+  filter.filtered = smoothed;
+  filter.filteredAt = timeMs;
+
+  // Odometer: only count a segment that leaves the anchor at driving speed.
+  const anchorDistance = haversine(filter.anchor, smoothed);
+  const elapsedSinceAnchor = Math.max((timeMs - filter.anchorAt) / 1000, 0.001);
+  const speed = anchorDistance / elapsedSinceAnchor;
+  if (anchorDistance >= GPS_MIN_ANCHOR_DISTANCE &&
+      speed >= GPS_MIN_COUNTING_SPEED &&
+      speed <= MAX_GPS_SPEED) {
+    active.distanceMeters += anchorDistance;
+    filter.anchor = smoothed;
+    filter.anchorAt = timeMs;
+  }
+
+  // Route: original ~4 m resolution, but on the smoothed track.
+  if (track.length) {
+    const lastCoord = track[track.length - 1];
+    const lastTime = trackTimes[trackTimes.length - 1];
+    const routeDistance = haversine(lastCoord, smoothed);
+    const routeElapsed = Math.max((timeMs - lastTime) / 1000, 0.001);
+    if (routeDistance >= MIN_GPS_MOVE && routeDistance / routeElapsed <= MAX_GPS_SPEED) {
+      track.push(smoothed);
+      trackTimes.push(timeMs);
+      jumpFlags.push(false);
+    }
+  } else {
+    track.push(smoothed);
+    trackTimes.push(timeMs);
+    jumpFlags.push(false);
+  }
+}
+
 function handlePosition(position) {
   if (state.devMode) return;
 
@@ -5497,43 +5590,18 @@ function handlePosition(position) {
   };
 
   if (state.active) {
-    const track = Array.isArray(state.active.track) ? state.active.track : (state.active.track = []);
-    const trackTimes = Array.isArray(state.active.trackTimes)
-      ? state.active.trackTimes
-      : (state.active.trackTimes = []);
-
-    const jumpFlags = Array.isArray(state.active.jumpFlags)
-      ? state.active.jumpFlags
-      : (state.active.jumpFlags = new Array(track.length).fill(false));
-
     const now = Date.now();
 
     if (state.active.awaitingFix && state.active.distanceMeters === 0) {
-      state.active.startCoord = coord;
-      state.active.track = [coord];
+      state.active.startCoord = [coord[0], coord[1]];
+      state.active.track = [[coord[0], coord[1]]];
       state.active.trackTimes = [now];
       state.active.jumpFlags = [false];
+      state.active.odometerFilter = makeOdometerFilter(coord, now);
       state.active.awaitingFix = false;
       renderPins();
     } else {
-      if (!state.active.startCoord) state.active.startCoord = coord;
-      if (!track.length) {
-        track.push(coord);
-        trackTimes.push(now);
-      }
-
-      const last = track[track.length - 1];
-      const lastTime = trackTimes[track.length - 1] || (now - 1000);
-      const moved = haversine(last, coord);
-      const elapsed = Math.max((now - lastTime) / 1000, 0.001);
-
-      // Same noise and speed filters as ShiftEngine.appendPoint on iOS.
-      if (moved >= MIN_GPS_MOVE && moved / elapsed <= MAX_GPS_SPEED) {
-        state.active.distanceMeters += moved;
-        track.push(coord);
-        trackTimes.push(now);
-        jumpFlags.push(false);
-      }
+      appendTrackPoint(state.active, coord, now);
     }
   }
 
@@ -5621,9 +5689,16 @@ function setEventRestaurant(eventID, value) {
   const event = shift && shift.events.find(item => item.id === eventID);
   if (!event) return;
 
-  const clean = value.trim();
-  event.restaurant = clean || null;
+  const clean = String(value ?? '').trim();
+  const next = clean || null;
+  const current = event.restaurant ? String(event.restaurant).trim() || null : null;
+  if (current === next) return;
 
+  event.restaurant = next;
+
+  // The input holds the raw draft while editing; do not overwrite its value
+  // here (only finishRestaurantEditing does that on blur/Enter), so a space
+  // between two words is not swallowed (#50).
   const label = document.querySelector(`.event-restaurant[data-event-id="${eventID}"]`);
   if (label) {
     label.textContent = clean ? clean + ' · ' : '';
@@ -5633,6 +5708,20 @@ function setEventRestaurant(eventID, value) {
   if (saved) saved.classList.toggle('hidden', !clean);
 
   renderHistory();
+}
+
+function finishRestaurantEditing(input) {
+  const id = input.dataset.eventId;
+  clearTimeout(restaurantCommitTimers.get(id));
+  restaurantCommitTimers.delete(id);
+  setEventRestaurant(id, input.value);
+
+  const shift = allShifts().find(item => item.events.some(event => event.id === id));
+  const event = shift && shift.events.find(item => item.id === id);
+  input.value = event && event.restaurant ? event.restaurant : '';
+
+  renderHistory();
+  if (state.active) renderPins();
 }
 
 /* ---------- actions ---------- */
@@ -5773,17 +5862,19 @@ function setTab(tab) {
 
 function startShift() {
   const start = currentCoord();
+  const startedAt = Date.now();
   state.active = {
     id: uid(),
-    start: new Date(),
+    start: new Date(startedAt),
     end: null,
     distanceMeters: 0,
     events: [],
     payout: null,
-    startCoord: start,
-    track: [start],
-    trackTimes: [Date.now()],
+    startCoord: [start[0], start[1]],
+    track: [[start[0], start[1]]],
+    trackTimes: [startedAt],
     jumpFlags: [false],
+    odometerFilter: makeOdometerFilter(start, startedAt),
     awaitingFix: !state.devMode && state.gpsStatus !== 'live'
   };
   state.follow = true;
@@ -5859,6 +5950,7 @@ function confirmStop() {
   const shift = state.active;
   if (!shift) return;
   shift.end = new Date();
+  delete shift.odometerFilter;
   state.shifts.unshift(shift);
   state.active = null;
   state.islandExpanded = false;
@@ -6558,6 +6650,8 @@ document.addEventListener('input', event => {
   if (event.target.classList.contains('restaurant-input')) {
     const id = event.target.dataset.eventId;
     const value = event.target.value;
+    // Mirror the app: the debounced save updates the model but keeps the raw
+    // draft in the input until focus loss / Enter (#50).
     clearTimeout(restaurantCommitTimers.get(id));
     restaurantCommitTimers.set(id, setTimeout(() => setEventRestaurant(id, value), 700));
   }
@@ -6599,12 +6693,15 @@ document.addEventListener('focusout', event => {
 
 document.addEventListener('change', event => {
   if (event.target.classList.contains('restaurant-input')) {
-    const id = event.target.dataset.eventId;
-    clearTimeout(restaurantCommitTimers.get(id));
-    setEventRestaurant(id, event.target.value);
-    renderHistory();
-    if (state.active) renderPins();
+    finishRestaurantEditing(event.target);
   }
+});
+
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Enter') return;
+  if (!event.target.classList || !event.target.classList.contains('restaurant-input')) return;
+  event.preventDefault();
+  event.target.blur();
 });
 
 /* ---------- tick + fit ---------- */

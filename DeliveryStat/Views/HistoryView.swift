@@ -278,6 +278,7 @@ struct ShiftDetailView: View {
     @State private var payoutText = ""
     @State private var payoutCommitTask: Task<Void, Never>?
     @FocusState private var payoutFocused: Bool
+    @FocusState private var focusedRestaurantEventID: UUID?
     @State private var focusedEventID: UUID?
     @State private var focusNonce = 0
     @State private var eventAddresses: [UUID: String] = [:]
@@ -393,10 +394,14 @@ struct ShiftDetailView: View {
             commitPayout()
             payoutText = Payout.format(current.payout)
         }
+        .onChange(of: focusedRestaurantEventID) { previous, newValue in
+            guard let previous, previous != newValue else { return }
+            finishRestaurantEditing(for: previous)
+        }
         .onDisappear {
             commitPayout()
             for eventID in Array(restaurantDrafts.keys) {
-                commitRestaurant(for: eventID)
+                finishRestaurantEditing(for: eventID)
             }
         }
         .task(id: addressTaskKey) {
@@ -434,22 +439,32 @@ struct ShiftDetailView: View {
         restaurantCommitTasks[eventID] = Task {
             try? await Task.sleep(nanoseconds: 700_000_000)
             if Task.isCancelled { return }
-            commitRestaurant(for: eventID)
+            persistRestaurantDraft(for: eventID)
         }
     }
 
+    /// Saves the current draft to the model while the field stays in edit mode.
+    /// The draft is kept on purpose: dropping it after the debounce would
+    /// replace the text with the trimmed model value and swallow the space
+    /// between two words (#50).
     @MainActor
-    private func commitRestaurant(for eventID: UUID) {
+    private func persistRestaurantDraft(for eventID: UUID) {
         restaurantCommitTasks[eventID]?.cancel()
         restaurantCommitTasks[eventID] = nil
 
         guard let draft = restaurantDrafts[eventID] else { return }
-        restaurantDrafts[eventID] = nil
-
-        let stored = current.events.first { $0.id == eventID }?.restaurant
+        let stored = current.events.first { $0.id == eventID }?.restaurantName
         let value = ShiftEngine.normalizedRestaurant(draft)
-        guard value != stored else { return }
+        guard value != ShiftEngine.normalizedRestaurant(stored) else { return }
         appState.setEventRestaurant(value, eventID: eventID)
+    }
+
+    /// Ends editing: saves the draft trimmed, then drops it so the field shows
+    /// the stored value from now on. Trimming only happens at this point.
+    @MainActor
+    private func finishRestaurantEditing(for eventID: UUID) {
+        persistRestaurantDraft(for: eventID)
+        restaurantDrafts[eventID] = nil
     }
 
     /// Re-resolves addresses whenever an event is added, removed, moved or
@@ -679,7 +694,11 @@ struct ShiftDetailView: View {
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
                     .submitLabel(.done)
-                    .onSubmit { commitRestaurant(for: event.id) }
+                    .focused($focusedRestaurantEventID, equals: event.id)
+                    .onSubmit {
+                        finishRestaurantEditing(for: event.id)
+                        focusedRestaurantEventID = nil
+                    }
                     .accessibilityLabel(event.kind.placeFieldTitle)
 
                 if event.restaurant != nil {
