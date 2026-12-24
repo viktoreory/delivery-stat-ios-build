@@ -716,9 +716,17 @@ enum SharedStateMerge {
                 if shift.syncTimestamp > existing.syncTimestamp {
                     closedByID[shift.id] = shift
                 }
-            } else if memory.activeShift?.id == shift.id {
+            } else if let active = memory.activeShift, active.id == shift.id {
                 // A Live Activity action closed the active shift while the app was open.
-                closedByID[shift.id] = shift
+                // The stored metadata has no route points, so keep the points and
+                // events collected in memory instead of dropping them (#47).
+                var closed = mergeActive(
+                    shift,
+                    active,
+                    locallyDeletedEventIDs: locallyDeletedEventIDs
+                )
+                closed.odometerFilter = nil
+                closedByID[shift.id] = closed
                 result.activeShift = nil
             } else if stored.changeToken > memory.changeToken {
                 // The other process wrote after our last save.

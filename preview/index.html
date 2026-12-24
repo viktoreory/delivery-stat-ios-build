@@ -3225,6 +3225,26 @@ const state = {
   diagnosticsMessage: null
 };
 
+// Route points live apart from shift metadata, mirroring the native store's
+// separate route files (#46, #47). `state.shifts` and `state.active` only hold
+// the small metadata needed by the history list and the Live Activity card.
+const routeStore = new Map();
+
+function ensureRouteEntry(shift, fallbackTimeMs = Date.now()) {
+  if (!shift) return { track: [], trackTimes: [], jumpFlags: [] };
+  let route = routeStore.get(shift.id);
+  if (!route) {
+    route = { track: [], trackTimes: [], jumpFlags: [] };
+    routeStore.set(shift.id, route);
+  }
+  if (!Array.isArray(route.track)) route.track = [];
+  if (!Array.isArray(route.trackTimes)) route.trackTimes = [];
+  if (!Array.isArray(route.jumpFlags)) route.jumpFlags = [];
+  while (route.trackTimes.length < route.track.length) route.trackTimes.push(fallbackTimeMs);
+  while (route.jumpFlags.length < route.track.length) route.jumpFlags.push(false);
+  return route;
+}
+
 function currentPosition() {
   if (state.devMode && state.devPos) {
     return { lat: state.devPos[0], lng: state.devPos[1], accuracy: null, source: 'dev' };
@@ -3240,14 +3260,21 @@ function currentCoord() {
 function trackForShift(shift) {
   if (!shift) return [];
   if (shift.manual) return [];
-  if (Array.isArray(shift.track) && shift.track.length) return shift.track;
+  const route = routeStore.get(shift.id);
+  if (route && Array.isArray(route.track) && route.track.length) return route.track;
   return traveledCoords(shift.distanceMeters);
+}
+
+function jumpFlagsForShift(shift) {
+  const route = shift && routeStore.get(shift.id);
+  return route && Array.isArray(route.jumpFlags) ? route.jumpFlags : [];
 }
 
 function startCoordForShift(shift) {
   if (!shift) return null;
   if (shift.manual) return null;
-  return shift.startCoord || (Array.isArray(shift.track) && shift.track[0]) || ROUTE[0];
+  const route = routeStore.get(shift.id);
+  return shift.startCoord || (route && Array.isArray(route.track) && route.track[0]) || ROUTE[0];
 }
 
 function makeShift(daysAgo, h, m, durMin, distanceKm, drops, payout) {
@@ -3284,14 +3311,20 @@ function makeShift(daysAgo, h, m, durMin, distanceKm, drops, payout) {
 
   events.sort((a, b) => a.time - b.time);
 
+  const id = uid();
+  routeStore.set(id, {
+    track,
+    trackTimes: new Array(track.length).fill(start.getTime()),
+    jumpFlags: new Array(track.length).fill(false)
+  });
+
   return {
-    id: uid(),
+    id,
     start,
     end,
     distanceMeters: distanceKm * 1000,
     payout: payout ?? null,
     startCoord: ROUTE[0],
-    track,
     events
   };
 }
@@ -4090,9 +4123,7 @@ function renderRoute() {
   if (!source || !jumpSource) return;
 
   const track = state.active ? trackForShift(state.active) : [];
-  const jumpFlags = state.active && Array.isArray(state.active.jumpFlags)
-    ? state.active.jumpFlags
-    : [];
+  const jumpFlags = state.active ? jumpFlagsForShift(state.active) : [];
   const { runs, gaps } = splitTrack(track, jumpFlags);
 
   const jumpFeatures = gaps.map(([a, b]) => {
@@ -4235,17 +4266,14 @@ function applyDevPosition(coord, countsDistance, isJump = false) {
   state.follow = true;
 
   if (state.active) {
-    const track = Array.isArray(state.active.track) ? state.active.track : (state.active.track = []);
-    const trackTimes = Array.isArray(state.active.trackTimes)
-      ? state.active.trackTimes
-      : (state.active.trackTimes = new Array(track.length).fill(Date.now()));
-    const jumpFlags = Array.isArray(state.active.jumpFlags)
-      ? state.active.jumpFlags
-      : (state.active.jumpFlags = new Array(track.length).fill(false));
+    const now = Date.now();
+    const route = ensureRouteEntry(state.active, now);
+    const track = route.track;
+    const trackTimes = route.trackTimes;
+    const jumpFlags = route.jumpFlags;
 
     if (!state.active.startCoord) state.active.startCoord = state.devPos;
 
-    const now = Date.now();
     if (countsDistance && track.length) {
       const moved = haversine(track[track.length - 1], state.devPos);
       if (moved >= 0.5) state.active.distanceMeters += moved;
@@ -4470,7 +4498,7 @@ function renderDetailRoute(shiftId) {
   if (!source || !jumpSource) return;
 
   const track = trackForShift(shift);
-  const jumpFlags = Array.isArray(shift.jumpFlags) ? shift.jumpFlags : [];
+  const jumpFlags = jumpFlagsForShift(shift);
   const { runs, gaps } = splitTrack(track, jumpFlags);
 
   const jumpFeatures = gaps.map(([a, b]) => {
@@ -4621,6 +4649,9 @@ function focusDetailEvent(id) {
 function renderHistory() {
   const list = $('#historyList');
   if (!list) return;
+
+  // History reads only shift metadata; route points stay in `routeStore` and
+  // are loaded by the detail map / live map only (#47).
 
   $$('#historyFilters .chip').forEach(chip => {
     chip.classList.toggle('active', chip.dataset.filter === state.filter);
@@ -5447,8 +5478,6 @@ function saveManualShiftEditor() {
     manualDropCount: drops > 0 ? drops : null,
     manual: true,
     startCoord: null,
-    track: [],
-    jumpFlags: [],
     events: []
   };
 
@@ -5501,15 +5530,10 @@ function makeOdometerFilter(coord, timeMs) {
 }
 
 function appendTrackPoint(active, coord, timeMs) {
-  const track = Array.isArray(active.track) ? active.track : (active.track = []);
-  const trackTimes = Array.isArray(active.trackTimes)
-    ? active.trackTimes
-    : (active.trackTimes = []);
-  while (trackTimes.length < track.length) trackTimes.push(timeMs);
-  const jumpFlags = Array.isArray(active.jumpFlags)
-    ? active.jumpFlags
-    : (active.jumpFlags = new Array(track.length).fill(false));
-  while (jumpFlags.length < track.length) jumpFlags.push(false);
+  const route = ensureRouteEntry(active, timeMs);
+  const track = route.track;
+  const trackTimes = route.trackTimes;
+  const jumpFlags = route.jumpFlags;
 
   const point = [coord[0], coord[1]];
   if (!active.startCoord) active.startCoord = point;
@@ -5594,9 +5618,10 @@ function handlePosition(position) {
 
     if (state.active.awaitingFix && state.active.distanceMeters === 0) {
       state.active.startCoord = [coord[0], coord[1]];
-      state.active.track = [[coord[0], coord[1]]];
-      state.active.trackTimes = [now];
-      state.active.jumpFlags = [false];
+      const route = ensureRouteEntry(state.active, now);
+      route.track = [[coord[0], coord[1]]];
+      route.trackTimes = [now];
+      route.jumpFlags = [false];
       state.active.odometerFilter = makeOdometerFilter(coord, now);
       state.active.awaitingFix = false;
       renderPins();
@@ -5681,7 +5706,10 @@ async function autoNameEvent(eventID, coord) {
   const saved = document.querySelector(`.event-saved[data-saved-id="${eventID}"]`);
   if (saved) saved.classList.remove('hidden');
 
-  renderHistory();
+  // The name arrived asynchronously; refresh the card/status without blocking
+  // the original action, and only re-render the history list when visible.
+  renderStatus();
+  if (state.tab === 'history') renderHistory();
 }
 
 function setEventRestaurant(eventID, value) {
@@ -5863,17 +5891,20 @@ function setTab(tab) {
 function startShift() {
   const start = currentCoord();
   const startedAt = Date.now();
+  const id = uid();
+  routeStore.set(id, {
+    track: [[start[0], start[1]]],
+    trackTimes: [startedAt],
+    jumpFlags: [false]
+  });
   state.active = {
-    id: uid(),
+    id,
     start: new Date(startedAt),
     end: null,
     distanceMeters: 0,
     events: [],
     payout: null,
     startCoord: [start[0], start[1]],
-    track: [[start[0], start[1]]],
-    trackTimes: [startedAt],
-    jumpFlags: [false],
     odometerFilter: makeOdometerFilter(start, startedAt),
     awaitingFix: !state.devMode && state.gpsStatus !== 'live'
   };
@@ -5887,7 +5918,7 @@ function startShift() {
   showToast('Műszak elindítva');
 }
 
-function addEvent(kind) {
+function addEvent(kind, options = {}) {
   if (!state.active) {
     showToast('Először indíts műszakot');
     return;
@@ -5901,15 +5932,29 @@ function addEvent(kind) {
   const coord = currentCoord();
   const event = { id: uid(), kind, lat: coord[0], lng: coord[1], restaurant: null, time: new Date() };
   state.active.events.push(event);
+  // Address lookup stays asynchronous and never delays the card/status update.
   autoNameEvent(event.id, coord);
   haptic();
+
+  // The Live Activity buttons update the card first; the heavier route,
+  // history, statistics and settings renders are deferred to the next frame
+  // (#46), just like the native metadata-only intent path.
   renderStatus();
   renderAction();
   renderPins();
-  renderRoute();
-  renderHistory();
-  renderStats();
-  renderSettings();
+  if (options.fromIsland) {
+    requestAnimationFrame(() => {
+      renderRoute();
+      renderHistory();
+      renderStats();
+      renderSettings();
+    });
+  } else {
+    renderRoute();
+    renderHistory();
+    renderStats();
+    renderSettings();
+  }
   showToast(kind === 'pickup' ? 'Felvétel rögzítve' : 'Leadás rögzítve');
 }
 
@@ -5946,7 +5991,7 @@ function undoLastEvent() {
   showToast(removed.kind === 'pickup' ? 'Felvétel visszavonva' : 'Leadás visszavonva');
 }
 
-function confirmStop() {
+function confirmStop(fromIsland = false) {
   const shift = state.active;
   if (!shift) return;
   shift.end = new Date();
@@ -5955,13 +6000,31 @@ function confirmStop() {
   state.active = null;
   state.islandExpanded = false;
   haptic();
-  renderAll();
+
+  if (fromIsland) {
+    // Clear the card/controls immediately and defer the heavier panels (#46).
+    renderStatus();
+    renderAction();
+    renderPins();
+    requestAnimationFrame(() => {
+      renderRoute();
+      renderUserDot();
+      renderDevPanel();
+      renderHistory();
+      renderStats();
+      renderSettings();
+      renderMockAuth();
+    });
+  } else {
+    renderAll();
+  }
   showToast(earnings(shift) ? `Műszak lezárva · ${money(earnings(shift))}` : 'Műszak lezárva · bevétel megadható az előzményekben');
 }
 
 function confirmDelete() {
   if (!state.selectedId) return;
   if (state.active && state.active.id === state.selectedId) state.active = null;
+  routeStore.delete(state.selectedId);
   state.shifts = state.shifts.filter(s => s.id !== state.selectedId);
   $('#deleteDialog').classList.remove('show');
   closeDetail();
@@ -5972,6 +6035,7 @@ function confirmDelete() {
 function confirmReset() {
   state.active = null;
   state.shifts = [];
+  routeStore.clear();
   $('#resetDialog').classList.remove('show');
   renderAll();
   showToast('Minden műszak törölve');
@@ -6470,10 +6534,10 @@ document.addEventListener('click', event => {
     case 'confirmStop': confirmStop(); break;
     case 'stopFromIsland':
       state.islandExpanded = false;
-      confirmStop();
+      confirmStop(true);
       break;
-    case 'pickup': addEvent('pickup'); break;
-    case 'dropoff': addEvent('dropoff'); break;
+    case 'pickup': addEvent('pickup', { fromIsland: !!button.closest('#island') }); break;
+    case 'dropoff': addEvent('dropoff', { fromIsland: !!button.closest('#island') }); break;
     case 'undoEvent': undoLastEvent(); break;
     case 'editEvent': openEventEditor(button.dataset.eventId); break;
     case 'editShiftTime': openShiftTimeEditor(); break;

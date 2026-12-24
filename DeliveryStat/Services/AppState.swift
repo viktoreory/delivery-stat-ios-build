@@ -106,6 +106,9 @@ final class AppState: NSObject, ObservableObject {
     /// the store token directly with the memory token made every local save
     /// look like a foreign (Live Activity) change and triggered a merge (#45).
     private var lastObservedStoreToken = 0
+    /// Guards background store reads against an older reload overwriting a
+    /// newer one (#47).
+    private var storeReloadGeneration = 0
     /// The Live Activity of the running shift (nil outside a shift).
     private var liveActivity: Activity<ShiftActivityAttributes>?
     /// GPS fixes arrive every second; the card is refreshed at most this often.
@@ -115,9 +118,9 @@ final class AppState: NSObject, ObservableObject {
         var loadFailed = false
         let loadedState: SharedState
 
-        switch SharedStore.loadResult() {
+        switch SharedStore.loadMetadataResult() {
         case .success(let stored):
-            loadedState = stored ?? SharedState()
+            loadedState = Self.withActiveRouteLoaded(stored ?? SharedState())
         case .failure(let error):
             // The retries inside `loadResult()` already failed. Keep the broken
             // copies instead of overwriting them, then carry on with a fresh
@@ -231,25 +234,32 @@ final class AppState: NSObject, ObservableObject {
     func handleScenePhase(_ phase: ScenePhase) {
         switch phase {
         case .active:
-            reloadFromStore()
-            if isDevMode {
-                manager.stopUpdatingLocation()
-            } else if state.activeShift != nil, isAuthorized {
-                startTracking()
-            } else {
-                manager.stopUpdatingLocation()
-            }
-            if LiveActivitySupport.isAvailable {
-                if state.activeShift != nil {
-                    startLiveActivityIfNeeded()
-                }
-            } else {
-                endUnsupportedLiveActivitiesIfNeeded()
+            // The metadata read/merge runs off the main thread; when the store
+            // token did not change there is no decode at all (#47).
+            reloadFromStoreInBackground { [weak self] in
+                self?.handleActiveScene()
             }
         case .inactive, .background:
             persist(force: true)
         @unknown default:
             break
+        }
+    }
+
+    private func handleActiveScene() {
+        if isDevMode {
+            manager.stopUpdatingLocation()
+        } else if state.activeShift != nil, isAuthorized {
+            startTracking()
+        } else {
+            manager.stopUpdatingLocation()
+        }
+        if LiveActivitySupport.isAvailable {
+            if state.activeShift != nil {
+                startLiveActivityIfNeeded()
+            }
+        } else {
+            endUnsupportedLiveActivitiesIfNeeded()
         }
     }
 
@@ -855,16 +865,18 @@ final class AppState: NSObject, ObservableObject {
         // before writing - for structural saves too, otherwise a `force` save
         // silently drops them. A token that only differs because of our own
         // local mutation must not trigger a merge: the store still holds the
-        // pre-undo copy of the active shift (#45).
+        // pre-undo copy of the active shift (#45). The metadata load skips the
+        // route files (#46, #47); the active shift keeps its points in memory.
         if SharedStore.currentChangeToken() != lastObservedStoreToken,
-           case .success(let loaded) = SharedStore.loadResult(),
+           case .success(let loaded) = SharedStore.loadMetadataResult(),
            let stored = loaded {
-            state = SharedStateMerge.merge(
+            let merged = SharedStateMerge.merge(
                 memory: state,
                 stored: stored,
                 locallyDeletedIDs: locallyDeletedShiftIDs,
                 locallyDeletedEventIDs: locallyDeletedEventIDs
             )
+            state = Self.withActiveRouteLoaded(merged)
             lastObservedStoreToken = stored.changeToken
         }
 
@@ -883,44 +895,142 @@ final class AppState: NSObject, ObservableObject {
             locallyDeletedShiftIDs.removeAll()
             locallyDeletedEventIDs.removeAll()
             lastObservedStoreToken = state.changeToken
+            // Closed routes now live in their own files; keeping them out of
+            // the metadata array keeps the history list light (#47).
+            stripClosedRoutePointsFromMemory()
         } else {
             NSLog("[AppState] save failed")
         }
     }
 
-    /// Re-reads the store after the Live Activity (or another process) changed it.
-    /// Route points collected in memory are merged back into the same shift.
-    /// A failed read never replaces the in-memory state.
+    private func stripClosedRoutePointsFromMemory() {
+        for index in state.shifts.indices where !state.shifts[index].points.isEmpty {
+            state.shifts[index].points = []
+        }
+        for index in state.quarantinedShifts.indices where !state.quarantinedShifts[index].points.isEmpty {
+            state.quarantinedShifts[index].points = []
+        }
+    }
+
+    /// Re-reads the metadata store after the Live Activity (or another process)
+    /// changed it. Route points collected in memory are merged back into the
+    /// same shift. A failed read never replaces the in-memory state.
+    ///
+    /// The cheap change-token check runs first: when nothing changed the store
+    /// is not decoded at all (#47). Closed routes stay in their own files and
+    /// are loaded only by the shift detail view.
     func reloadFromStore() {
-        let stored: SharedState
-        switch SharedStore.loadResult() {
-        case .success(let loaded):
-            guard let loaded else { return }
-            stored = loaded
-            // A previous read failure is no longer relevant.
-            stateLoadError = nil
-            lastObservedStoreToken = stored.changeToken
-        case .failure(let error):
-            // Do not switch the whole session to read-only here: the store is
-            // often only locked for a moment by another process. The memory state is
-            // kept, `persist` keeps writing, and the next successful read heals
-            // this warning.
-            NSLog("[AppState] reload failed: \(error.localizedDescription)")
-            stateLoadError = "A mentett állapot most nem olvasható. A munkamenet adatai a memóriában megvannak, a mentés továbbra is működik."
+        guard shouldReloadFromStore() else { return }
+        storeReloadGeneration += 1
+        applyReloadResult(SharedStore.loadMetadataResult())
+    }
+
+    private func shouldReloadFromStore() -> Bool {
+        stateLoadError != nil || SharedStore.currentChangeToken() != lastObservedStoreToken
+    }
+
+    /// Background variant used on foreground entry (#47): only the small
+    /// metadata file is read off the main thread; the merge is applied on the
+    /// main thread once the result is ready.
+    private func reloadFromStoreInBackground(completion: @escaping () -> Void) {
+        guard shouldReloadFromStore() else {
+            completion()
             return
         }
 
-        let previousClosed = Dictionary(
-            state.shifts.map { ($0.id, $0.syncTimestamp) },
-            uniquingKeysWith: { _, newest in newest }
-        )
+        storeReloadGeneration += 1
+        let generation = storeReloadGeneration
+        let memory = state
+        let deletedShifts = locallyDeletedShiftIDs
+        let deletedEvents = locallyDeletedEventIDs
 
-        state = SharedStateMerge.merge(
-            memory: state,
-            stored: stored,
-            locallyDeletedIDs: locallyDeletedShiftIDs,
-            locallyDeletedEventIDs: locallyDeletedEventIDs
-        )
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = SharedStore.loadMetadataResult()
+            switch result {
+            case .failure(let error):
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    if self.storeReloadGeneration == generation {
+                        self.applyReloadFailure(error)
+                    }
+                    completion()
+                }
+
+            case .success(let loaded):
+                guard let stored = loaded else {
+                    DispatchQueue.main.async { completion() }
+                    return
+                }
+
+                let previousClosed = Dictionary(
+                    memory.shifts.map { ($0.id, $0.syncTimestamp) },
+                    uniquingKeysWith: { _, newest in newest }
+                )
+                let merged = Self.withActiveRouteLoaded(
+                    SharedStateMerge.merge(
+                        memory: memory,
+                        stored: stored,
+                        locallyDeletedIDs: deletedShifts,
+                        locallyDeletedEventIDs: deletedEvents
+                    )
+                )
+
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    if self.storeReloadGeneration == generation {
+                        self.applyReloadedState(
+                            stored: stored,
+                            merged: merged,
+                            previousClosed: previousClosed
+                        )
+                    }
+                    completion()
+                }
+            }
+        }
+    }
+
+    private func applyReloadResult(_ result: Result<SharedState?, Error>) {
+        switch result {
+        case .success(let loaded):
+            guard let loaded else { return }
+            let previousClosed = Dictionary(
+                state.shifts.map { ($0.id, $0.syncTimestamp) },
+                uniquingKeysWith: { _, newest in newest }
+            )
+            let merged = Self.withActiveRouteLoaded(
+                SharedStateMerge.merge(
+                    memory: state,
+                    stored: loaded,
+                    locallyDeletedIDs: locallyDeletedShiftIDs,
+                    locallyDeletedEventIDs: locallyDeletedEventIDs
+                )
+            )
+            applyReloadedState(stored: loaded, merged: merged, previousClosed: previousClosed)
+
+        case .failure(let error):
+            applyReloadFailure(error)
+        }
+    }
+
+    private func applyReloadFailure(_ error: Error) {
+        // Do not switch the whole session to read-only here: the store is
+        // often only locked for a moment by another process. The memory state is
+        // kept, `persist` keeps writing, and the next successful read heals
+        // this warning.
+        NSLog("[AppState] reload failed: \(error.localizedDescription)")
+        stateLoadError = "A mentett állapot most nem olvasható. A munkamenet adatai a memóriában megvannak, a mentés továbbra is működik."
+    }
+
+    private func applyReloadedState(
+        stored: SharedState,
+        merged: SharedState,
+        previousClosed: [UUID: Date]
+    ) {
+        // A previous read failure is no longer relevant.
+        stateLoadError = nil
+        lastObservedStoreToken = stored.changeToken
+        state = merged
 
         // Closed shifts created or edited by a Live Activity action must join the sync
         // queue. The combined callback marks the row dirty and starts a sync.
@@ -945,6 +1055,16 @@ final class AppState: NSObject, ObservableObject {
 
         for shift in remoteShifts where shift.id != activeID {
             if let index = kept.firstIndex(where: { $0.id == shift.id }) {
+                let existing = kept[index]
+                // Route points are stored in separate files and may not be in
+                // memory: compare metadata only. An unchanged pull must not
+                // rewrite the store on each foreground entry (#36, #47).
+                if existing.withoutRoutePoints() == shift.withoutRoutePoints() {
+                    if !shift.points.isEmpty, !SharedStore.routeExists(for: shift.id) {
+                        SharedStore.saveRoute(shift.points, for: shift.id)
+                    }
+                    continue
+                }
                 kept[index] = shift
             } else {
                 kept.append(shift)
@@ -956,11 +1076,26 @@ final class AppState: NSObject, ObservableObject {
         // A pull re-returns every row (`gte since`), so an unchanged result is
         // the normal case. Bumping the token and forcing a save here would
         // rewrite the store on each foreground entry (#36).
-        guard merged != state.shifts else { return }
+        guard merged.map({ $0.withoutRoutePoints() })
+            != state.shifts.map({ $0.withoutRoutePoints() }) else {
+            return
+        }
 
         state.shifts = merged
         state.changeToken += 1
         persist(force: true)
+    }
+
+    /// Makes sure the running shift has its route points in memory for
+    /// tracking. Closed shift routes are loaded lazily by the detail view (#47).
+    private static func withActiveRouteLoaded(_ state: SharedState) -> SharedState {
+        guard var active = state.activeShift, active.points.isEmpty else { return state }
+        let points = SharedStore.loadRoute(for: active.id)
+        guard !points.isEmpty else { return state }
+        active.points = points
+        var copy = state
+        copy.activeShift = active
+        return copy
     }
 
     // MARK: Location handling
