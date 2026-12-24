@@ -1272,47 +1272,6 @@
 
   .toast.dev { bottom: 470px; }
 
-  .dev-password-dialog {
-    text-align: left;
-    padding: 18px;
-  }
-  .pw-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
-  .pw-icon {
-    width: 36px;
-    height: 36px;
-    border-radius: 11px;
-    display: grid;
-    place-items: center;
-    color: var(--amber);
-    background: rgba(240, 180, 74, 0.14);
-    flex: none;
-  }
-  .pw-icon .ic { width: 16px; height: 16px; }
-  .pw-main { flex: 1; min-width: 0; }
-  .pw-main b { display: block; font-size: 17px; font-weight: 700; }
-  .pw-main small { display: block; margin-top: 2px; font-size: 11px; color: var(--text-3); }
-  .dev-password-input {
-    width: 100%;
-    padding: 12px 14px;
-    border-radius: 14px;
-    border: 1px solid var(--border);
-    background: rgba(17, 19, 16, 0.6);
-    color: var(--text);
-    font: inherit;
-    font-size: 15px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    outline: none;
-  }
-  .dev-password-input:focus { border-color: rgba(240, 180, 74, 0.7); }
-  .dev-password-input.invalid { border-color: rgba(228, 120, 103, 0.75); }
-  .dialog-error {
-    margin-top: 8px;
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--danger);
-  }
-  .dev-password-dialog .dialog-actions { margin-top: 14px; }
   .dialog-actions button.primary {
     color: var(--amber);
     background: rgba(240, 180, 74, 0.16);
@@ -3008,24 +2967,6 @@
           </div>
         </div>
 
-        <div class="dialog-backdrop" id="devPasswordDialog">
-          <div class="dialog dev-password-dialog">
-            <div class="pw-head">
-              <div class="pw-icon"><svg class="ic"><use href="#i-wrench"/></svg></div>
-              <div class="pw-main">
-                <b>Developer Mode</b>
-                <small>Enter the test-phase password</small>
-              </div>
-            </div>
-            <input class="dev-password-input" id="devPasswordInput" type="password" placeholder="Password"
-                   autocomplete="off" spellcheck="false" aria-label="DevMode password" />
-            <div class="dialog-error hidden" id="devPasswordError">Incorrect password</div>
-            <div class="dialog-actions">
-              <button data-action="closeDevPassword">Cancel</button>
-              <button class="primary" data-action="submitDevPassword">Unlock</button>
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   </div>
@@ -3197,7 +3138,6 @@ const GPS_SMOOTHING_TIME_CONSTANT = 5; // seconds
 const GPS_MIN_SMOOTHING_ALPHA = 0.2;
 const GPS_MIN_ANCHOR_DISTANCE = 15; // metres
 const GPS_MIN_COUNTING_SPEED = 2; // m/s (~7.2 km/h): walking pace is not driving distance
-const DEV_PASSWORD = 'Victorka12!';
 
 const state = {
   haptics: true,
@@ -4408,41 +4348,6 @@ function quitDevMode() {
       duration: 450
     });
   }
-}
-
-function openDevPassword() {
-  const dialog = $('#devPasswordDialog');
-  const input = $('#devPasswordInput');
-  const error = $('#devPasswordError');
-  if (!dialog || !input) return;
-
-  input.value = '';
-  input.classList.remove('invalid');
-  error?.classList.add('hidden');
-  dialog.classList.add('show');
-
-  setTimeout(() => input.focus(), 80);
-}
-
-function closeDevPassword() {
-  $('#devPasswordDialog')?.classList.remove('show');
-}
-
-function submitDevPassword() {
-  const input = $('#devPasswordInput');
-  const error = $('#devPasswordError');
-  if (!input) return;
-
-  if (input.value === DEV_PASSWORD) {
-    closeDevPassword();
-    enableDevMode();
-    return;
-  }
-
-  input.value = '';
-  input.classList.add('invalid');
-  error?.classList.remove('hidden');
-  input.focus();
 }
 
 /* ---------- map controls ---------- */
@@ -6558,9 +6463,7 @@ document.addEventListener('click', event => {
     case 'confirmTeleport': confirmTeleport(); break;
     case 'cancelTeleport': cancelTeleport(); break;
     case 'quitDevMode': quitDevMode(); break;
-    case 'openDevMode': openDevPassword(); break;
-    case 'closeDevPassword': closeDevPassword(); break;
-    case 'submitDevPassword': submitDevPassword(); break;
+    case 'openDevMode': enableDevMode(); break;
     case 'focusEvent': focusDetailEvent(button.dataset.eventId); break;
     case 'permission': showToast('Rendszerbeállítások az előnézetben nem elérhetők'); break;
     case 'filter':
@@ -6687,19 +6590,6 @@ $('#island').addEventListener('click', event => {
   if (event.target.closest('[data-action]')) return;
   state.islandExpanded = !state.islandExpanded;
   renderIsland();
-});
-
-$('#devPasswordDialog').addEventListener('click', event => {
-  if (event.target.id === 'devPasswordDialog') closeDevPassword();
-});
-
-$('#devPasswordInput').addEventListener('keydown', event => {
-  if (event.key === 'Enter') submitDevPassword();
-});
-
-$('#devPasswordInput').addEventListener('input', event => {
-  event.currentTarget.classList.remove('invalid');
-  $('#devPasswordError')?.classList.add('hidden');
 });
 
 /* Both text fields commit after a short pause instead of on every keystroke,

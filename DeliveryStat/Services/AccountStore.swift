@@ -93,6 +93,31 @@ enum AuthValidator {
     }
 }
 
+// MARK: - DevMode policy
+
+/// Client-side access rule for Developer Mode. Kept Foundation-only so it can
+/// be unit-tested. The real protection is the tester account credentials: only
+/// a signed-in user with `app_metadata.dev_mode == true` is eligible.
+enum DevModePolicy {
+    static let appMetadataKey = "dev_mode"
+
+    /// Only a signed-in tester account is eligible. Guests never are.
+    static func isEligible(userID: UUID?, isTester: Bool) -> Bool {
+        userID != nil && isTester
+    }
+
+    /// After a restart or session change, only restore the enabled state when
+    /// the same user returned and is still eligible.
+    static func shouldRestoreEnabled(
+        currentUserID: UUID?,
+        eligible: Bool,
+        enabledForUserID: UUID?
+    ) -> Bool {
+        guard eligible, let currentUserID, let enabledForUserID else { return false }
+        return currentUserID == enabledForUserID
+    }
+}
+
 // MARK: - Account errors
 
 enum AccountError: LocalizedError {
@@ -162,6 +187,12 @@ final class AccountStore: ObservableObject {
 
     var isSignedIn: Bool { session != nil }
 
+    /// True only when the signed-in user's `app_metadata.dev_mode` is the
+    /// literal JSON boolean `true`. Guests and all other accounts are false.
+    var isDevModeTester: Bool {
+        session?.user.appMetadata[DevModePolicy.appMetadataKey]?.boolValue == true
+    }
+
     var email: String? { session?.user.email }
 
     var providerName: String {
@@ -196,6 +227,12 @@ final class AccountStore: ObservableObject {
             let valid = try await client.auth.session
             sessionExpired = false
             apply(valid)
+
+            // One refresh at launch so an app_metadata change made on the
+            // Dashboard (dev_mode tester flag) is effective on the next launch.
+            if let refreshed = try? await client.auth.refreshSession() {
+                apply(refreshed)
+            }
         } catch {
             // Offline launch must not sign the user out when a stored session
             // still exists. A revoked or expired refresh token, however, is an

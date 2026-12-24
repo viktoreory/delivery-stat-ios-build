@@ -5,13 +5,11 @@
 > hibák következnek. Minden tételnél külön javítási javaslat szerepel.
 >
 > **Állapot (2026-12-24):**
-> - **Javítva:** #1–#16, #18–#50. Ahol a tételnél
+> - **Javítva:** #1–#50. Ahol a tételnél
 >   `**Állapot:** javítva (dátum)` és `**Javítás:**` blokk szerepel, ott a
 >   javítás meg is történt (a CI `xcodebuild test` futtatja a hozzá tartozó
 >   teszteket). A #1–#21 tételeknél a részletes állapot a lenti
 >   „Javítások állapota (2026-12-15)” táblázatban van.
-> - **Részben:** #17 – a DevMode terméktulajdonosi döntésre Release-ben is
->   elérhető, jelszóval védve (lásd a tétel 2026-12-16-i megjegyzését).
 > - **Nyitva:** #51 – a 2026-12-20-i **éles használat** hibái a fájl végén,
 >   az „Éles használat” szakaszban.
 >
@@ -400,12 +398,12 @@ jelenik meg a felhasználónak.
 **Súlyosság:** magas (biztonság / App Store)
 **Hely:** `Services/AppState.swift` – `DevControl`
 (11–18. sor), `unlockDevMode` (299–304. sor)
-**Állapot:** részben javítva (tudatos eltérés – lásd a megjegyzést)
+**Állapot:** javítva (2026-12-24)
 
-**Ok:** a `Victorka12!` jelszó a forráskódban, ezáltal a kész binárisban van; a
-DevMode bárki számára elérhető, szimulált GPS-t, teleportot és hamis
-rendelésrögzítést tesz lehetővé, és a `UserDefaults`-ban tartósan bekapcsolva
-marad. Éles/App Store buildben ez nem maradhat.
+**Ok:** a régi DevMode-jelszó a forráskódban, ezáltal a kész binárisban volt; a
+DevMode bárki számára elérhető volt, szimulált GPS-t, teleportot és hamis
+rendelésrögzítést tett lehetővé, és a `UserDefaults`-ban tartósan bekapcsolva
+maradt. Éles/App Store buildben ez nem maradhatott.
 
 **Megjegyzés (2026-12-16):** terméktulajdonosi döntésre a Developer Mode az
 éles (Release) buildben is elérhető, hogy a sideloadolt appban ugyanaz a
@@ -414,11 +412,54 @@ elkülönítés, teleport kihagyása a távolságstatisztikából). A hozzáfér
 kötött; a binárisban csak sózott SHA-256 digest szerepel, nyílt jelszó nem.
 Ez tudatos eltérés a korábbi „csak `#if DEBUG`” javítástól.
 
-**Javítási javaslat:**
+**Megjegyzés (2026-12-24):** a jelszavas védelem kikerült. A DevMode továbbra
+is Release-ben marad, de hozzáférése kizárólag bejelentkezett, Supabase
+`app_metadata.dev_mode == true` flaggel jelölt tester fiókhoz kötött; vendég és
+sima fiók nem látja. A Supabase oldalon nincs séma-/RLS-/migrációs változás, a
+flag beállítása Dashboardról történik (lásd `docs/BACKEND_SETUP.md`).
+
+**Javítás:**
+- `DevModePolicy` (`AccountStore.swift`): csak bejelentkezett tester
+  (`userID != nil && isTester`) eligible; a mentett bekapcsolt állapot csak
+  ugyanazon user visszatérésekor és még érvényes eligibility mellett áll vissza.
+- `AccountStore.isDevModeTester`: kizárólag szó szerinti JSON `true` az
+  `app_metadata.dev_mode` kulcsban (`AnyJSON.boolValue == true`), session nélkül
+  `false`.
+- `AccountStore.restoreSession()` a sikeres `auth.session` után egyszeri
+  `refreshSession()`-t hív, hogy a Dashboardon adott/visszavont flag már a
+  következő indításnál érvényesüljön; hiba esetén a cached session marad.
+- `AppState`: a `DevControl` jelszó-só/digest/passwordMatches és a régi
+  `enabledDefaultsKey` törölve; a legacy `deliveryStat.devMode.enabled` kulcsot
+  az `init` takarításként törli, a DevMode mindig kikapcsolva indul. Új
+  `isDevModeEligible`, `applySessionDevModeAccess(userID:isTester:)`,
+  per-user `enabledForUserID` tárolás (`deliveryStat.devMode.enabledForUserID`),
+  `enableDevMode()`/`quitDevMode()` és csendes aktiváló/deaktiváló helperek.
+  Sign-out / fiókváltás kikapcsol GPS-indítás és engedélykérés nélkül, a tárolt
+  owner megmarad; nem-tester fiók nem örökli; a Dashboardon visszavont flag
+  törli a tárolt ownert, így visszaadás után újra be kell kapcsolni.
+- `DeliveryStatApp`: `syncDevModeAccess()` az `onAppear`-ban, valamint
+  `onChange(of: accountStore.session?.user.id)` és
+  `onChange(of: accountStore.isDevModeTester)` eseményekre.
+- `SettingsView`: a jelszavas `DevModePasswordSheet` és a hozzá tartozó
+  állapot/sheet törölve; a „Developer Mode” gomb csak eligible (bejelentkezett
+  tester), nem aktív állapotban látszik, és közvetlenül `enableDevMode()`-ot hív.
+- Preview (`preview/index.html`): nincs benne valódi auth, ezért a DevMode itt
+  login és jelszó nélkül érhető el; a `#devPasswordDialog`, a `DEV_PASSWORD`
+  konstans, a jelszó-függvények és -listenerek törölve, a gomb közvetlenül
+  `enableDevMode()`-ot hív, a `ds-mock-devmode` localStorage perzisztencia marad.
+- Tesztek: `DevModePolicyTests`, AppState DevMode tesztek a
+  `SharedStoreTests`-ben; a régi jelszó-digest teszt törölve.
+- Maradék kockázat: a gate kliensoldali, a védelmet a tester fiók hitelesítő
+  adatai adják. Supabase-konfiguráció nélküli (csak vendég módú) buildben nincs
+  session, ezért ott DevMode sem érhető el.
+
+**Javítási javaslat (elavult, 2026-12-24):**
 - Csak `#if DEBUG` buildben legyen elérhető a DevMode és a jelszó; Release-ben
   a menüpont se jelenjen meg.
 - Ha release-ben is kell tesztmód, kapjon szerveroldali, egyszer használatos
   kódot, ne fix jelszót a kliensben.
+- *(A fenti javaslatot a 2026-12-24-i, fiókhoz kötött `app_metadata.dev_mode`
+  alapú megoldás váltotta fel; a DevMode Release-ben marad, jelszó nélkül.)*
 
 ---
 
@@ -520,8 +561,8 @@ ezek a fenti 3., 4., 5. és 7. hibák regresszióit is elkapnák.
 
 ## Javítások állapota (2026-12-15)
 
-A fenti tételek javítása megtörtént (a #17 kivételével, amely részben
-javított – lásd a táblázatban). A részletek:
+A fenti tételek javítása megtörtént (a #17 végleges javítása 2026-12-24-én
+készült el – lásd a táblázatot és a 17. tételt). A részletek:
 
 | # | Állapot | Hol |
 |---|---|---|
@@ -541,7 +582,7 @@ javított – lásd a táblázatban). A részletek:
 | 14 | Javítva – zárójel + `contains` a precedenciahiba helyett | `MapView.swift` |
 | 15 | Javítva – `bestDays` a szűrt műszakokból, a grafikon „Utolsó 7 nap" címkével | `StatisticsView.swift` |
 | 16 | Javítva – párhuzamos hívás a futó validációt várja meg, nem ad `nil` tokent | `CaptchaService.swift` |
-| 17 | Részben – Release-ben is él a DevMode, jelszóval védve (sózott SHA-256 digest a binárisban, nincs nyílt jelszó); a kliensoldali jelszó-védelem gyengébb, mint egy szerveroldali egyszer használatos kód | `AppState.swift`, `SettingsView.swift` |
+| 17 | Javítva – DevMode csak bejelentkezett tester fiókkal (`app_metadata.dev_mode == true`), jelszó/digest/salt törölve; `enabledForUserID` per-user tárolás, launch `refreshSession` | `AccountStore.swift`, `AppState.swift`, `DeliveryStatApp.swift`, `SettingsView.swift`, `preview/index.html` |
 | 18 | Javítva – a minta-konfig helyőrzőket tartalmaz | `Config/Secrets.example.xcconfig` |
 | 19 | Nyitva – a Live Activity action pozíció nélkül csendben visszatér | `ShiftActivity.swift`, `ShiftEngine.swift` |
 | 20 | Javítva – hálózati partnerek, fázis-táblázat, hCaptcha bekezdés | `docs/IOS_BUILD_SHIP.md`, `docs/PHASE0_SETUP.md` |
@@ -1788,4 +1829,10 @@ a snapshotot készíti és a completiont alkalmazza; coalescalt ismétlés
 háttérbe lépéshez; natívan és a preview-ban is (ott a nehéz panelek
 következő frame-re halasztott, coalescalt renderelése).
 
-**Nyitva:** #51; #17 részben.
+**Javítva:** #17 – a DevMode hozzáférése bejelentkezett tester fiókhoz kötve
+(`app_metadata.dev_mode == true`); a jelszó, a sózott digest és a jelszavas
+dialógus kikerült a natív kódból és a preview-ból, a launch egyszeri
+`refreshSession()` hívást végez, a bekapcsolt állapot felhasználónként
+tárolódik, kijelentkezéskor/fiókváltáskor/revoke-kor kikapcsol.
+
+**Nyitva:** #51.

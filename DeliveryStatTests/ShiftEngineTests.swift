@@ -564,13 +564,6 @@ final class ShiftEngineTests: XCTestCase {
         XCTAssertEqual(state.activeShift?.points.last?.isJump, true)
     }
 
-    func testDevModePasswordChecksSaltedDigest() {
-        XCTAssertTrue(DevControl.passwordMatches("Victorka12!"))
-        XCTAssertFalse(DevControl.passwordMatches("victorka12!"))
-        XCTAssertFalse(DevControl.passwordMatches(""))
-        XCTAssertFalse(DevControl.passwordMatches("wrong"))
-    }
-
     func testLiveActivityRequiresEmbeddedExtension() {
         let appex = URL(fileURLWithPath: "/tmp/DeliveryStat.app/PlugIns/DeliveryStatLiveActivity.appex")
         let other = URL(fileURLWithPath: "/tmp/DeliveryStat.app/PlugIns/Readme.txt")
