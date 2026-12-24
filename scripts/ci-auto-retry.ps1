@@ -60,6 +60,27 @@ function Get-RunJobs([string]$RunId) {
     return @(($jobRaw | ConvertFrom-Json).jobs)
 }
 
+# ConvertFrom-Json turns ISO timestamps into [datetime] values (Kind=Utc on
+# PowerShell 7), while older versions leave a string. Re-parsing a [datetime]
+# as a string drops its UTC designator and treats it as local time, which on a
+# UTC+1 host makes every run look one hour older than it is.
+function ConvertTo-UtcDateTime($Value) {
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [datetimeoffset]) { return $Value.UtcDateTime }
+    if ($Value -is [datetime]) {
+        if ($Value.Kind -eq [System.DateTimeKind]::Unspecified) {
+            return [datetime]::SpecifyKind($Value, [System.DateTimeKind]::Utc)
+        }
+        return $Value.ToUniversalTime()
+    }
+    $text = [string]$Value
+    if (-not $text) { return $null }
+    return [datetimeoffset]::Parse(
+        $text,
+        [System.Globalization.CultureInfo]::InvariantCulture
+    ).UtcDateTime
+}
+
 function Invoke-Rotation([string]$TargetRef) {
     $prefix = "[$TargetRef]"
     $raw = gh run list --repo $Repo --workflow $Workflow --branch $TargetRef --limit 20 --json databaseId,event,status,conclusion,createdAt,headSha,url 2>$null
@@ -119,13 +140,14 @@ function Invoke-Rotation([string]$TargetRef) {
         }
         $switch = $true
     } else {
-        # `[datetime]::Parse(..., RoundtripKind)` returns Kind=Unspecified for a
-        # trailing Z on this host, and ToUniversalTime() would then treat the
-        # UTC value as local time (one hour of error). DateTimeOffset handles Z.
-        $createdUtc = [datetimeoffset]::Parse(
-            $run.createdAt,
-            [System.Globalization.CultureInfo]::InvariantCulture
-        ).UtcDateTime
+        # Use the timezone-safe helper: ConvertFrom-Json already turns the
+        # timestamp into a [datetime], and parsing its local string form would
+        # shift it by the host's UTC offset.
+        $createdUtc = ConvertTo-UtcDateTime $run.createdAt
+        if (-not $createdUtc) {
+            Write-Output "$prefix run $($run.databaseId) has no createdAt - waiting"
+            return
+        }
         $age = ([datetime]::UtcNow - $createdUtc).TotalSeconds
         if ($age -ge $QueueSwitchSeconds) {
             $switch = $true
