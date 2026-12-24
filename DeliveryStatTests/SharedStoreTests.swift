@@ -130,18 +130,20 @@ final class SharedStoreTests: XCTestCase {
     // MARK: Undo persists over the stale store copy (#45)
 
     @MainActor
-    private func withDevModeAppState(_ body: (AppState) async throws -> Void) async throws {
-        let previousDevMode = UserDefaults.standard.bool(forKey: DevControl.enabledDefaultsKey)
-        UserDefaults.standard.set(true, forKey: DevControl.enabledDefaultsKey)
-        defer {
-            if previousDevMode {
-                UserDefaults.standard.set(true, forKey: DevControl.enabledDefaultsKey)
-            } else {
-                UserDefaults.standard.removeObject(forKey: DevControl.enabledDefaultsKey)
-            }
-        }
+    private func clearDevModeDefaults() {
+        UserDefaults.standard.removeObject(forKey: DevControl.enabledForUserKey)
+        UserDefaults.standard.removeObject(forKey: DevControl.legacyEnabledDefaultsKey)
+    }
 
-        try await body(AppState())
+    @MainActor
+    private func withDevModeAppState(_ body: (AppState) async throws -> Void) async throws {
+        clearDevModeDefaults()
+        defer { clearDevModeDefaults() }
+
+        let appState = AppState()
+        appState.applySessionDevModeAccess(userID: UUID(), isTester: true)
+        appState.enableDevMode()
+        try await body(appState)
     }
 
     @MainActor
@@ -351,15 +353,8 @@ final class SharedStoreTests: XCTestCase {
 
     @MainActor
     func testAppStateLoadsActiveRouteButNotClosedRoutesOnLaunch() throws {
-        let previousDevMode = UserDefaults.standard.bool(forKey: DevControl.enabledDefaultsKey)
-        UserDefaults.standard.set(true, forKey: DevControl.enabledDefaultsKey)
-        defer {
-            if previousDevMode {
-                UserDefaults.standard.set(true, forKey: DevControl.enabledDefaultsKey)
-            } else {
-                UserDefaults.standard.removeObject(forKey: DevControl.enabledDefaultsKey)
-            }
-        }
+        clearDevModeDefaults()
+        defer { clearDevModeDefaults() }
 
         let start = Date().addingTimeInterval(-3600)
         let closedID = UUID()
@@ -380,6 +375,9 @@ final class SharedStoreTests: XCTestCase {
         XCTAssertTrue(SharedStore.save(state))
 
         let appState = AppState()
+        appState.applySessionDevModeAccess(userID: UUID(), isTester: true)
+        appState.enableDevMode()
+
         XCTAssertEqual(appState.state.shifts.first?.id, closedID)
         XCTAssertTrue(appState.state.shifts.first?.points.isEmpty ?? false, "history metadata must stay small")
         XCTAssertEqual(appState.activeShift?.points.count, 1, "the running shift keeps its route in memory")
@@ -414,5 +412,163 @@ final class SharedStoreTests: XCTestCase {
             XCTAssertEqual(appState.activeShift?.points.count, 1)
             XCTAssertEqual(try Data(contentsOf: routeURL), routeBefore)
         }
+    }
+
+    // MARK: DevMode access (#17)
+
+    @MainActor
+    func testLegacyDevModeDefaultsKeyDoesNotEnableDevMode() {
+        clearDevModeDefaults()
+        defer { clearDevModeDefaults() }
+
+        UserDefaults.standard.set(true, forKey: DevControl.legacyEnabledDefaultsKey)
+        let appState = AppState()
+
+        XCTAssertFalse(appState.isDevMode)
+        XCTAssertFalse(appState.isDevModeEligible)
+        XCTAssertNil(UserDefaults.standard.object(forKey: DevControl.legacyEnabledDefaultsKey))
+    }
+
+    @MainActor
+    func testDevModeCannotBeEnabledWithoutEligibleSession() {
+        clearDevModeDefaults()
+        defer { clearDevModeDefaults() }
+
+        let appState = AppState()
+        appState.enableDevMode()
+        XCTAssertFalse(appState.isDevMode)
+
+        appState.applySessionDevModeAccess(userID: UUID(), isTester: false)
+        appState.enableDevMode()
+        XCTAssertFalse(appState.isDevMode)
+        XCTAssertFalse(appState.isDevModeEligible)
+    }
+
+    @MainActor
+    func testTesterCanEnableDevModeWithoutPassword() {
+        clearDevModeDefaults()
+        defer { clearDevModeDefaults() }
+
+        let userID = UUID()
+        let appState = AppState()
+        appState.applySessionDevModeAccess(userID: userID, isTester: true)
+        XCTAssertTrue(appState.isDevModeEligible)
+        XCTAssertFalse(appState.isDevMode)
+
+        appState.enableDevMode()
+        XCTAssertTrue(appState.isDevMode)
+        XCTAssertNotNil(appState.devLocation)
+        XCTAssertEqual(appState.enabledForUserID, userID)
+    }
+
+    @MainActor
+    func testSignOutDisablesDevModeButKeepsStoredOwner() {
+        clearDevModeDefaults()
+        defer { clearDevModeDefaults() }
+
+        let userID = UUID()
+        let appState = AppState()
+        appState.applySessionDevModeAccess(userID: userID, isTester: true)
+        appState.enableDevMode()
+        XCTAssertTrue(appState.isDevMode)
+
+        appState.toast = nil
+        appState.applySessionDevModeAccess(userID: nil, isTester: false)
+        XCTAssertFalse(appState.isDevMode)
+        XCTAssertFalse(appState.isDevModeEligible)
+        XCTAssertEqual(appState.enabledForUserID, userID)
+
+        appState.applySessionDevModeAccess(userID: userID, isTester: true)
+        XCTAssertTrue(appState.isDevMode)
+        XCTAssertNil(appState.toast)
+    }
+
+    @MainActor
+    func testAnotherAccountDoesNotInheritDevMode() {
+        clearDevModeDefaults()
+        defer { clearDevModeDefaults() }
+
+        let owner = UUID()
+        let other = UUID()
+        let appState = AppState()
+        appState.applySessionDevModeAccess(userID: owner, isTester: true)
+        appState.enableDevMode()
+        XCTAssertTrue(appState.isDevMode)
+
+        appState.applySessionDevModeAccess(userID: other, isTester: true)
+        XCTAssertFalse(appState.isDevMode)
+        XCTAssertTrue(appState.isDevModeEligible)
+        XCTAssertEqual(appState.enabledForUserID, owner)
+
+        appState.applySessionDevModeAccess(userID: owner, isTester: true)
+        XCTAssertTrue(appState.isDevMode)
+
+        appState.applySessionDevModeAccess(userID: other, isTester: true)
+        XCTAssertFalse(appState.isDevMode)
+        appState.enableDevMode()
+        XCTAssertTrue(appState.isDevMode)
+        XCTAssertEqual(appState.enabledForUserID, other)
+    }
+
+    @MainActor
+    func testRevokedTesterLosesDevModeAndStoredOwner() {
+        clearDevModeDefaults()
+        defer { clearDevModeDefaults() }
+
+        let userID = UUID()
+        let appState = AppState()
+        appState.applySessionDevModeAccess(userID: userID, isTester: true)
+        appState.enableDevMode()
+        XCTAssertTrue(appState.isDevMode)
+
+        appState.applySessionDevModeAccess(userID: userID, isTester: false)
+        XCTAssertFalse(appState.isDevMode)
+        XCTAssertFalse(appState.isDevModeEligible)
+        XCTAssertNil(appState.enabledForUserID)
+
+        appState.applySessionDevModeAccess(userID: userID, isTester: true)
+        XCTAssertTrue(appState.isDevModeEligible)
+        XCTAssertFalse(appState.isDevMode)
+        appState.enableDevMode()
+        XCTAssertTrue(appState.isDevMode)
+    }
+
+    @MainActor
+    func testQuitDevModeClearsStoredOwner() {
+        clearDevModeDefaults()
+        defer { clearDevModeDefaults() }
+
+        let userID = UUID()
+        let appState = AppState()
+        appState.applySessionDevModeAccess(userID: userID, isTester: true)
+        appState.enableDevMode()
+        appState.quitDevMode()
+
+        XCTAssertFalse(appState.isDevMode)
+        XCTAssertNil(appState.enabledForUserID)
+
+        appState.applySessionDevModeAccess(userID: userID, isTester: true)
+        XCTAssertFalse(appState.isDevMode)
+    }
+
+    @MainActor
+    func testNonTesterLoginDoesNotClearAnotherTestersOwner() {
+        clearDevModeDefaults()
+        defer { clearDevModeDefaults() }
+
+        let owner = UUID()
+        let other = UUID()
+        let appState = AppState()
+        appState.applySessionDevModeAccess(userID: owner, isTester: true)
+        appState.enableDevMode()
+
+        appState.applySessionDevModeAccess(userID: nil, isTester: false)
+        appState.applySessionDevModeAccess(userID: other, isTester: false)
+        XCTAssertFalse(appState.isDevMode)
+        XCTAssertFalse(appState.isDevModeEligible)
+        XCTAssertEqual(appState.enabledForUserID, owner)
+
+        appState.applySessionDevModeAccess(userID: owner, isTester: true)
+        XCTAssertTrue(appState.isDevMode)
     }
 }

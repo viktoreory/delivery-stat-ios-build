@@ -115,6 +115,33 @@ kliens (`SyncCoordinator`) használja is őket. Indulás előtt ellenőrizni kel
 hogy a `public` séma szerepel-e a Data API exposed sémák között, és hogy az
 `anon` role nem kap hozzáférést.
 
+### 2.7 Tester fiók / DevMode
+
+A Developer Mode (szimulált GPS, teleport, rendelésjelölés) csak bejelentkezett,
+kijelölt tester fiókkal érhető el; vendég módban vagy sima fiókkal nem látszik.
+
+1. Dashboard → **Authentication → Users** → válaszd ki a tester fiókot.
+2. **App Metadata** (raw JSON) → `{ "dev_mode": true }` → mentés.
+   (Alternatíva: Admin API `PUT /auth/v1/admin/users/{id}` `service_role`
+   kulccsal; a `service_role` kulcs soha ne kerüljön kliensbe vagy build
+   artifactba.)
+3. Visszavonás: a `dev_mode` flag törlése vagy `false`-ra állítása.
+
+Fontos:
+- **Kizárólag `app_metadata`**, soha ne `user_metadata`: a kliens a saját
+  `user_metadata`-jét módosíthatja (`updateUser`), így bárki magának adhatna
+  DevMode-ot.
+- Csak a szó szerinti JSON `true` számít; hiányzó / `false` / bármi más nem
+  tester.
+- A változás a következő app-indításnál (a launch egyszeri `refreshSession()`
+  hívása) vagy token-frissítésnél érvényesül.
+- A DevMode bekapcsolása a Beállításokban jelszó nélkül történik; a beállítás
+  felhasználónként tárolódik, kijelentkezéskor kikapcsol, és csak ugyanazon
+  tester fiók visszajelentkezésekor áll vissza. A Dashboardon visszavont flag
+  törli a tárolt állapotot, így visszaadás után újra be kell kapcsolni.
+- Supabase-konfiguráció nélküli (csak vendég módú) buildben nincs session,
+  ezért ott a DevMode sem érhető el.
+
 ---
 
 ## 3. Google Cloud

@@ -1,7 +1,6 @@
 import ActivityKit
 import Combine
 import CoreLocation
-import CryptoKit
 import Foundation
 import SwiftUI
 import UIKit
@@ -11,23 +10,13 @@ import UIKit
 /// Hidden developer tooling used to test tracking, pickups and drop-offs
 /// without moving in the real world.
 enum DevControl {
-    /// Developer tooling ships in every build (Debug and Release) and is
-    /// protected by the password prompt. The plaintext password is not stored
-    /// in the binary: `passwordMatches` compares a salted SHA-256 digest.
-    static let isAvailable = true
-
-    private static let passwordSalt = "DeliveryStat.DevMode.v1:"
-    /// Salted SHA-256 digest of the Developer Mode password.
-    private static let passwordDigest = "bd8caf8a673d38effc4ad5dbfc3ae3e9121a8f6278a9e0244b7a5b5bef9fcc19"
-
-    static func passwordMatches(_ candidate: String) -> Bool {
-        guard !candidate.isEmpty else { return false }
-        let input = Data((passwordSalt + candidate).utf8)
-        let digest = SHA256.hash(data: input)
-        return digest.map { String(format: "%02x", Int($0)) }.joined() == passwordDigest
-    }
-
-    static let enabledDefaultsKey = "deliveryStat.devMode.enabled"
+    /// Per-user opt-in: the UUID string of the tester account that enabled
+    /// Developer Mode. Keeps the setting across sign-out and restarts only for
+    /// the same tester account.
+    static let enabledForUserKey = "deliveryStat.devMode.enabledForUserID"
+    /// Old boolean switch from the password-protected DevMode. Only removed on
+    /// launch so an old install cannot silently enable Developer Mode.
+    static let legacyEnabledDefaultsKey = "deliveryStat.devMode.enabled"
 
     /// Fallback position when no location is available yet.
     static let fallbackLocation = Coordinate(latitude: 47.4979, longitude: 19.0402)
@@ -73,6 +62,9 @@ final class AppState: NSObject, ObservableObject {
     @Published private(set) var currentLocation: CLLocation?
     @Published private(set) var authorizationStatus: CLAuthorizationStatus
     @Published private(set) var isDevMode: Bool
+    /// True only while a signed-in user whose `app_metadata.dev_mode == true`
+    /// is present. Guests and regular accounts never see Developer Mode.
+    @Published private(set) var isDevModeEligible = false
     /// Simulated position while `isDevMode` is on. Replaces the real GPS
     /// stream for tracking, pickups and drop-offs.
     @Published private(set) var devLocation: Coordinate?
@@ -86,6 +78,27 @@ final class AppState: NSObject, ObservableObject {
     var syncShiftChanged: ((UUID) -> Void)?
     var syncShiftDeleted: ((UUID) -> Void)?
     var syncShiftsReset: ((Set<UUID>) -> Void)?
+
+    /// User id of the signed-in session as last reported by the app entry point.
+    private var devModeUserID: UUID?
+
+    /// Stored owner of the enabled Developer Mode, kept per user in
+    /// `UserDefaults.standard`.
+    private(set) var enabledForUserID: UUID? {
+        get {
+            guard let raw = UserDefaults.standard.string(forKey: DevControl.enabledForUserKey) else {
+                return nil
+            }
+            return UUID(uuidString: raw)
+        }
+        set {
+            if let newValue {
+                UserDefaults.standard.set(newValue.uuidString, forKey: DevControl.enabledForUserKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: DevControl.enabledForUserKey)
+            }
+        }
+    }
 
     private let manager = CLLocationManager()
     private var lastSavedAt = Date.distantPast
@@ -150,8 +163,10 @@ final class AppState: NSObject, ObservableObject {
         lastObservedStoreToken = loadedState.changeToken
 
         authorizationStatus = .notDetermined
-        isDevMode = DevControl.isAvailable
-            && UserDefaults.standard.bool(forKey: DevControl.enabledDefaultsKey)
+        // Developer Mode always starts disabled; it can only be enabled by an
+        // eligible signed-in tester account after launch.
+        isDevMode = false
+        UserDefaults.standard.removeObject(forKey: DevControl.legacyEnabledDefaultsKey)
         super.init()
 
         if loadFailed {
@@ -617,44 +632,84 @@ final class AppState: NSObject, ObservableObject {
 
     // MARK: DevMode
 
-    /// Validates the test-phase password and turns developer mode on.
-    /// Returns false when the password is wrong.
-    @discardableResult
-    func unlockDevMode(password: String) -> Bool {
-        guard DevControl.isAvailable else { return false }
-        guard DevControl.passwordMatches(password) else { return false }
+    /// Single entry point that maps the current auth session to DevMode access.
+    /// Only a signed-in tester account (`app_metadata.dev_mode == true`) is
+    /// eligible; the enabled state is remembered per user id.
+    func applySessionDevModeAccess(userID: UUID?, isTester: Bool) {
+        devModeUserID = userID
+        let eligible = DevModePolicy.isEligible(userID: userID, isTester: isTester)
+        isDevModeEligible = eligible
 
-        enableDevMode()
-        return true
+        if DevModePolicy.shouldRestoreEnabled(
+            currentUserID: userID,
+            eligible: eligible,
+            enabledForUserID: enabledForUserID
+        ) {
+            if !isDevMode {
+                activateDevMode(persistOwner: false, notify: false)
+            }
+            return
+        }
+
+        if isDevMode {
+            // Session change: do not start real GPS tracking or ask for
+            // location permission (unlike the manual quit).
+            deactivateDevMode(restartTracking: false, notify: false)
+        }
+
+        // If the stored owner is the current user and they are no longer
+        // eligible (e.g. the flag was removed on the Dashboard), forget them.
+        if let userID, !eligible, enabledForUserID == userID {
+            enabledForUserID = nil
+        }
     }
 
     func enableDevMode() {
-        guard DevControl.isAvailable else { return }
-        guard !isDevMode else { return }
+        guard isDevModeEligible, let userID = devModeUserID, !isDevMode else { return }
 
-        devLocation = seedDevLocation()
-        isDevMode = true
-        UserDefaults.standard.set(true, forKey: DevControl.enabledDefaultsKey)
-        manager.stopUpdatingLocation()
-        haptic(.medium)
-        showToast("DevMode aktiválva")
+        enabledForUserID = userID
+        activateDevMode(persistOwner: false, notify: true)
     }
 
     func quitDevMode() {
         guard isDevMode else { return }
 
+        enabledForUserID = nil
+        haptic(.medium)
+        deactivateDevMode(restartTracking: true, notify: true)
+    }
+
+    private func activateDevMode(persistOwner: Bool, notify: Bool) {
+        isDevMode = true
+        if devLocation == nil {
+            devLocation = seedDevLocation()
+        }
+        // An auto-restore may run after `activate()` already started real
+        // tracking for an active shift; DevMode must stop it.
+        manager.stopUpdatingLocation()
+        if persistOwner {
+            enabledForUserID = devModeUserID
+        }
+        if notify {
+            haptic(.medium)
+            showToast("DevMode aktiválva")
+        }
+    }
+
+    private func deactivateDevMode(restartTracking: Bool, notify: Bool) {
         isDevMode = false
         devLocation = nil
-        UserDefaults.standard.set(false, forKey: DevControl.enabledDefaultsKey)
-        haptic(.medium)
-        showToast("DevMode kikapcsolva")
 
-        if state.activeShift != nil {
+        if restartTracking, state.activeShift != nil {
             if isAuthorized {
                 startTracking()
             } else {
                 requestPermissionIfNeeded()
             }
+        }
+
+        if notify {
+            showToast("DevMode kikapcsolva")
         }
     }
 
