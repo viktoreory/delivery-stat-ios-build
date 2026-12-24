@@ -199,6 +199,34 @@ final class ShiftEngineTests: XCTestCase {
         XCTAssertEqual(merged.shifts.map { $0.id }, [id])
     }
 
+    func testMergeKeepsActiveRouteWhenLiveActivityClosesShiftWithoutPoints() {
+        let id = UUID()
+        let start = Date().addingTimeInterval(-3600)
+        let point = TrackPoint(latitude: 47.50, longitude: 19.04, timestamp: start)
+
+        var active = Shift(id: id, startDate: start)
+        active.points = [point]
+        active.events = [
+            OrderEvent(kind: .pickup, coordinate: Coordinate(latitude: 47.50, longitude: 19.04), timestamp: start.addingTimeInterval(60))
+        ]
+        active.distanceMeters = 900
+
+        var memory = SharedState()
+        memory.activeShift = active
+
+        // Metadata-only stored copy from the Live Activity stop action (#47).
+        var stored = SharedState()
+        stored.shifts = [Shift(id: id, startDate: start, endDate: Date())]
+        stored.changeToken = memory.changeToken + 1
+
+        let merged = SharedStateMerge.merge(memory: memory, stored: stored)
+
+        XCTAssertNil(merged.activeShift)
+        XCTAssertEqual(merged.shifts.first?.points.count, 1)
+        XCTAssertEqual(merged.shifts.first?.events.count, 1)
+        XCTAssertEqual(merged.shifts.first?.distanceMeters, 900)
+    }
+
     func testMergeDoesNotResurrectALocallyDeletedShift() {
         let id = UUID()
 

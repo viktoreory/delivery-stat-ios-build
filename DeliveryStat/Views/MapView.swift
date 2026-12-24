@@ -1682,8 +1682,11 @@ struct ShiftRouteMap: View {
             routeSnapper.simplifiesSegments = true
             routeSnapper.update(points: points)
         }
-        .onChange(of: points) { _, newPoints in
+        .onChange(of: points) { oldPoints, newPoints in
             routeSnapper.update(points: newPoints)
+            if oldPoints.isEmpty, !newPoints.isEmpty {
+                position = .region(Self.region(points: newPoints, events: events))
+            }
         }
         .onChange(of: focusNonce) { _, _ in
             guard let focusedEventID,

@@ -181,4 +181,177 @@ final class SharedStoreTests: XCTestCase {
             XCTAssertFalse(afterUndo.activeShift?.events.contains { $0.id == event.id } ?? false)
         }
     }
+
+    // MARK: Route points live separately from metadata (#46, #47)
+
+    func testMetadataLoadSkipsRoutePointsAndFullLoadRestoresThem() throws {
+        let shiftID = UUID()
+        let start = Date().addingTimeInterval(-3600)
+        let points = [
+            TrackPoint(latitude: 47.4979, longitude: 19.0402, timestamp: start),
+            TrackPoint(latitude: 47.5012, longitude: 19.0458, timestamp: start.addingTimeInterval(60))
+        ]
+        let shift = Shift(
+            id: shiftID,
+            startDate: start,
+            endDate: start.addingTimeInterval(120),
+            points: points,
+            distanceMeters: 700
+        )
+        var state = SharedState(shifts: [shift])
+        state.changeToken = 3
+
+        XCTAssertTrue(SharedStore.save(state))
+
+        switch SharedStore.loadMetadataResult() {
+        case .success(let loaded):
+            XCTAssertEqual(loaded?.shifts.first?.id, shiftID)
+            XCTAssertEqual(loaded?.shifts.first?.distanceMeters, 700)
+            XCTAssertTrue(loaded?.shifts.first?.points.isEmpty ?? false)
+        case .failure(let error):
+            XCTFail("metadata load failed: \(error)")
+        }
+
+        // The route file is separate and contains the points.
+        XCTAssertTrue(SharedStore.routeExists(for: shiftID))
+        XCTAssertEqual(SharedStore.loadRoute(for: shiftID).count, 2)
+
+        switch SharedStore.loadResult() {
+        case .success(let loaded):
+            XCTAssertEqual(loaded?.shifts.first?.points.count, 2)
+        case .failure(let error):
+            XCTFail("full load failed: \(error)")
+        }
+    }
+
+    func testSaveMetadataDoesNotRewriteTheRouteFile() throws {
+        let shiftID = UUID()
+        let start = Date().addingTimeInterval(-3600)
+        let point = TrackPoint(latitude: 47.4979, longitude: 19.0402, timestamp: start)
+        let shift = Shift(id: shiftID, startDate: start, points: [point], updatedAt: start)
+        var state = SharedState(activeShift: shift)
+        state.changeToken = 1
+        state.lastLocation = point
+
+        XCTAssertTrue(SharedStore.save(state))
+        let routeURL = try XCTUnwrap(SharedStore.routeFileURL(for: shiftID))
+        let routeBefore = try Data(contentsOf: routeURL)
+
+        // Live Activity path: metadata-only load, record event, metadata save.
+        var metadata = SharedStore.loadMetadata()
+        XCTAssertNotNil(ShiftEngine.addEvent(state: &metadata, kind: .pickup, at: nil))
+        XCTAssertTrue(SharedStore.saveMetadata(metadata))
+
+        XCTAssertEqual(try Data(contentsOf: routeURL), routeBefore, "the route file must stay untouched")
+        let after = SharedStore.load()
+        XCTAssertEqual(after.activeShift?.events.count, 1)
+        XCTAssertEqual(after.activeShift?.points.count, 1)
+    }
+
+    func testLegacyInlineStateMigratesRoutePointsOnMetadataLoad() throws {
+        let shiftID = UUID()
+        let start = Date().addingTimeInterval(-600)
+        let point = TrackPoint(latitude: 47.5, longitude: 19.05, timestamp: start)
+        let shift = Shift(id: shiftID, startDate: start, points: [point], updatedAt: start)
+        var state = SharedState(activeShift: shift)
+        state.changeToken = 9
+
+        let fileURL = directory.appendingPathComponent(SharedConfig.stateFileName)
+        try JSONEncoder().encode(state).write(to: fileURL)
+        defaults.removeObject(forKey: SharedConfig.stateKey)
+        defaults.removeObject(forKey: SharedConfig.changeTokenKey)
+
+        switch SharedStore.loadMetadataResult() {
+        case .success(let loaded):
+            XCTAssertEqual(loaded?.changeToken, 9)
+            XCTAssertTrue(loaded?.activeShift?.points.isEmpty ?? false)
+        case .failure(let error):
+            XCTFail("legacy metadata load failed: \(error)")
+        }
+
+        XCTAssertEqual(SharedStore.loadRoute(for: shiftID).count, 1)
+        let rewritten = try JSONDecoder().decode(SharedState.self, from: Data(contentsOf: fileURL))
+        XCTAssertTrue(rewritten.activeShift?.points.isEmpty ?? false)
+    }
+
+    func testSavingWithoutADeletedShiftRemovesItsRouteFile() throws {
+        let shiftID = UUID()
+        let shift = Shift(
+            id: shiftID,
+            startDate: Date().addingTimeInterval(-3600),
+            endDate: Date(),
+            points: [TrackPoint(latitude: 47.5, longitude: 19.05, timestamp: Date())]
+        )
+        XCTAssertTrue(SharedStore.save(SharedState(shifts: [shift])))
+        XCTAssertTrue(SharedStore.routeExists(for: shiftID))
+
+        XCTAssertTrue(SharedStore.save(SharedState(shifts: [])))
+        XCTAssertFalse(SharedStore.routeExists(for: shiftID))
+    }
+
+    @MainActor
+    func testAppStateLoadsActiveRouteButNotClosedRoutesOnLaunch() throws {
+        let previousDevMode = UserDefaults.standard.bool(forKey: DevControl.enabledDefaultsKey)
+        UserDefaults.standard.set(true, forKey: DevControl.enabledDefaultsKey)
+        defer {
+            if previousDevMode {
+                UserDefaults.standard.set(true, forKey: DevControl.enabledDefaultsKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: DevControl.enabledDefaultsKey)
+            }
+        }
+
+        let start = Date().addingTimeInterval(-3600)
+        let closedID = UUID()
+        let activeID = UUID()
+        let closed = Shift(
+            id: closedID,
+            startDate: start,
+            endDate: start.addingTimeInterval(1800),
+            points: [TrackPoint(latitude: 47.49, longitude: 19.04, timestamp: start)]
+        )
+        let active = Shift(
+            id: activeID,
+            startDate: start.addingTimeInterval(900),
+            points: [TrackPoint(latitude: 47.50, longitude: 19.05, timestamp: start)]
+        )
+        var state = SharedState(activeShift: active, shifts: [closed])
+        state.changeToken = 4
+        XCTAssertTrue(SharedStore.save(state))
+
+        let appState = AppState()
+        XCTAssertEqual(appState.state.shifts.first?.id, closedID)
+        XCTAssertTrue(appState.state.shifts.first?.points.isEmpty ?? false, "history metadata must stay small")
+        XCTAssertEqual(appState.activeShift?.points.count, 1, "the running shift keeps its route in memory")
+        XCTAssertEqual(SharedStore.loadRoute(for: closedID).count, 1)
+    }
+
+    @MainActor
+    func testReloadFromStoreSkipsUnchangedTokenAndAdoptsLiveActivityMetadata() throws {
+        try withDevModeAppState { appState in
+            appState.startShift()
+            let shiftID = try XCTUnwrap(appState.activeShift?.id)
+            let routeURL = try XCTUnwrap(SharedStore.routeFileURL(for: shiftID))
+            let routeBefore = try Data(contentsOf: routeURL)
+
+            // Same change token: the store must not be decoded on foreground
+            // reload, so even a broken file is ignored (#47).
+            let stateURL = directory.appendingPathComponent(SharedConfig.stateFileName)
+            try Data("{ broken".utf8).write(to: stateURL)
+            appState.reloadFromStore()
+            XCTAssertNotNil(appState.activeShift)
+            XCTAssertNil(appState.stateLoadError)
+
+            // A real Live Activity action bumps the token; reload adopts the
+            // metadata event without touching the route file (#46).
+            var liveState = SharedStore.loadMetadata()
+            XCTAssertNotNil(ShiftEngine.addEvent(state: &liveState, kind: .pickup, at: nil))
+            XCTAssertTrue(SharedStore.saveMetadata(liveState))
+
+            appState.reloadFromStore()
+            XCTAssertEqual(appState.activeShift?.events.count, 1)
+            XCTAssertEqual(appState.activeShift?.points.count, 1)
+            XCTAssertEqual(try Data(contentsOf: routeURL), routeBefore)
+        }
+    }
 }

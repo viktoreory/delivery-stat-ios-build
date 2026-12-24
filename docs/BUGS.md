@@ -5,7 +5,7 @@
 > hibák következnek. Minden tételnél külön javítási javaslat szerepel.
 >
 > **Állapot (2026-12-24):**
-> - **Javítva:** #1–#16, #18–#36, #38–#39, #41–#45, #48–#50. Ahol a tételnél
+> - **Javítva:** #1–#16, #18–#36, #38–#39, #41–#50. Ahol a tételnél
 >   `**Állapot:** javítva (dátum)` és `**Javítás:**` blokk szerepel, ott a
 >   javítás meg is történt (a CI `xcodebuild test` futtatja a hozzá tartozó
 >   teszteket). A #1–#21 tételeknél a részletes állapot a lenti
@@ -14,8 +14,8 @@
 >   elérhető, jelszóval védve (lásd a tétel 2026-12-16-i megjegyzését).
 > - **Nyitva:** #37 – `persist` szinkron fájl-I/O a fő szálon, szándékosan
 >   (csak mérés után érdemes aszinkron író sort bevezetni).
-> - **Nyitva:** #46–#47, #51 – a 2026-12-20-i **éles használat** hibái a fájl
->   végén, az „Éles használat” szakaszban.
+> - **Nyitva:** #51 – a 2026-12-20-i **éles használat** hibái a fájl végén,
+>   az „Éles használat” szakaszban.
 >
 > A „Javasolt javítási sorrend” és a „Megjegyzés a teszteléshez” szakasz a
 > javítások előtti állapotot rögzíti (történeti dokumentum); a
@@ -1442,7 +1442,7 @@ undo gyakorlatilag minden esetben hatástalan volt; a tévesen felvett
 **Hely:** `DeliveryStat/Shared/ShiftActivity.swift` – `ShiftActivityActions.record`
 (122–132. sor), `stopShift` (134–140. sor); `DeliveryStat/Shared/SharedStore.swift`
 – `load`/`save`
-**Állapot:** nyitva
+**Állapot:** javítva (2026-12-24)
 
 **Ok:** a `record` és a `stopShift` minden gombnyomásnál a **teljes állapotot**
 tölti be (`SharedStore.load()`), módosítja, majd a teljes állapotot visszaírja
@@ -1462,6 +1462,35 @@ nyújtja az intent futását.
 - A geocoding ne blokkolja a kártya frissítését: a `push(state)` már a mentés
   után megtörténik, de az intent ne várja meg, ha nem szükséges.
 
+**Javítás:**
+- `SharedStore` szétválasztja a műszak-metaadatot (`deliveryStat-state.json`)
+  és az útvonalpontokat (`deliveryStat-routes/<shift-id>.json`). A Live Activity
+  gombjai csak a kis metaadat-fájlt olvassák/írják (`loadMetadata`,
+  `saveMetadata`), az útvonalfájlok érintetlenek maradnak. A régi, pontokat is
+  tartalmazó állapotfájl betöltéskor migrálódik (a pontok külön fájlba kerülnek,
+  a metaadat pontok nélkül íródik újra); ha nincs App Group fájltár, a
+  UserDefaults-fallback továbbra is egyben tárolja a pontokat.
+- `ShiftActivityActions.record`, `stopShift` és `fillRestaurantName`
+  metadata-only tárat használ; a `record` a kártya frissítése után külön
+  `Task`-ban indítja a reverse geocodingot, azt már nem awaiteli, így az intent
+  nem vár a geocoderre.
+- Az app `persist` idegen store-változás utáni merge-e is metadata-only
+  betöltést használ (az aktív útvonal a memóriában marad); a Live Activity által
+  lezárt aktív műszak merge-e megőrzi a memóriabeli útvonalpontokat.
+- Preview paritás: `preview/index.html` – a műszak-objektumok csak metaadatot
+  tartalmaznak, az útvonalak külön `routeStore`-ban vannak; a Dynamic Island
+  pickup/dropoff/stop gombjai azonnal frissítik a kártyát/állapotot, a
+  route/history/stats/settings renderelés a következő frame-re halasztva; az
+  async `autoNameEvent` csak a kártyát/állapotot frissíti, a history listát
+  csak látható fülön rendereli.
+- Tesztek (`SharedStoreTests`):
+  `testMetadataLoadSkipsRoutePointsAndFullLoadRestoresThem`,
+  `testSaveMetadataDoesNotRewriteTheRouteFile`,
+  `testLegacyInlineStateMigratesRoutePointsOnMetadataLoad`,
+  `testSavingWithoutADeletedShiftRemovesItsRouteFile`,
+  `testReloadFromStoreSkipsUnchangedTokenAndAdoptsLiveActivityMetadata`;
+  `ShiftEngineTests`: `testMergeKeepsActiveRouteWhenLiveActivityClosesShiftWithoutPoints`.
+
 ---
 
 ### 47. Az Előzmények lassan nyílnak / görgetnek nagy műszaknál
@@ -1470,7 +1499,7 @@ nyújtja az intent futását.
 **Hely:** `DeliveryStat/Services/AppState.swift` – `handleScenePhase`
 (219–230. sor), `reloadFromStore()` (874–916. sor);
 `DeliveryStat/Shared/SharedStore.swift` – `loadResult()` (68–111. sor)
-**Állapot:** nyitva
+**Állapot:** javítva (2026-12-24)
 
 **Ok:** a `reloadFromStore()` minden alkalommal, amikor az app aktív állapotba
 kerül, a **teljes** állapotot dekódolja (`SharedStore.loadResult()`), majd a
@@ -1488,6 +1517,33 @@ token-összehasonlítás csak a dekódolás **után** történik, tehát változ
   töltse be őket.
 - A nagy dekódolást és merge-et háttérsoron végezd, a fő szálon csak a
   kész eredményt alkalmazd (kapcsolódik a #37-hez).
+
+**Javítás:**
+- `AppState.reloadFromStore()` először csak a `changeToken`t hasonlítja össze;
+  változatlan token esetén nem dekódol semmit. A foreground belépés
+  (`handleScenePhase(.active)`) a `reloadFromStoreInBackground`-ot hívja: a
+  metadata dekódolás és merge háttérsoron történik, a fő szál csak az eredményt
+  alkalmazza (generáció-védelemmel az elavult reload ellen). A
+  `reloadFromStore()` szinkron marad az undo útvonalnak.
+- Az app induláskor és reloadnál metadata-only töltést használ
+  (`loadMetadataResult`); csak az aktív műszak útvonala kerül memóriába
+  (`withActiveRouteLoaded`), a lezárt műszakok pontjai a külön route fájlban
+  maradnak.
+- `ShiftDetailView` megnyitáskor aszinkron tölti be az adott műszak útvonalát
+  (`SharedStore.loadRoute(for:)` `Task.detached`), a `ShiftRouteMap` a betöltött
+  pontokra illeszti a kamerát. A History lista nem dekódolja a pontokat.
+- `SyncCoordinator.pushDirtyShifts` csak uploadnál tölti be a shift route-ját;
+  `AppState.applySyncedShifts` metaadat alapján hasonlít (nem írja újra a
+  változatlan shiftet a foreground pull után, #36), a hiányzó remote route-ot
+  elmenti. A `SharedStateMerge` a Live Activity által lezárt aktív shiftnél
+  megőrzi a memóriabeli pontokat.
+- Preview paritás: `preview/index.html` – a `routeStore` leválasztva; a
+  `renderHistory` csak metaadatot olvas, a részletnézet/map kérdezi le a
+  route-ot; törlés/reset takarítja a `routeStore`-t.
+- Tesztek (`SharedStoreTests`):
+  `testAppStateLoadsActiveRouteButNotClosedRoutesOnLaunch`,
+  `testReloadFromStoreSkipsUnchangedTokenAndAdoptsLiveActivityMetadata`;
+  `ShiftEngineTests`: `testMergeKeepsActiveRouteWhenLiveActivityClosesShiftWithoutPoints`.
 
 ---
 
@@ -1687,4 +1743,13 @@ valódi vezetés és a háttérbatchek távja megmarad.
 trimmelés csak fókuszvesztéskor / `onSubmit`-nál / elhagyáskor történik, így a
 több szavas nevek szóközei nem vesznek el.
 
-**Nyitva:** #46–#47, #51; #37 változatlanul; #17 részben.
+**Javítva:** #46 – a Live Activity gombjai csak a külön tárolt műszak-metaadatot
+olvassák/írják, az útvonalfájlokhoz nem nyúlnak, és a reverse geocoding nem
+blokkolja az intentet; natívan és a preview-ban is.
+
+**Javítva:** #47 – az Előzmények csak műszak-metaadatot dekódol; a foreground
+reload előbb a `changeToken`t ellenőrzi, majd háttérsoron dekódol/merge-el; az
+útvonalpontok külön fájlban vannak és csak a részletnézet tölti be őket;
+natívan és a preview-ban is.
+
+**Nyitva:** #51; #37 változatlanul; #17 részben.

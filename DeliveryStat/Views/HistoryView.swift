@@ -283,6 +283,7 @@ struct ShiftDetailView: View {
     @State private var focusNonce = 0
     @State private var eventAddresses: [UUID: String] = [:]
     @State private var addressCoordinates: [UUID: Coordinate] = [:]
+    @State private var loadedRoutePoints: [TrackPoint] = []
     @State private var restaurantDrafts: [UUID: String] = [:]
     @State private var restaurantCommitTasks: [UUID: Task<Void, Never>] = [:]
     @State private var editorRoute: EditorRoute?
@@ -307,13 +308,36 @@ struct ShiftDetailView: View {
         current.events.sorted { $0.timestamp > $1.timestamp }
     }
 
+    /// Closed shift routes live in their own file and are loaded lazily when
+    /// the detail view opens (#47). The active shift already has its points in
+    /// memory for tracking.
+    private var routePoints: [TrackPoint] {
+        current.points.isEmpty ? loadedRoutePoints : current.points
+    }
+
+    @MainActor
+    private func loadRouteIfNeeded() async {
+        guard current.points.isEmpty else {
+            loadedRoutePoints = []
+            return
+        }
+        let shiftID = current.id
+        loadedRoutePoints = []
+        let task: Task<[TrackPoint], Never> = Task.detached(priority: .userInitiated) {
+            SharedStore.loadRoute(for: shiftID)
+        }
+        let points = await task.value
+        guard !Task.isCancelled, current.id == shiftID else { return }
+        loadedRoutePoints = points
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     summaryCard
                     ShiftRouteMap(
-                        points: current.points,
+                        points: routePoints,
                         events: current.events,
                         focusedEventID: focusedEventID,
                         focusNonce: focusNonce
@@ -406,6 +430,9 @@ struct ShiftDetailView: View {
         }
         .task(id: addressTaskKey) {
             await resolveEventAddresses()
+        }
+        .task(id: current.id) {
+            await loadRouteIfNeeded()
         }
     }
 

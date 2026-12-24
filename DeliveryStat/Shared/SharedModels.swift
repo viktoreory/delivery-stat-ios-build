@@ -302,7 +302,9 @@ struct Shift: Codable, Identifiable, Hashable {
         try container.encodeIfPresent(endDate, forKey: .endDate)
         try container.encodeIfPresent(startLatitude, forKey: .startLatitude)
         try container.encodeIfPresent(startLongitude, forKey: .startLongitude)
-        try container.encode(points, forKey: .points)
+        if !points.isEmpty {
+            try container.encode(points, forKey: .points)
+        }
         try container.encode(events, forKey: .events)
         try container.encode(distanceMeters, forKey: .distanceMeters)
         try container.encodeIfPresent(payout, forKey: .payout)
@@ -364,6 +366,19 @@ struct Shift: Codable, Identifiable, Hashable {
 
     func duration(at date: Date = Date()) -> TimeInterval {
         max(0, (endDate ?? date).timeIntervalSince(startDate))
+    }
+
+    /// Copy of the shift with a specific route attached (or stripped when
+    /// `points` is empty). Used when route points live in their own file (#47).
+    func withRoutePoints(_ points: [TrackPoint]) -> Shift {
+        var copy = self
+        copy.points = points
+        return copy
+    }
+
+    /// Copy without route points, for metadata-only comparisons.
+    func withoutRoutePoints() -> Shift {
+        withRoutePoints([])
     }
 }
 
