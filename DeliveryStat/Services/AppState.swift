@@ -1,7 +1,6 @@
 import ActivityKit
 import Combine
 import CoreLocation
-import CryptoKit
 import Foundation
 import SwiftUI
 import UIKit
@@ -11,23 +10,13 @@ import UIKit
 /// Hidden developer tooling used to test tracking, pickups and drop-offs
 /// without moving in the real world.
 enum DevControl {
-    /// Developer tooling ships in every build (Debug and Release) and is
-    /// protected by the password prompt. The plaintext password is not stored
-    /// in the binary: `passwordMatches` compares a salted SHA-256 digest.
-    static let isAvailable = true
-
-    private static let passwordSalt = "DeliveryStat.DevMode.v1:"
-    /// Salted SHA-256 digest of the Developer Mode password.
-    private static let passwordDigest = "bd8caf8a673d38effc4ad5dbfc3ae3e9121a8f6278a9e0244b7a5b5bef9fcc19"
-
-    static func passwordMatches(_ candidate: String) -> Bool {
-        guard !candidate.isEmpty else { return false }
-        let input = Data((passwordSalt + candidate).utf8)
-        let digest = SHA256.hash(data: input)
-        return digest.map { String(format: "%02x", Int($0)) }.joined() == passwordDigest
-    }
-
-    static let enabledDefaultsKey = "deliveryStat.devMode.enabled"
+    /// Per-user opt-in: the UUID string of the tester account that enabled
+    /// Developer Mode. Keeps the setting across sign-out and restarts only for
+    /// the same tester account.
+    static let enabledForUserKey = "deliveryStat.devMode.enabledForUserID"
+    /// Old boolean switch from the password-protected DevMode. Only removed on
+    /// launch so an old install cannot silently enable Developer Mode.
+    static let legacyEnabledDefaultsKey = "deliveryStat.devMode.enabled"
 
     /// Fallback position when no location is available yet.
     static let fallbackLocation = Coordinate(latitude: 47.4979, longitude: 19.0402)
@@ -73,6 +62,9 @@ final class AppState: NSObject, ObservableObject {
     @Published private(set) var currentLocation: CLLocation?
     @Published private(set) var authorizationStatus: CLAuthorizationStatus
     @Published private(set) var isDevMode: Bool
+    /// True only while a signed-in user whose `app_metadata.dev_mode == true`
+    /// is present. Guests and regular accounts never see Developer Mode.
+    @Published private(set) var isDevModeEligible = false
     /// Simulated position while `isDevMode` is on. Replaces the real GPS
     /// stream for tracking, pickups and drop-offs.
     @Published private(set) var devLocation: Coordinate?
@@ -87,9 +79,45 @@ final class AppState: NSObject, ObservableObject {
     var syncShiftDeleted: ((UUID) -> Void)?
     var syncShiftsReset: ((Set<UUID>) -> Void)?
 
+    /// User id of the signed-in session as last reported by the app entry point.
+    private var devModeUserID: UUID?
+
+    /// Stored owner of the enabled Developer Mode, kept per user in
+    /// `UserDefaults.standard`.
+    private(set) var enabledForUserID: UUID? {
+        get {
+            guard let raw = UserDefaults.standard.string(forKey: DevControl.enabledForUserKey) else {
+                return nil
+            }
+            return UUID(uuidString: raw)
+        }
+        set {
+            if let newValue {
+                UserDefaults.standard.set(newValue.uuidString, forKey: DevControl.enabledForUserKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: DevControl.enabledForUserKey)
+            }
+        }
+    }
+
     private let manager = CLLocationManager()
     private var lastSavedAt = Date.distantPast
     private var didRequestAlways = false
+    /// Serial background queue for state persistence (#37). The main thread
+    /// only takes a snapshot and applies the completion; JSON encoding and the
+    /// coordinated file I/O run here.
+    private let persistQueue = DispatchQueue(
+        label: "com.negahadan.deliverystat.persist",
+        qos: .utility
+    )
+    /// True while a background read/merge/write cycle is running.
+    private var isPersisting = false
+    /// Set when another persist request arrives during a running cycle. The
+    /// cycle re-runs with a fresh snapshot after it finishes.
+    private var needsPersist = false
+    /// Keeps the process alive long enough to finish the background write
+    /// when the save is triggered by entering the background.
+    private var persistBackgroundTask: UIBackgroundTaskIdentifier = .invalid
     /// True when the stored state could not be decoded at launch. The app keeps
     /// working in memory but must not save, otherwise the (recoverable) file
     /// would be replaced by an empty state.
@@ -106,6 +134,9 @@ final class AppState: NSObject, ObservableObject {
     /// the store token directly with the memory token made every local save
     /// look like a foreign (Live Activity) change and triggered a merge (#45).
     private var lastObservedStoreToken = 0
+    /// Guards background store reads against an older reload overwriting a
+    /// newer one (#47).
+    private var storeReloadGeneration = 0
     /// The Live Activity of the running shift (nil outside a shift).
     private var liveActivity: Activity<ShiftActivityAttributes>?
     /// GPS fixes arrive every second; the card is refreshed at most this often.
@@ -115,9 +146,9 @@ final class AppState: NSObject, ObservableObject {
         var loadFailed = false
         let loadedState: SharedState
 
-        switch SharedStore.loadResult() {
+        switch SharedStore.loadMetadataResult() {
         case .success(let stored):
-            loadedState = stored ?? SharedState()
+            loadedState = Self.withActiveRouteLoaded(stored ?? SharedState())
         case .failure(let error):
             // The retries inside `loadResult()` already failed. Keep the broken
             // copies instead of overwriting them, then carry on with a fresh
@@ -132,8 +163,10 @@ final class AppState: NSObject, ObservableObject {
         lastObservedStoreToken = loadedState.changeToken
 
         authorizationStatus = .notDetermined
-        isDevMode = DevControl.isAvailable
-            && UserDefaults.standard.bool(forKey: DevControl.enabledDefaultsKey)
+        // Developer Mode always starts disabled; it can only be enabled by an
+        // eligible signed-in tester account after launch.
+        isDevMode = false
+        UserDefaults.standard.removeObject(forKey: DevControl.legacyEnabledDefaultsKey)
         super.init()
 
         if loadFailed {
@@ -231,25 +264,32 @@ final class AppState: NSObject, ObservableObject {
     func handleScenePhase(_ phase: ScenePhase) {
         switch phase {
         case .active:
-            reloadFromStore()
-            if isDevMode {
-                manager.stopUpdatingLocation()
-            } else if state.activeShift != nil, isAuthorized {
-                startTracking()
-            } else {
-                manager.stopUpdatingLocation()
-            }
-            if LiveActivitySupport.isAvailable {
-                if state.activeShift != nil {
-                    startLiveActivityIfNeeded()
-                }
-            } else {
-                endUnsupportedLiveActivitiesIfNeeded()
+            // The metadata read/merge runs off the main thread; when the store
+            // token did not change there is no decode at all (#47).
+            reloadFromStoreInBackground { [weak self] in
+                self?.handleActiveScene()
             }
         case .inactive, .background:
             persist(force: true)
         @unknown default:
             break
+        }
+    }
+
+    private func handleActiveScene() {
+        if isDevMode {
+            manager.stopUpdatingLocation()
+        } else if state.activeShift != nil, isAuthorized {
+            startTracking()
+        } else {
+            manager.stopUpdatingLocation()
+        }
+        if LiveActivitySupport.isAvailable {
+            if state.activeShift != nil {
+                startLiveActivityIfNeeded()
+            }
+        } else {
+            endUnsupportedLiveActivitiesIfNeeded()
         }
     }
 
@@ -592,44 +632,84 @@ final class AppState: NSObject, ObservableObject {
 
     // MARK: DevMode
 
-    /// Validates the test-phase password and turns developer mode on.
-    /// Returns false when the password is wrong.
-    @discardableResult
-    func unlockDevMode(password: String) -> Bool {
-        guard DevControl.isAvailable else { return false }
-        guard DevControl.passwordMatches(password) else { return false }
+    /// Single entry point that maps the current auth session to DevMode access.
+    /// Only a signed-in tester account (`app_metadata.dev_mode == true`) is
+    /// eligible; the enabled state is remembered per user id.
+    func applySessionDevModeAccess(userID: UUID?, isTester: Bool) {
+        devModeUserID = userID
+        let eligible = DevModePolicy.isEligible(userID: userID, isTester: isTester)
+        isDevModeEligible = eligible
 
-        enableDevMode()
-        return true
+        if DevModePolicy.shouldRestoreEnabled(
+            currentUserID: userID,
+            eligible: eligible,
+            enabledForUserID: enabledForUserID
+        ) {
+            if !isDevMode {
+                activateDevMode(persistOwner: false, notify: false)
+            }
+            return
+        }
+
+        if isDevMode {
+            // Session change: do not start real GPS tracking or ask for
+            // location permission (unlike the manual quit).
+            deactivateDevMode(restartTracking: false, notify: false)
+        }
+
+        // If the stored owner is the current user and they are no longer
+        // eligible (e.g. the flag was removed on the Dashboard), forget them.
+        if let userID, !eligible, enabledForUserID == userID {
+            enabledForUserID = nil
+        }
     }
 
     func enableDevMode() {
-        guard DevControl.isAvailable else { return }
-        guard !isDevMode else { return }
+        guard isDevModeEligible, let userID = devModeUserID, !isDevMode else { return }
 
-        devLocation = seedDevLocation()
-        isDevMode = true
-        UserDefaults.standard.set(true, forKey: DevControl.enabledDefaultsKey)
-        manager.stopUpdatingLocation()
-        haptic(.medium)
-        showToast("DevMode aktiválva")
+        enabledForUserID = userID
+        activateDevMode(persistOwner: false, notify: true)
     }
 
     func quitDevMode() {
         guard isDevMode else { return }
 
+        enabledForUserID = nil
+        haptic(.medium)
+        deactivateDevMode(restartTracking: true, notify: true)
+    }
+
+    private func activateDevMode(persistOwner: Bool, notify: Bool) {
+        isDevMode = true
+        if devLocation == nil {
+            devLocation = seedDevLocation()
+        }
+        // An auto-restore may run after `activate()` already started real
+        // tracking for an active shift; DevMode must stop it.
+        manager.stopUpdatingLocation()
+        if persistOwner {
+            enabledForUserID = devModeUserID
+        }
+        if notify {
+            haptic(.medium)
+            showToast("DevMode aktiválva")
+        }
+    }
+
+    private func deactivateDevMode(restartTracking: Bool, notify: Bool) {
         isDevMode = false
         devLocation = nil
-        UserDefaults.standard.set(false, forKey: DevControl.enabledDefaultsKey)
-        haptic(.medium)
-        showToast("DevMode kikapcsolva")
 
-        if state.activeShift != nil {
+        if restartTracking, state.activeShift != nil {
             if isAuthorized {
                 startTracking()
             } else {
                 requestPermissionIfNeeded()
             }
+        }
+
+        if notify {
+            showToast("DevMode kikapcsolva")
         }
     }
 
@@ -850,77 +930,313 @@ final class AppState: NSObject, ObservableObject {
         // A state file we could not read must never be overwritten.
         guard !storeIsReadOnly else { return }
 
-        // A Live Activity action may have changed the shared state
-        // while the app was tracking in the background. Adopt its changes
-        // before writing - for structural saves too, otherwise a `force` save
-        // silently drops them. A token that only differs because of our own
-        // local mutation must not trigger a merge: the store still holds the
-        // pre-undo copy of the active shift (#45).
-        if SharedStore.currentChangeToken() != lastObservedStoreToken,
-           case .success(let loaded) = SharedStore.loadResult(),
-           let stored = loaded {
+        if isPersisting {
+            needsPersist = true
+            return
+        }
+        beginPersistCycle()
+    }
+
+    /// Starts one persistence cycle. The expensive part (decoding the stored
+    /// state for a merge, encoding and writing the snapshot) runs on
+    /// `persistQueue`; only the snapshot capture and the small metadata merge
+    /// stay on the main thread (#37).
+    private func beginPersistCycle() {
+        isPersisting = true
+        needsPersist = false
+        lastSavedAt = Date()
+        beginPersistBackgroundTask()
+
+        let observedToken = lastObservedStoreToken
+        guard SharedStore.currentChangeToken() != observedToken else {
+            startPersistWrite()
+            return
+        }
+
+        // A Live Activity action (or another process) changed the store: read
+        // its metadata off the main thread, then merge it into the current
+        // memory state and save the result.
+        let activeID = state.activeShift?.id
+        let activeHasPoints = !(state.activeShift?.points.isEmpty ?? true)
+
+        persistQueue.async { [weak self] in
+            var loadedState: SharedState?
+            switch SharedStore.loadMetadataResult() {
+            case .success(let loaded):
+                loadedState = loaded
+            case .failure(let error):
+                NSLog("[AppState] state reload before save failed: \(error.localizedDescription)")
+            }
+
+            // The active route is usually already in memory. Only read it when
+            // the stored copy could be adopted without memory points.
+            if let loaded = loadedState,
+               let active = loaded.activeShift,
+               active.points.isEmpty,
+               active.id != activeID || !activeHasPoints {
+                loadedState = Self.withActiveRouteLoaded(loaded)
+            }
+
+            DispatchQueue.main.async { [weak self] in
+                self?.continuePersistAfterLoad(loadedState: loadedState)
+            }
+        }
+    }
+
+    private func continuePersistAfterLoad(loadedState: SharedState?) {
+        if let stored = loadedState {
             state = SharedStateMerge.merge(
                 memory: state,
                 stored: stored,
                 locallyDeletedIDs: locallyDeletedShiftIDs,
                 locallyDeletedEventIDs: locallyDeletedEventIDs
             )
-            lastObservedStoreToken = stored.changeToken
+        }
+        startPersistWrite()
+    }
+
+    private func startPersistWrite() {
+        // A change that arrived during the metadata read is already part of
+        // this snapshot, so the pending request is satisfied now.
+        needsPersist = false
+        handleActiveShiftStoppedByLiveActivity()
+
+        let snapshot = state
+        let deletedShifts = locallyDeletedShiftIDs
+        let deletedEvents = locallyDeletedEventIDs
+        let persistedRoutes = Self.closedRoutes(in: snapshot)
+
+        persistQueue.async { [weak self] in
+            let saved = SharedStore.save(snapshot)
+            DispatchQueue.main.async { [weak self] in
+                self?.finishPersistWrite(
+                    saved: saved,
+                    savedState: snapshot,
+                    deletedShifts: deletedShifts,
+                    deletedEvents: deletedEvents,
+                    persistedRoutes: persistedRoutes
+                )
+            }
+        }
+    }
+
+    private func finishPersistWrite(
+        saved: Bool,
+        savedState: SharedState,
+        deletedShifts: Set<UUID>,
+        deletedEvents: Set<UUID>,
+        persistedRoutes: [UUID: [TrackPoint]]
+    ) {
+        isPersisting = false
+
+        if saved {
+            // Only the deletions and routes that were part of this snapshot
+            // are settled; changes made while the write was running stay
+            // pending for the next cycle.
+            locallyDeletedShiftIDs.subtract(deletedShifts)
+            locallyDeletedEventIDs.subtract(deletedEvents)
+            lastObservedStoreToken = max(lastObservedStoreToken, savedState.changeToken)
+            stripPersistedRoutePointsFromMemory(persistedRoutes)
+        } else {
+            NSLog("[AppState] save failed")
         }
 
-        // The Live Activity may have stopped the shift while
-        // the app kept tracking in the background. Stop the GPS and finish the
-        // card, otherwise the tracker would run until the app is opened.
+        if needsPersist {
+            beginPersistCycle()
+        } else {
+            endPersistBackgroundTask()
+        }
+    }
+
+    private func handleActiveShiftStoppedByLiveActivity() {
+        // The Live Activity may have stopped the shift while the app kept
+        // tracking in the background. Stop the GPS and finish the card,
+        // otherwise the tracker would run until the app is opened.
         if state.activeShift == nil, liveActivity != nil {
             endLiveActivity()
             manager.stopUpdatingLocation()
         } else if state.activeShift == nil, !isDevMode {
             manager.stopUpdatingLocation()
         }
+    }
 
-        lastSavedAt = now
-        if SharedStore.save(state) {
-            locallyDeletedShiftIDs.removeAll()
-            locallyDeletedEventIDs.removeAll()
-            lastObservedStoreToken = state.changeToken
-        } else {
-            NSLog("[AppState] save failed")
+    /// Closed routes that carry points in this snapshot. Only these exact
+    /// routes were written by the save, so only these can be stripped from
+    /// memory afterwards without dropping newer points (#37).
+    private static func closedRoutes(in state: SharedState) -> [UUID: [TrackPoint]] {
+        var routes: [UUID: [TrackPoint]] = [:]
+        for shift in state.shifts where !shift.points.isEmpty {
+            routes[shift.id] = shift.points
+        }
+        for shift in state.quarantinedShifts where !shift.points.isEmpty {
+            routes[shift.id] = shift.points
+        }
+        return routes
+    }
+
+    private func stripPersistedRoutePointsFromMemory(_ persistedRoutes: [UUID: [TrackPoint]]) {
+        guard !persistedRoutes.isEmpty else { return }
+
+        for index in state.shifts.indices {
+            let shift = state.shifts[index]
+            if let saved = persistedRoutes[shift.id], shift.points == saved {
+                state.shifts[index].points = []
+            }
+        }
+        for index in state.quarantinedShifts.indices {
+            let shift = state.quarantinedShifts[index]
+            if let saved = persistedRoutes[shift.id], shift.points == saved {
+                state.quarantinedShifts[index].points = []
+            }
         }
     }
 
-    /// Re-reads the store after the Live Activity (or another process) changed it.
-    /// Route points collected in memory are merged back into the same shift.
-    /// A failed read never replaces the in-memory state.
+    private func beginPersistBackgroundTask() {
+        guard persistBackgroundTask == .invalid else { return }
+        persistBackgroundTask = UIApplication.shared.beginBackgroundTask(
+            withName: "DeliveryStat.Persist"
+        ) { [weak self] in
+            DispatchQueue.main.async {
+                self?.endPersistBackgroundTask()
+            }
+        }
+    }
+
+    private func endPersistBackgroundTask() {
+        guard persistBackgroundTask != .invalid else { return }
+        let task = persistBackgroundTask
+        persistBackgroundTask = .invalid
+        UIApplication.shared.endBackgroundTask(task)
+    }
+
+    /// Waits until every queued background save has finished. Used by tests
+    /// that assert on the stored state right after an AppState mutation.
+    @MainActor
+    func flushPendingPersistence() async {
+        while isPersisting || needsPersist {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+    }
+
+    /// Re-reads the metadata store after the Live Activity (or another process)
+    /// changed it. Route points collected in memory are merged back into the
+    /// same shift. A failed read never replaces the in-memory state.
+    ///
+    /// The cheap change-token check runs first: when nothing changed the store
+    /// is not decoded at all (#47). Closed routes stay in their own files and
+    /// are loaded only by the shift detail view.
     func reloadFromStore() {
-        let stored: SharedState
-        switch SharedStore.loadResult() {
-        case .success(let loaded):
-            guard let loaded else { return }
-            stored = loaded
-            // A previous read failure is no longer relevant.
-            stateLoadError = nil
-            lastObservedStoreToken = stored.changeToken
-        case .failure(let error):
-            // Do not switch the whole session to read-only here: the store is
-            // often only locked for a moment by another process. The memory state is
-            // kept, `persist` keeps writing, and the next successful read heals
-            // this warning.
-            NSLog("[AppState] reload failed: \(error.localizedDescription)")
-            stateLoadError = "A mentett állapot most nem olvasható. A munkamenet adatai a memóriában megvannak, a mentés továbbra is működik."
+        guard shouldReloadFromStore() else { return }
+        storeReloadGeneration += 1
+        applyReloadResult(SharedStore.loadMetadataResult())
+    }
+
+    private func shouldReloadFromStore() -> Bool {
+        stateLoadError != nil || SharedStore.currentChangeToken() != lastObservedStoreToken
+    }
+
+    /// Background variant used on foreground entry (#47): only the small
+    /// metadata file is read off the main thread; the merge is applied on the
+    /// main thread once the result is ready.
+    private func reloadFromStoreInBackground(completion: @escaping () -> Void) {
+        guard shouldReloadFromStore() else {
+            completion()
             return
         }
 
-        let previousClosed = Dictionary(
-            state.shifts.map { ($0.id, $0.syncTimestamp) },
-            uniquingKeysWith: { _, newest in newest }
-        )
+        storeReloadGeneration += 1
+        let generation = storeReloadGeneration
+        let memory = state
+        let deletedShifts = locallyDeletedShiftIDs
+        let deletedEvents = locallyDeletedEventIDs
 
-        state = SharedStateMerge.merge(
-            memory: state,
-            stored: stored,
-            locallyDeletedIDs: locallyDeletedShiftIDs,
-            locallyDeletedEventIDs: locallyDeletedEventIDs
-        )
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = SharedStore.loadMetadataResult()
+            switch result {
+            case .failure(let error):
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    if self.storeReloadGeneration == generation {
+                        self.applyReloadFailure(error)
+                    }
+                    completion()
+                }
+
+            case .success(let loaded):
+                guard let stored = loaded else {
+                    DispatchQueue.main.async { completion() }
+                    return
+                }
+
+                let previousClosed = Dictionary(
+                    memory.shifts.map { ($0.id, $0.syncTimestamp) },
+                    uniquingKeysWith: { _, newest in newest }
+                )
+                let merged = Self.withActiveRouteLoaded(
+                    SharedStateMerge.merge(
+                        memory: memory,
+                        stored: stored,
+                        locallyDeletedIDs: deletedShifts,
+                        locallyDeletedEventIDs: deletedEvents
+                    )
+                )
+
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    if self.storeReloadGeneration == generation {
+                        self.applyReloadedState(
+                            stored: stored,
+                            merged: merged,
+                            previousClosed: previousClosed
+                        )
+                    }
+                    completion()
+                }
+            }
+        }
+    }
+
+    private func applyReloadResult(_ result: Result<SharedState?, Error>) {
+        switch result {
+        case .success(let loaded):
+            guard let loaded else { return }
+            let previousClosed = Dictionary(
+                state.shifts.map { ($0.id, $0.syncTimestamp) },
+                uniquingKeysWith: { _, newest in newest }
+            )
+            let merged = Self.withActiveRouteLoaded(
+                SharedStateMerge.merge(
+                    memory: state,
+                    stored: loaded,
+                    locallyDeletedIDs: locallyDeletedShiftIDs,
+                    locallyDeletedEventIDs: locallyDeletedEventIDs
+                )
+            )
+            applyReloadedState(stored: loaded, merged: merged, previousClosed: previousClosed)
+
+        case .failure(let error):
+            applyReloadFailure(error)
+        }
+    }
+
+    private func applyReloadFailure(_ error: Error) {
+        // Do not switch the whole session to read-only here: the store is
+        // often only locked for a moment by another process. The memory state is
+        // kept, `persist` keeps writing, and the next successful read heals
+        // this warning.
+        NSLog("[AppState] reload failed: \(error.localizedDescription)")
+        stateLoadError = "A mentett állapot most nem olvasható. A munkamenet adatai a memóriában megvannak, a mentés továbbra is működik."
+    }
+
+    private func applyReloadedState(
+        stored: SharedState,
+        merged: SharedState,
+        previousClosed: [UUID: Date]
+    ) {
+        // A previous read failure is no longer relevant.
+        stateLoadError = nil
+        lastObservedStoreToken = stored.changeToken
+        state = merged
 
         // Closed shifts created or edited by a Live Activity action must join the sync
         // queue. The combined callback marks the row dirty and starts a sync.
@@ -945,6 +1261,16 @@ final class AppState: NSObject, ObservableObject {
 
         for shift in remoteShifts where shift.id != activeID {
             if let index = kept.firstIndex(where: { $0.id == shift.id }) {
+                let existing = kept[index]
+                // Route points are stored in separate files and may not be in
+                // memory: compare metadata only. An unchanged pull must not
+                // rewrite the store on each foreground entry (#36, #47).
+                if existing.withoutRoutePoints() == shift.withoutRoutePoints() {
+                    if !shift.points.isEmpty, !SharedStore.routeExists(for: shift.id) {
+                        SharedStore.saveRoute(shift.points, for: shift.id)
+                    }
+                    continue
+                }
                 kept[index] = shift
             } else {
                 kept.append(shift)
@@ -956,11 +1282,26 @@ final class AppState: NSObject, ObservableObject {
         // A pull re-returns every row (`gte since`), so an unchanged result is
         // the normal case. Bumping the token and forcing a save here would
         // rewrite the store on each foreground entry (#36).
-        guard merged != state.shifts else { return }
+        guard merged.map({ $0.withoutRoutePoints() })
+            != state.shifts.map({ $0.withoutRoutePoints() }) else {
+            return
+        }
 
         state.shifts = merged
         state.changeToken += 1
         persist(force: true)
+    }
+
+    /// Makes sure the running shift has its route points in memory for
+    /// tracking. Closed shift routes are loaded lazily by the detail view (#47).
+    private static func withActiveRouteLoaded(_ state: SharedState) -> SharedState {
+        guard var active = state.activeShift, active.points.isEmpty else { return state }
+        let points = SharedStore.loadRoute(for: active.id)
+        guard !points.isEmpty else { return state }
+        active.points = points
+        var copy = state
+        copy.activeShift = active
+        return copy
     }
 
     // MARK: Location handling

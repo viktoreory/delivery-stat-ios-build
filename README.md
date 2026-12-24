@@ -276,5 +276,6 @@ DeliveryStat/
 - Replace the app icon in `Assets.xcassets/AppIcon.appiconset` (keep it 24-bit
   RGB without an alpha channel for App Store submission). The current 1024×1024
   icon is full-bleed artwork (no pre-rounded corners); the preview favicon/logo
-  (`preview/app-icon.png`, 256×256) is a downscaled copy of it.
-  `scripts/make-icon.ps1` can generate a simple procedural alternative.
+  (`preview/app-icon.png`, 256×256) and the in-app `AppLogo.imageset`
+  (`app-logo.png` 128×128, `@2x` 256×256, `@3x` 384×384) are downscaled copies
+  of it. `scripts/make-icon.ps1` can generate a simple procedural alternative.

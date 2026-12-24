@@ -115,26 +115,31 @@ enum PlacemarkName {
 /// running app merges the change into its memory on the next save (the change
 /// token changed) and on the next foreground.
 enum ShiftActivityActions {
-    /// Records the order, pushes it to the card immediately, then resolves the
-    /// address and fills the event name in (the intent awaits that, which keeps
-    /// the app process alive until the geocoder answers).
+    /// Records the order in the small metadata store, pushes it to the card
+    /// immediately, then resolves the address in the background. The geocoder
+    /// is no longer awaited, so it cannot delay the intent or the card update
+    /// (#46).
     static func record(kind: OrderKind) async {
-        var state = SharedStore.load()
+        var state = SharedStore.loadMetadata()
         guard case .success(let event) = ShiftEngine.recordEvent(state: &state, kind: kind, at: nil) else {
             return
         }
 
-        SharedStore.save(state)
-        push(state)
+        SharedStore.saveMetadata(state)
+        await push(state)
 
-        await fillRestaurantName(for: event)
+        Task(priority: .utility) {
+            await fillRestaurantName(for: event)
+        }
     }
 
+    /// Stops the shift using only the metadata store; the route file is left
+    /// untouched (#46).
     static func stopShift() {
-        var state = SharedStore.load()
+        var state = SharedStore.loadMetadata()
         guard let finished = ShiftEngine.stopShift(state: &state) else { return }
 
-        SharedStore.save(state)
+        SharedStore.saveMetadata(state)
         end(finished: finished)
     }
 
@@ -155,7 +160,7 @@ enum ShiftActivityActions {
             return
         }
 
-        var state = SharedStore.load()
+        var state = SharedStore.loadMetadata()
         // Never overwrite a name the user typed; only fill an empty one.
         guard let current = state.allShifts
             .flatMap(\.events)
@@ -172,19 +177,17 @@ enum ShiftActivityActions {
             return
         }
 
-        SharedStore.save(state)
-        push(state)
+        SharedStore.saveMetadata(state)
+        await push(state)
     }
 
-    private static func push(_ state: SharedState) {
+    private static func push(_ state: SharedState) async {
         guard let shift = state.activeShift else { return }
         let content = ShiftActivityAttributes.ContentState.activityContent(for: shift)
 
-        Task {
-            for activity in Activity<ShiftActivityAttributes>.activities
-            where activity.activityState == .active {
-                await activity.update(content)
-            }
+        for activity in Activity<ShiftActivityAttributes>.activities
+        where activity.activityState == .active {
+            await activity.update(content)
         }
     }
 
