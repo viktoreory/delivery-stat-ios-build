@@ -210,6 +210,11 @@ struct AuthView: View {
                 finish(skipped: false)
             }
         }
+        .onAppear {
+            // Load the hCaptcha WebView while the user is still typing, so the
+            // challenge opens promptly after tapping the sign-in button.
+            CaptchaService.shared.prepare()
+        }
         .onDisappear {
             cooldownTask?.cancel()
         }
