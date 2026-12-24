@@ -155,7 +155,7 @@ the queue.
 All jobs use:
 
 ```yaml
-runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'macos-26' }}
+runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'macos-15' }}
 ```
 
 To try another pool for push builds, set the repository variable instead of
@@ -165,20 +165,19 @@ editing the workflow (no extra commit and no extra push run):
 gh variable set CI_RUNNER --body macos-15 --repo viktoreory/delivery-stat-ios-build
 ```
 
-`scripts/ci-auto-retry.ps1 -Ref <branch>` watches the newest `push` **or**
-`workflow_dispatch` run for the branch. A run still queued after 5 minutes (or
-a run whose jobs were cancelled because no runner was acquired) is cancelled
-and re-dispatched on the next runner label in the list (`macos-26`, `macos-15`,
-`macos-15-intel`, `macos-26-intel`). A run that is already `in_progress` is left
-alone, and a real job failure is not rotated (that is a code problem). The
-rotation does not need a workflow edit or a new commit; only a run stuck on a
-congested pool gets cancelled and replaced.
+Every push and workflow dispatch also starts the `rotate` job in `ios-ci.yml`
+on `ubuntu-latest` (cheap and immediately available). It watches the macOS jobs
+of the same run: if they are still queued after 5 minutes, or were all cancelled
+without a runner, it dispatches the same branch with the next runner label in
+the list (`macos-26`, `macos-15`, `macos-15-intel`, `macos-26-intel`). The new
+run shares the concurrency group, so it cancels the old one. If a macOS job
+already has a runner, completed, or failed, the rotate job just exits (a real
+job failure is not rotated; that is a code problem). Because the rotator runs
+inside the workflow run itself, it does not depend on cron/schedule timing or
+on a local PC.
 
-Once merged to `main`, `.github/workflows/ci-rotator.yml` runs the same script
-with `-AllBranches` on a schedule every 5 minutes (on `ubuntu-latest`, using
-`GITHUB_TOKEN` with `actions: write`). It rotates queued runs for every branch
-automatically, without needing this PC or a manual command. Until then, run the
-script locally on the feature branch as above.
+`scripts/ci-auto-retry.ps1 -Ref <branch>` remains available as a manual/local
+fallback for a queued run from the command line.
 
 The host architecture does not change the output (the device build is arm64).
 The test destination is not hard-coded: a `simctl` step picks an available
