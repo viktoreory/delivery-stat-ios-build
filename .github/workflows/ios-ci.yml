@@ -13,13 +13,13 @@ name: iOS build
 # (x64), `macos-26` (arm64) and `macos-26-intel` (x64) have all produced "The
 # job was not acquired by Runner of type hosted" after ~15 min in the queue.
 # Pushes/PRs use the repository variable `CI_RUNNER` when set, otherwise the
-# `macos-26` default. Change `CI_RUNNER` (Settings -> Actions -> Variables) to
+# `macos-15` default. Change `CI_RUNNER` (Settings -> Actions -> Variables) to
 # try another pool without editing this file or creating another commit.
-# `scripts/ci-auto-retry.ps1` also rotates pushed runs: when a run stays queued
-# for 5 minutes it cancels it and dispatches the same branch with the next
-# runner label through the `runner` input below. The host architecture does not
-# affect the output: the simulator build is arch-native, the device build
-# targets arm64 regardless.
+# The `rotate` job below runs on ubuntu-latest alongside every push/dispatch:
+# when the macOS jobs stay queued for 5 minutes it dispatches the same branch
+# with the next runner label through the `runner` input. The host architecture
+# does not affect the output: the simulator build is arch-native, the device
+# build targets arm64 regardless.
 
 on:
   push:
@@ -27,14 +27,14 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: "macOS runner label (scripts/ci-auto-retry.ps1 rotates pools)"
+        description: "macOS runner label (rotate job rotates pools)"
         required: false
-        default: macos-26
+        default: macos-15
         type: choice
         options:
-          - macos-26
           - macos-15
           - macos-15-intel
+          - macos-26
           - macos-26-intel
 
 concurrency:
@@ -48,8 +48,8 @@ env:
 jobs:
   compile:
     name: Compile (no signing)
-    # Dispatch input, else repository variable CI_RUNNER, else macos-26.
-    runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'macos-26' }}
+    # Dispatch input, else repository variable CI_RUNNER, else macos-15.
+    runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'macos-15' }}
     # 30 minutes was hit once (dependency compilation + simulator boot on a slow
     # Intel runner). The build needs ~17-24 minutes, so 45 leaves room.
     timeout-minutes: 45
@@ -164,7 +164,7 @@ jobs:
     # Every pushed branch (and manual dispatch) gets a sideloadable artifact;
     # PR runs already cover the same commit via their branch push.
     if: github.event_name != 'pull_request'
-    runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'macos-26' }}
+    runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'macos-15' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -255,6 +255,30 @@ jobs:
             build/ipa/*.ipa
           if-no-files-found: error
 
+  # Watches the macOS jobs of THIS run and rotates to the next pool if they
+  # stay queued for 5 minutes. Runs on ubuntu-latest, so it starts immediately
+  # even while the macOS jobs wait for a runner. Dispatching the next run on
+  # the same branch also cancels this run via the concurrency group above.
+  rotate:
+    name: Rotate queued run
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Watch runner queue and rotate if stuck
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          pwsh -NoProfile -File scripts/ci-rotate-run.ps1
+          -RunId "${{ github.run_id }}"
+          -Ref "${{ github.ref_name }}"
+          -Repo "${{ github.repository }}"
+
   # Real signed .ipa. Requires a paid Apple Developer Program membership plus
   # repo configuration (see docs/IOS_BUILD_SHIP.md):
   #   variable IOS_SIGNING_ENABLED=true, IOS_BUNDLE_ID, IOS_EXPORT_METHOD
@@ -263,7 +287,7 @@ jobs:
     name: Archive + export .ipa
     if: github.event_name == 'workflow_dispatch' && vars.IOS_SIGNING_ENABLED == 'true'
     needs: compile
-    runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'macos-26' }}
+    runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'macos-15' }}
     timeout-minutes: 45
     env:
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}

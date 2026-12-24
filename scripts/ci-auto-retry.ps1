@@ -1,6 +1,7 @@
 # Keeps the iOS CI moving while the GitHub-hosted macOS runner pools are
-# congested. Run locally or from .github/workflows/ci-rotator.yml (scheduled
-# every 5 minutes) with -AllBranches:
+# congested. This is the local/manual fallback; the primary rotation is the
+# `rotate` job in ios-ci.yml (scripts/ci-rotate-run.ps1), which runs inside each
+# CI run. Run locally with -Ref <branch> or -AllBranches:
 #
 #   - the newest push/workflow_dispatch run for each branch is monitored
 #   - a run that already has a runner (in_progress)                  -> do nothing
