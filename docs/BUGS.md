@@ -5,15 +5,13 @@
 > hibák következnek. Minden tételnél külön javítási javaslat szerepel.
 >
 > **Állapot (2026-12-24):**
-> - **Javítva:** #1–#16, #18–#36, #38–#39, #41–#50. Ahol a tételnél
+> - **Javítva:** #1–#16, #18–#50. Ahol a tételnél
 >   `**Állapot:** javítva (dátum)` és `**Javítás:**` blokk szerepel, ott a
 >   javítás meg is történt (a CI `xcodebuild test` futtatja a hozzá tartozó
 >   teszteket). A #1–#21 tételeknél a részletes állapot a lenti
 >   „Javítások állapota (2026-12-15)” táblázatban van.
 > - **Részben:** #17 – a DevMode terméktulajdonosi döntésre Release-ben is
 >   elérhető, jelszóval védve (lásd a tétel 2026-12-16-i megjegyzését).
-> - **Nyitva:** #37 – `persist` szinkron fájl-I/O a fő szálon, szándékosan
->   (csak mérés után érdemes aszinkron író sort bevezetni).
 > - **Nyitva:** #51 – a 2026-12-20-i **éles használat** hibái a fájl végén,
 >   az „Éles használat” szakaszban.
 >
@@ -1118,7 +1116,7 @@ mentés történik.
 **Súlyosság:** alacsony (UI-akadás)
 **Hely:** `Services/AppState.swift` – `persist` (529–555. sor);
 `Shared/SharedStore.swift` – `loadResult`/`save`
-**Állapot:** nyitva (szándékosan – csak mérés után)
+**Állapot:** javítva (2026-12-24)
 
 **Ok:** minden force mentés a main threaden dekódolja a tárolt JSON-t
 (merge-hez), majd `NSFileCoordinator`-ral ír. Nagy útvonal esetén (több ezer
@@ -1130,6 +1128,37 @@ rögzítésekor.
   a teljes dekódolást végezd háttérsoron.
 - Írás: snapshot készítés a main threaden, tényleges I/O háttérsoron, majd
   visszahívás.
+
+**Javítás:**
+- `AppState.persist` már nem végez fájl-I/O-t a fő szálon: a fő szál csak a
+  szinkronizálandó állapot snapshotját készíti el, majd egy soros
+  háttérsoron (`persistQueue`) fut a store-token ellenőrzése utáni metadata
+  betöltés, a JSON kódolás és a `SharedStore.save` (route fájlok, metaadat,
+  `.bak`, UserDefaults tükör). A completion a fő szálon frissíti a
+  `locallyDeleted*` halmazokat, a `lastObservedStoreToken`-t és a
+  munkamenet-állapotot.
+- Ha a mentés közben újabb módosítás történik, a `needsPersist` jelző miatt
+  a kör végén egy friss snapshotból újra lefut; a törlésjelölések csak a
+  ténylegesen elmentett snapshot erejéig törlődnek.
+- Az idegen (Live Activity) store-változás metadata-dekódolása is
+  háttérsoron történik; a merge a fő szálon, a mindenkori memóriaállapottal
+  fut, így nem veszhet el a mentés közbeni helyi módosítás.
+- A zárt műszakok útvonalpontjai csak akkor törlődnek a memóriából, ha
+  pontosan az elmentett snapshot részei voltak (nem dobhat el közben
+  keletkezett új pontokat).
+- A háttérírás `UIApplication.beginBackgroundTask`-kal kap időt a
+  háttérbe lépéskor; a `flushPendingPersistence()` async hook a teszteknek
+  adja meg a befejezés garanciáját.
+- Preview paritás: `preview/index.html` – ott nincs lemez-I/O; a lassú
+  művelet a teljes DOM/térkép újrarenderelés. A műszak indítása/leállítása,
+  rendelés rögzítése, undo, törlés és reset azonnal frissíti a kártyát és a
+  státuszt, a nehéz paneleket (route, history, stats, settings) pedig egy
+  következő frame-re halasztott, coalescalt `scheduleHeavyRender()` rajzolja.
+- Tesztek (`SharedStoreTests`): `testQueuedPersistenceWritesTheLatestSnapshot`,
+  `testPersistenceMergesLiveActivityEventBeforeSaving`,
+  `testAsyncSaveWritesClosedRouteAndStripsPointsFromMemory`; a meglévő
+  persist/undo tesztek `flushPendingPersistence()`-szel várják meg a
+  háttérírást.
 
 ---
 
@@ -1752,4 +1781,11 @@ reload előbb a `changeToken`t ellenőrzi, majd háttérsoron dekódol/merge-el;
 útvonalpontok külön fájlban vannak és csak a részletnézet tölti be őket;
 natívan és a preview-ban is.
 
-**Nyitva:** #51; #37 változatlanul; #17 részben.
+**Javítva:** #37 – a `persist` fájl-I/O-ja (metadata olvasás/merge, JSON
+kódolás, route- és állapotfájl írás) soros háttérsorra került, a fő szál csak
+a snapshotot készíti és a completiont alkalmazza; coalescalt ismétlés
+`needsPersist`-tel, biztonságos route-pont törlés, háttér-task a
+háttérbe lépéshez; natívan és a preview-ban is (ott a nehéz panelek
+következő frame-re halasztott, coalescalt renderelése).
+
+**Nyitva:** #51; #17 részben.
