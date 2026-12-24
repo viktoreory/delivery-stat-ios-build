@@ -487,7 +487,17 @@ final class SyncCoordinator: ObservableObject {
         for (index, shift) in shifts.enumerated() {
             guard epoch == sessionEpoch else { return }
 
-            let row = RemoteShift(shift: shift, userID: userID)
+            // Closed routes live in separate files (#47); hydrate the shift
+            // only when it is actually uploaded.
+            let uploadShift: Shift
+            if shift.points.isEmpty {
+                let route = SharedStore.loadRoute(for: shift.id)
+                uploadShift = route.isEmpty ? shift : shift.withRoutePoints(route)
+            } else {
+                uploadShift = shift
+            }
+
+            let row = RemoteShift(shift: uploadShift, userID: userID)
             do {
                 try await client
                     .from("shifts")

@@ -16,18 +16,29 @@ enum SharedStoreError: LocalizedError {
     }
 }
 
-/// Stores the whole app state in the App Group container.
+/// Stores the app state in the App Group container.
 ///
-/// The app and Live Activity actions write this file, so every access goes
-/// through `NSFileCoordinator`. Every successful write keeps the previous
-/// decodable file as `…-state.json.bak`, and `loadResult()` tells the app apart
-/// "nothing stored yet" from "stored data exists but is unreadable" - the app
-/// must never replace a recoverable file with an empty state.
+/// Shift metadata (`deliveryStat-state.json`) is kept apart from the route
+/// points: each shift's track lives in `deliveryStat-routes/<shift-id>.json`
+/// (#46, #47). The Live Activity buttons only read/write the small metadata
+/// file, and the history list never has to decode route points; only the shift
+/// detail view loads the route it displays.
+///
+/// The app and Live Activity actions write these files, so every access goes
+/// through `NSFileCoordinator`. Every successful metadata write keeps the
+/// previous decodable file as `…-state.json.bak`, and `loadResult()` tells the
+/// app apart "nothing stored yet" from "stored data exists but is unreadable" -
+/// the app must never replace a recoverable file with an empty state.
+///
+/// Older stores kept the points inline in the state file. They are migrated on
+/// load: the points are written to the route directory and the metadata file is
+/// rewritten without them.
 enum SharedStore {
     /// Directory override for unit tests. `nil` uses the real App Group.
     static var overrideDirectory: URL?
 
     private static let backupSuffix = ".bak"
+    private static let routesDirectoryName = "deliveryStat-routes"
 
     /// True when the App Group container exists, false when only the
     /// per-process UserDefaults fallback is available (typical when a free
@@ -54,30 +65,65 @@ enum SharedStore {
         stateFileURL?.appendingPathExtension(backupSuffix)
     }
 
+    private static var routesDirectoryURL: URL? {
+        groupContainerURL?.appendingPathComponent(routesDirectoryName, isDirectory: true)
+    }
+
+    /// Route files are only used when the App Group container is available.
+    /// Without it (UserDefaults fallback) the points stay inline in the state,
+    /// otherwise they would have nowhere to live.
+    private static var usesRouteFiles: Bool { routesDirectoryURL != nil }
+
+    /// Path of a shift's route file. Exposed for tests and diagnostics.
+    static func routeFileURL(for shiftID: UUID) -> URL? {
+        routesDirectoryURL?.appendingPathComponent("\(shiftID.uuidString).json")
+    }
+
     private static var defaults: UserDefaults {
         UserDefaults(suiteName: SharedConfig.appGroupID) ?? .standard
     }
 
     // MARK: Reading
 
+    /// Full load: metadata plus every shift's route points. The app itself
+    /// uses `loadMetadataResult()` and loads a route only when it is needed.
     /// `success(nil)` means nothing has been stored yet. `failure` means stored
     /// data exists but no copy could be decoded; callers must not overwrite it
     /// before offering a way out (see `preserveUnreadableStore()`).
     static func loadResult() -> Result<SharedState?, Error> {
+        loadWithRetries {
+            switch loadMetadataOnce() {
+            case .success(let metadata):
+                return .success(metadata.map { attachAllRoutes($0) })
+            case .failure(let error):
+                return .failure(error)
+            }
+        }
+    }
+
+    /// Metadata-only load used by the app and the Live Activity actions: the
+    /// route points are not decoded at all (#46, #47).
+    static func loadMetadataResult() -> Result<SharedState?, Error> {
+        loadWithRetries { loadMetadataOnce() }
+    }
+
+    private static func loadWithRetries(
+        _ loader: () -> Result<SharedState?, Error>
+    ) -> Result<SharedState?, Error> {
         // A transient coordinator conflict, or a half-written file from another
         // process, usually clears up on a second attempt. Retrying here
         // keeps a single unlucky read from taking the whole session down with
         // it (#26). Only the failure path pays the delay.
-        var result = loadResultOnce()
+        var result = loader()
         for _ in 0..<2 {
             guard case .failure = result else { break }
             Thread.sleep(forTimeInterval: 0.04)
-            result = loadResultOnce()
+            result = loader()
         }
         return result
     }
 
-    private static func loadResultOnce() -> Result<SharedState?, Error> {
+    private static func loadMetadataOnce() -> Result<SharedState?, Error> {
         var sawStoredData = false
 
         for url in [stateFileURL, backupFileURL].compactMap({ $0 }) {
@@ -86,14 +132,18 @@ enum SharedStore {
             }
             guard let data = readData(at: url) else { continue }
             if let state = decode(data) {
-                return .success(state)
+                let metadata = migrateInlineRoutesIfNeeded(state)
+                updateChangeTokenMirror(for: metadata)
+                return .success(metadata)
             }
         }
 
         if let data = defaults.data(forKey: SharedConfig.stateKey) {
             sawStoredData = true
             if let state = decode(data) {
-                return .success(state)
+                let metadata = migrateInlineRoutesIfNeeded(state)
+                updateChangeTokenMirror(for: metadata)
+                return .success(metadata)
             }
         }
 
@@ -102,10 +152,103 @@ enum SharedStore {
         // the group is empty then, while the previous data still sits in
         // `UserDefaults.standard` because that was the fallback until now.
         if let migrated = migrateStandardDefaultsIfNeeded() {
-            return .success(migrated)
+            let metadata = migrateInlineRoutesIfNeeded(migrated)
+            updateChangeTokenMirror(for: metadata)
+            return .success(metadata)
         }
 
         return sawStoredData ? .failure(SharedStoreError.unreadableState) : .success(nil)
+    }
+
+    /// Keeps the cheap `currentChangeToken()` source in sync with a state file
+    /// that was copied to this device (for example restored from a backup).
+    private static func updateChangeTokenMirror(for state: SharedState) {
+        if defaults.integer(forKey: SharedConfig.changeTokenKey) != state.changeToken {
+            defaults.set(state.changeToken, forKey: SharedConfig.changeTokenKey)
+        }
+    }
+
+    /// Moves inline route points of an older state file into the route
+    /// directory. Once every point is safely on disk the metadata file is
+    /// rewritten without them, so the next launch is small too (#47).
+    private static func migrateInlineRoutesIfNeeded(_ state: SharedState) -> SharedState {
+        guard usesRouteFiles, containsInlineRoutePoints(state) else { return state }
+
+        var metadata = state
+        var allMoved = true
+
+        if var active = metadata.activeShift, !active.points.isEmpty {
+            if saveRoute(active.points, for: active.id) {
+                active.points = []
+                metadata.activeShift = active
+            } else {
+                allMoved = false
+            }
+        }
+
+        for index in metadata.shifts.indices where !metadata.shifts[index].points.isEmpty {
+            let shift = metadata.shifts[index]
+            if saveRoute(shift.points, for: shift.id) {
+                metadata.shifts[index].points = []
+            } else {
+                allMoved = false
+            }
+        }
+
+        for index in metadata.quarantinedShifts.indices where !metadata.quarantinedShifts[index].points.isEmpty {
+            let shift = metadata.quarantinedShifts[index]
+            if saveRoute(shift.points, for: shift.id) {
+                metadata.quarantinedShifts[index].points = []
+            } else {
+                allMoved = false
+            }
+        }
+
+        if allMoved, let data = encodeMetadata(metadata) {
+            if let url = stateFileURL {
+                // Keep the old inline file as the rollback copy.
+                try? writeCoordinated(data, to: url)
+            }
+            defaults.set(data, forKey: SharedConfig.stateKey)
+            defaults.set(metadata.changeToken, forKey: SharedConfig.changeTokenKey)
+        }
+
+        return metadata
+    }
+
+    private static func containsInlineRoutePoints(_ state: SharedState) -> Bool {
+        if state.activeShift?.points.isEmpty == false { return true }
+        if state.shifts.contains(where: { !$0.points.isEmpty }) { return true }
+        if state.quarantinedShifts.contains(where: { !$0.points.isEmpty }) { return true }
+        return false
+    }
+
+    private static func attachAllRoutes(_ state: SharedState) -> SharedState {
+        var full = state
+
+        if var active = full.activeShift, active.points.isEmpty {
+            let points = loadRoute(for: active.id)
+            if !points.isEmpty {
+                active.points = points
+                full.activeShift = active
+            }
+        }
+
+        for index in full.shifts.indices where full.shifts[index].points.isEmpty {
+            let points = loadRoute(for: full.shifts[index].id)
+            if !points.isEmpty {
+                full.shifts[index].points = points
+            }
+        }
+
+        for index in full.quarantinedShifts.indices where full.quarantinedShifts[index].points.isEmpty {
+            let points = loadRoute(for: full.quarantinedShifts[index].id)
+            if !points.isEmpty {
+                full.quarantinedShifts[index].points = points
+            }
+        }
+
+        return full
     }
 
     /// Copies the state that was written while the App Group was unavailable
@@ -124,18 +267,21 @@ enum SharedStore {
             return nil
         }
 
-        if let data = encode(state) {
+        // Write the route files before the metadata so a crash between the two
+        // cannot lose the route.
+        let metadata = migrateInlineRoutesIfNeeded(state)
+        if let data = encodeMetadata(metadata) {
             if let url = stateFileURL {
                 try? writeCoordinated(data, to: url)
             }
             defaults.set(data, forKey: SharedConfig.stateKey)
-            defaults.set(state.changeToken, forKey: SharedConfig.changeTokenKey)
+            defaults.set(metadata.changeToken, forKey: SharedConfig.changeTokenKey)
         }
 
         UserDefaults.standard.removeObject(forKey: SharedConfig.stateKey)
         UserDefaults.standard.removeObject(forKey: SharedConfig.changeTokenKey)
         NSLog("[SharedStore] moved the local state from UserDefaults.standard into the App Group container")
-        return state
+        return metadata
     }
 
     /// Moves the unreadable copies out of the way so the app can keep saving
@@ -173,7 +319,8 @@ enum SharedStore {
     }
 
     /// Lenient variant for callers that cannot do anything about a broken
-    /// store beyond showing an empty state.
+    /// store beyond showing an empty state. Loads the full state including
+    /// route points.
     static func load() -> SharedState {
         switch loadResult() {
         case .success(let state):
@@ -184,17 +331,108 @@ enum SharedStore {
         }
     }
 
+    /// Lenient metadata-only variant used by the Live Activity actions (#46).
+    static func loadMetadata() -> SharedState {
+        switch loadMetadataResult() {
+        case .success(let state):
+            return state ?? SharedState()
+        case .failure(let error):
+            NSLog("[SharedStore] state unreadable: \(error.localizedDescription)")
+            return SharedState()
+        }
+    }
+
+    // MARK: Reading and writing routes
+
+    /// Loads one shift's route points. Missing or unreadable files yield an
+    /// empty route instead of failing the whole state.
+    static func loadRoute(for shiftID: UUID) -> [TrackPoint] {
+        guard let primary = routeFileURL(for: shiftID) else { return [] }
+        let candidates = [primary, primary.appendingPathExtension(backupSuffix)]
+
+        for url in candidates where fileExists(url) {
+            guard let data = readData(at: url) else { continue }
+            if let points = try? JSONDecoder().decode([TrackPoint].self, from: data) {
+                return points
+            }
+        }
+        return []
+    }
+
+    /// Whether a shift already has a route file (primary or backup).
+    static func routeExists(for shiftID: UUID) -> Bool {
+        guard let primary = routeFileURL(for: shiftID) else { return false }
+        return fileExists(primary) || fileExists(primary.appendingPathExtension(backupSuffix))
+    }
+
+    /// Writes one shift's route points. Never removes existing route files.
+    @discardableResult
+    static func saveRoute(_ points: [TrackPoint], for shiftID: UUID) -> Bool {
+        guard !points.isEmpty else { return true }
+        guard usesRouteFiles else { return true }
+        guard let url = routeFileURL(for: shiftID),
+              let data = try? JSONEncoder().encode(points) else {
+            return false
+        }
+
+        do {
+            try writeRouteCoordinated(data, to: url)
+            return true
+        } catch {
+            NSLog("[SharedStore] route write failed for \(shiftID): \(error.localizedDescription)")
+            return false
+        }
+    }
+
     // MARK: Writing
 
+    /// Writes the full state: metadata plus the route points of every shift
+    /// that carries any in memory. Route files of deleted shifts are removed.
     /// Returns false when the file could not be written. UserDefaults is still
     /// updated as a fallback mirror.
     @discardableResult
     static func save(_ state: SharedState) -> Bool {
-        guard let data = encode(state) else {
+        var metadata = state
+
+        if usesRouteFiles {
+            for shift in allShifts(in: state) where !shift.points.isEmpty {
+                guard saveRoute(shift.points, for: shift.id) else { return false }
+            }
+            removeOrphanRouteFiles(keeping: Set(allShiftIDs(in: state)))
+            metadata = strippingRoutePoints(from: state)
+        }
+
+        guard let data = encodeMetadata(metadata) else {
             NSLog("[SharedStore] encoding failed")
             return false
         }
 
+        return writeStateData(data, changeToken: metadata.changeToken)
+    }
+
+    /// Writes only the small metadata file. This is the path of the Live
+    /// Activity buttons (#46): route files are left untouched unless the
+    /// caller happens to carry inline route points (legacy migration safety).
+    @discardableResult
+    static func saveMetadata(_ state: SharedState) -> Bool {
+        var metadata = state
+
+        if usesRouteFiles {
+            for shift in allShifts(in: state) where !shift.points.isEmpty {
+                guard saveRoute(shift.points, for: shift.id) else { return false }
+            }
+            metadata = strippingRoutePoints(from: state)
+        }
+
+        guard let data = encodeMetadata(metadata) else {
+            NSLog("[SharedStore] encoding failed")
+            return false
+        }
+
+        return writeStateData(data, changeToken: metadata.changeToken)
+    }
+
+    private static func writeStateData(_ data: Data, changeToken: Int) -> Bool {
         var wroteFile = false
         if let url = stateFileURL {
             do {
@@ -208,7 +446,7 @@ enum SharedStore {
         // Mirror into UserDefaults as a fallback for simulators or builds
         // where the App Group container is not available yet.
         defaults.set(data, forKey: SharedConfig.stateKey)
-        defaults.set(state.changeToken, forKey: SharedConfig.changeTokenKey)
+        defaults.set(changeToken, forKey: SharedConfig.changeTokenKey)
 
         return wroteFile || stateFileURL == nil
     }
@@ -221,6 +459,9 @@ enum SharedStore {
     static func clear() {
         for url in [stateFileURL, backupFileURL].compactMap({ $0 }) {
             try? FileManager.default.removeItem(at: url)
+        }
+        if let routesDirectoryURL {
+            try? FileManager.default.removeItem(at: routesDirectoryURL)
         }
         defaults.removeObject(forKey: SharedConfig.stateKey)
         defaults.removeObject(forKey: SharedConfig.changeTokenKey)
@@ -236,8 +477,62 @@ enum SharedStore {
         try? JSONDecoder().decode(SharedState.self, from: data)
     }
 
-    private static func encode(_ state: SharedState) -> Data? {
+    private static func encodeMetadata(_ state: SharedState) -> Data? {
         try? JSONEncoder().encode(state)
+    }
+
+    private static func allShifts(in state: SharedState) -> [Shift] {
+        var shifts: [Shift] = []
+        if let active = state.activeShift { shifts.append(active) }
+        shifts.append(contentsOf: state.shifts)
+        shifts.append(contentsOf: state.quarantinedShifts)
+        return shifts
+    }
+
+    private static func allShiftIDs(in state: SharedState) -> [UUID] {
+        allShifts(in: state).map(\.id)
+    }
+
+    private static func strippingRoutePoints(from state: SharedState) -> SharedState {
+        var metadata = state
+        if var active = metadata.activeShift {
+            active.points = []
+            metadata.activeShift = active
+        }
+        for index in metadata.shifts.indices {
+            metadata.shifts[index].points = []
+        }
+        for index in metadata.quarantinedShifts.indices {
+            metadata.quarantinedShifts[index].points = []
+        }
+        return metadata
+    }
+
+    private static func removeOrphanRouteFiles(keeping ids: Set<UUID>) {
+        guard let directory = routesDirectoryURL,
+              let files = try? FileManager.default.contentsOfDirectory(
+                  at: directory,
+                  includingPropertiesForKeys: nil
+              ) else {
+            return
+        }
+
+        let jsonSuffix = ".json"
+        let routeBackupSuffix = jsonSuffix + backupSuffix
+
+        for file in files {
+            let name = file.lastPathComponent
+            let stem: String
+            if name.hasSuffix(routeBackupSuffix) {
+                stem = String(name.dropLast(routeBackupSuffix.count))
+            } else if name.hasSuffix(jsonSuffix) {
+                stem = String(name.dropLast(jsonSuffix.count))
+            } else {
+                continue
+            }
+            guard let id = UUID(uuidString: stem), !ids.contains(id) else { continue }
+            try? FileManager.default.removeItem(at: file)
+        }
     }
 
     private static func fileExists(_ url: URL) -> Bool {
@@ -314,6 +609,41 @@ enum SharedStore {
 
         let existing = try Data(contentsOf: url)
         guard decode(existing) != nil else { return }
+        try? existing.write(to: backupURL, options: [.atomic])
+    }
+
+    private static func writeRouteCoordinated(_ data: Data, to url: URL) throws {
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+
+        var coordinatorError: NSError?
+        var writeError: Error?
+
+        NSFileCoordinator().coordinate(
+            writingItemAt: url,
+            options: .forReplacing,
+            error: &coordinatorError
+        ) { coordinatedURL in
+            do {
+                try backUpExistingRoute(at: coordinatedURL)
+                try data.write(to: coordinatedURL, options: [.atomic])
+            } catch {
+                writeError = error
+            }
+        }
+
+        if let coordinatorError { throw coordinatorError }
+        if let writeError { throw writeError }
+    }
+
+    private static func backUpExistingRoute(at url: URL) throws {
+        let backupURL = url.appendingPathExtension(backupSuffix)
+        guard fileExists(url) else { return }
+
+        let existing = try Data(contentsOf: url)
+        guard (try? JSONDecoder().decode([TrackPoint].self, from: existing)) != nil else { return }
         try? existing.write(to: backupURL, options: [.atomic])
     }
 }

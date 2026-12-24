@@ -14,6 +14,13 @@ struct DeliveryStatApp: App {
         _syncCoordinator = StateObject(wrappedValue: SyncCoordinator(client: client))
     }
 
+    private func syncDevModeAccess() {
+        appState.applySessionDevModeAccess(
+            userID: accountStore.session?.user.id,
+            isTester: accountStore.isDevModeTester
+        )
+    }
+
     var body: some Scene {
         WindowGroup {
             LaunchGateView()
@@ -29,6 +36,13 @@ struct DeliveryStatApp: App {
                     appState.activate()
                     GoogleSignInCoordinator.configureIfNeeded()
                     syncCoordinator.bind(appState: appState, accountStore: accountStore)
+                    syncDevModeAccess()
+                }
+                .onChange(of: accountStore.session?.user.id) { _, _ in
+                    syncDevModeAccess()
+                }
+                .onChange(of: accountStore.isDevModeTester) { _, _ in
+                    syncDevModeAccess()
                 }
         }
         .onChange(of: scenePhase) { _, phase in

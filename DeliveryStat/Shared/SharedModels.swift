@@ -178,6 +178,18 @@ struct TrackPoint: Codable, Identifiable, Hashable {
     }
 }
 
+/// State of the GPS noise filter and distance anchor for a running shift
+/// (#48). Optional on `Shift` so older saved shifts keep decoding; cleared
+/// when the shift is closed.
+struct OdometerFilterState: Codable, Hashable {
+    /// Exponentially smoothed position of the latest accepted fix.
+    var filtered: Coordinate
+    var filteredAt: Date
+    /// Last smoothed position that moved the odometer by a counted segment.
+    var anchor: Coordinate
+    var anchorAt: Date
+}
+
 // MARK: - Shift
 
 struct Shift: Codable, Identifiable, Hashable {
@@ -200,6 +212,9 @@ struct Shift: Codable, Identifiable, Hashable {
     /// stores written by older versions keep decoding; the decoder falls back
     /// to `endDate ?? startDate`.
     var updatedAt: Date?
+    /// GPS filter state of the active shift (#48). Not uploaded; closed shifts
+    /// and rows loaded from the cloud leave it empty.
+    var odometerFilter: OdometerFilterState?
 
     init(
         id: UUID = UUID(),
@@ -212,7 +227,8 @@ struct Shift: Codable, Identifiable, Hashable {
         distanceMeters: Double = 0,
         payout: Int? = nil,
         manualDropCount: Int? = nil,
-        updatedAt: Date? = nil
+        updatedAt: Date? = nil,
+        odometerFilter: OdometerFilterState? = nil
     ) {
         self.id = id
         self.startDate = startDate
@@ -225,6 +241,7 @@ struct Shift: Codable, Identifiable, Hashable {
         self.payout = payout
         self.manualDropCount = manualDropCount
         self.updatedAt = updatedAt
+        self.odometerFilter = odometerFilter
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -239,6 +256,7 @@ struct Shift: Codable, Identifiable, Hashable {
         case payout
         case manualDropCount
         case updatedAt
+        case odometerFilter
         /// Legacy stores saved a fixed per-drop fee. Kept only for decoding so
         /// old shifts migrate to a single payout value instead of being lost.
         case feePerDrop
@@ -274,6 +292,7 @@ struct Shift: Codable, Identifiable, Hashable {
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt)
             ?? endDate
             ?? startDate
+        odometerFilter = try container.decodeIfPresent(OdometerFilterState.self, forKey: .odometerFilter)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -283,12 +302,15 @@ struct Shift: Codable, Identifiable, Hashable {
         try container.encodeIfPresent(endDate, forKey: .endDate)
         try container.encodeIfPresent(startLatitude, forKey: .startLatitude)
         try container.encodeIfPresent(startLongitude, forKey: .startLongitude)
-        try container.encode(points, forKey: .points)
+        if !points.isEmpty {
+            try container.encode(points, forKey: .points)
+        }
         try container.encode(events, forKey: .events)
         try container.encode(distanceMeters, forKey: .distanceMeters)
         try container.encodeIfPresent(payout, forKey: .payout)
         try container.encodeIfPresent(manualDropCount, forKey: .manualDropCount)
         try container.encodeIfPresent(updatedAt, forKey: .updatedAt)
+        try container.encodeIfPresent(odometerFilter, forKey: .odometerFilter)
     }
 
     var isActive: Bool { endDate == nil }
@@ -344,6 +366,19 @@ struct Shift: Codable, Identifiable, Hashable {
 
     func duration(at date: Date = Date()) -> TimeInterval {
         max(0, (endDate ?? date).timeIntervalSince(startDate))
+    }
+
+    /// Copy of the shift with a specific route attached (or stripped when
+    /// `points` is empty). Used when route points live in their own file (#47).
+    func withRoutePoints(_ points: [TrackPoint]) -> Shift {
+        var copy = self
+        copy.points = points
+        return copy
+    }
+
+    /// Copy without route points, for metadata-only comparisons.
+    func withoutRoutePoints() -> Shift {
+        withRoutePoints([])
     }
 }
 

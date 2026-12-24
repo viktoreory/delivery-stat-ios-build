@@ -15,7 +15,6 @@ struct SettingsView: View {
     private let supportEmailURL = URL(string: "mailto:viktor.eory@protonmail.com")
 
     @State private var showResetConfirmation = false
-    @State private var showDevUnlock = false
     @State private var showAuth = false
     @State private var showDeleteAccountConfirmation = false
     @State private var accountMessage: String?
@@ -54,9 +53,9 @@ struct SettingsView: View {
 
                 devSettings
 
-                if DevControl.isAvailable, !appState.isDevMode {
+                if appState.isDevModeEligible, !appState.isDevMode {
                     Button {
-                        showDevUnlock = true
+                        appState.enableDevMode()
                     } label: {
                         Label("Developer Mode", systemImage: "wrench.and.screwdriver.fill")
                     }
@@ -88,11 +87,6 @@ struct SettingsView: View {
             Button("Mégse", role: .cancel) {}
         } message: {
             Text("Minden műszak, útvonal és leadás véglegesen törlődik. A beállítások megmaradnak.")
-        }
-        .sheet(isPresented: $showDevUnlock) {
-            DevModePasswordSheet { password in
-                appState.unlockDevMode(password: password)
-            }
         }
         .sheet(isPresented: $showAuth) {
             AuthView(mode: .settings) { _ in
@@ -234,7 +228,7 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if DevControl.isAvailable, appState.isDevMode {
+            if appState.isDevMode {
                 diagnosticsBlock
             }
         }
@@ -570,7 +564,7 @@ struct SettingsView: View {
             }
             .buttonStyle(.plain)
 
-            if DevControl.isAvailable, appState.isDevMode {
+            if appState.isDevMode {
                 Hairline()
                     .padding(.leading, 47)
 
@@ -701,7 +695,7 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var devSettings: some View {
-        if DevControl.isAvailable, appState.isDevMode {
+        if appState.isDevMode {
             SettingsGroup(title: "Developer Mode") {
                 HStack(spacing: 13) {
                     Image(systemName: "wrench.and.screwdriver.fill")
@@ -808,132 +802,6 @@ struct SettingsView: View {
         }
     }
 
-}
-
-// MARK: - DevMode password
-
-private struct DevModePasswordSheet: View {
-    /// Returns true when the password was accepted.
-    let onSubmit: (String) -> Bool
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var password = ""
-    @State private var showError = false
-    @FocusState private var isFocused: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                Image(systemName: "wrench.and.screwdriver.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(AppTheme.amber)
-                    .frame(width: 36, height: 36)
-                    .background(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .fill(AppTheme.amber.opacity(0.14))
-                    )
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Developer Mode")
-                        .font(.system(size: 17, weight: .bold, design: .rounded))
-                        .foregroundStyle(AppTheme.textPrimary)
-
-                    Text("Enter the test-phase password")
-                        .font(.system(size: 11, weight: .medium, design: .rounded))
-                        .foregroundStyle(AppTheme.textTertiary)
-                }
-
-                Spacer(minLength: 8)
-
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(AppTheme.textTertiary)
-                        .frame(width: 28, height: 28)
-                        .background(
-                            Circle()
-                                .fill(.ultraThinMaterial)
-                                .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth: 1))
-                        )
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Bezárás")
-            }
-
-            SecureField("Password", text: $password)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .textContentType(.password)
-                .focused($isFocused)
-                .submitLabel(.go)
-                .onSubmit(submit)
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
-                .foregroundStyle(AppTheme.textPrimary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(AppTheme.background.opacity(0.6))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(
-                            showError ? AppTheme.danger.opacity(0.7) : AppTheme.border,
-                            lineWidth: 1
-                        )
-                )
-                .onChange(of: password) { _, value in
-                    if !value.isEmpty { showError = false }
-                }
-
-            if showError {
-                Label("Incorrect password", systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .foregroundStyle(AppTheme.danger)
-            }
-
-            Button(action: submit) {
-                Label("Unlock DevMode", systemImage: "lock.open.fill")
-                    .font(.system(size: 15, weight: .bold, design: .rounded))
-                    .foregroundStyle(AppTheme.amber)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 13)
-                    .background(GlassBackground(cornerRadius: 16, tint: AppTheme.amber))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(AppTheme.amber.opacity(0.35), lineWidth: 1)
-                    )
-            }
-            .buttonStyle(.plain)
-            .disabled(password.isEmpty)
-            .opacity(password.isEmpty ? 0.55 : 1)
-
-            Spacer(minLength: 0)
-        }
-        .padding(20)
-        .background(AppBackground())
-        .presentationDetents([.height(300)])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(AppTheme.background)
-        .onAppear { isFocused = true }
-    }
-
-    private func submit() {
-        guard !password.isEmpty else { return }
-
-        let entered = password
-        showError = false
-
-        if onSubmit(entered) {
-            dismiss()
-        } else {
-            password = ""
-            showError = true
-            isFocused = true
-        }
-    }
 }
 
 // MARK: - Group

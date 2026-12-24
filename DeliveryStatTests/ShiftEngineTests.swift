@@ -75,6 +75,86 @@ final class ShiftEngineTests: XCTestCase {
         XCTAssertEqual(state.activeShift?.points.first?.latitude ?? 0, 47.4984, accuracy: 0.0001)
     }
 
+    // MARK: Distance filter (#48)
+
+    private func metersInLatitude(_ meters: Double) -> Double {
+        meters / 111_195.0
+    }
+
+    func testWalkingTempoGPSJitterDoesNotInflateDistance() {
+        var state = SharedState()
+        let start = Date(timeIntervalSinceReferenceDate: 700_000_000)
+        let origin = Coordinate(latitude: 47.4979, longitude: 19.0402)
+        ShiftEngine.startShift(state: &state, at: origin, date: start)
+
+        // Alternating ~8 m GPS drift every 2 s around the same spot. The old
+        // per-step sum added every ~16 m jump; it must not grow the odometer.
+        let jitter = metersInLatitude(8)
+        for index in 1...120 {
+            let offset = index.isMultiple(of: 2) ? jitter : -jitter
+            ShiftEngine.appendPoint(
+                state: &state,
+                coordinate: Coordinate(
+                    latitude: origin.latitude + offset,
+                    longitude: origin.longitude
+                ),
+                date: start.addingTimeInterval(Double(index) * 2)
+            )
+        }
+
+        let distance = state.activeShift?.distanceMeters ?? 0
+        XCTAssertLessThan(distance, 25, "a gyaloglás tempójú GPS-sodródás nem növelheti a távot")
+    }
+
+    func testWalkingPaceMovementIsNotCountedAsDrivingDistance() {
+        var state = SharedState()
+        let start = Date(timeIntervalSinceReferenceDate: 700_000_000)
+        let origin = Coordinate(latitude: 47.4979, longitude: 19.0402)
+        ShiftEngine.startShift(state: &state, at: origin, date: start)
+
+        // ~1.4 m/s walking forward with a few metres of side-to-side noise,
+        // one fix every 3 s: 252 m of real walking.
+        let step = metersInLatitude(1.4 * 3)
+        let sway = metersInLatitude(4)
+        for index in 1...60 {
+            ShiftEngine.appendPoint(
+                state: &state,
+                coordinate: Coordinate(
+                    latitude: origin.latitude + step * Double(index),
+                    longitude: origin.longitude + (index.isMultiple(of: 2) ? sway : -sway)
+                ),
+                date: start.addingTimeInterval(Double(index) * 3)
+            )
+        }
+
+        let distance = state.activeShift?.distanceMeters ?? 0
+        XCTAssertLessThan(distance, 30, "a gyaloglás nem számít megtett (autós) távnak")
+    }
+
+    func testDrivingDistanceIsStillMeasuredAfterFiltering() {
+        var state = SharedState()
+        let start = Date(timeIntervalSinceReferenceDate: 700_000_000)
+        let origin = Coordinate(latitude: 47.4979, longitude: 19.0402)
+        ShiftEngine.startShift(state: &state, at: origin, date: start)
+
+        // 12 m/s (~43 km/h) for two minutes, one fix every second: 1440 m.
+        let step = metersInLatitude(12)
+        for index in 1...120 {
+            ShiftEngine.appendPoint(
+                state: &state,
+                coordinate: Coordinate(
+                    latitude: origin.latitude + step * Double(index),
+                    longitude: origin.longitude
+                ),
+                date: start.addingTimeInterval(Double(index))
+            )
+        }
+
+        let distance = state.activeShift?.distanceMeters ?? 0
+        XCTAssertGreaterThan(distance, 1_300)
+        XCTAssertLessThan(distance, 1_500)
+    }
+
     // MARK: Merge
 
     func testMergeKeepsALiveActivityClosedShiftTheAppDoesNotKnow() {
@@ -117,6 +197,34 @@ final class ShiftEngineTests: XCTestCase {
 
         XCTAssertNil(merged.activeShift)
         XCTAssertEqual(merged.shifts.map { $0.id }, [id])
+    }
+
+    func testMergeKeepsActiveRouteWhenLiveActivityClosesShiftWithoutPoints() {
+        let id = UUID()
+        let start = Date().addingTimeInterval(-3600)
+        let point = TrackPoint(latitude: 47.50, longitude: 19.04, timestamp: start)
+
+        var active = Shift(id: id, startDate: start)
+        active.points = [point]
+        active.events = [
+            OrderEvent(kind: .pickup, coordinate: Coordinate(latitude: 47.50, longitude: 19.04), timestamp: start.addingTimeInterval(60))
+        ]
+        active.distanceMeters = 900
+
+        var memory = SharedState()
+        memory.activeShift = active
+
+        // Metadata-only stored copy from the Live Activity stop action (#47).
+        var stored = SharedState()
+        stored.shifts = [Shift(id: id, startDate: start, endDate: Date())]
+        stored.changeToken = memory.changeToken + 1
+
+        let merged = SharedStateMerge.merge(memory: memory, stored: stored)
+
+        XCTAssertNil(merged.activeShift)
+        XCTAssertEqual(merged.shifts.first?.points.count, 1)
+        XCTAssertEqual(merged.shifts.first?.events.count, 1)
+        XCTAssertEqual(merged.shifts.first?.distanceMeters, 900)
     }
 
     func testMergeDoesNotResurrectALocallyDeletedShift() {
@@ -454,13 +562,6 @@ final class ShiftEngineTests: XCTestCase {
         )
         XCTAssertEqual(state.activeShift?.distanceMeters, distanceAfterMove)
         XCTAssertEqual(state.activeShift?.points.last?.isJump, true)
-    }
-
-    func testDevModePasswordChecksSaltedDigest() {
-        XCTAssertTrue(DevControl.passwordMatches("Victorka12!"))
-        XCTAssertFalse(DevControl.passwordMatches("victorka12!"))
-        XCTAssertFalse(DevControl.passwordMatches(""))
-        XCTAssertFalse(DevControl.passwordMatches("wrong"))
     }
 
     func testLiveActivityRequiresEmbeddedExtension() {

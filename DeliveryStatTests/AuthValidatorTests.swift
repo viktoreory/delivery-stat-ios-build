@@ -95,3 +95,59 @@ final class ConfigValidationTests: XCTestCase {
         XCTAssertTrue(ConfigValidation.isHTTPURL("https://example.supabase.co"))
     }
 }
+
+/// DevMode access is tied to the signed-in tester account's app metadata (#17).
+final class DevModePolicyTests: XCTestCase {
+    private let userID = UUID()
+
+    func testGuestIsNeverEligibleForDevMode() {
+        XCTAssertFalse(DevModePolicy.isEligible(userID: nil, isTester: true))
+        XCTAssertFalse(DevModePolicy.isEligible(userID: nil, isTester: false))
+    }
+
+    func testSignedInTesterIsEligible() {
+        XCTAssertTrue(DevModePolicy.isEligible(userID: userID, isTester: true))
+    }
+
+    func testSignedInNonTesterIsNotEligible() {
+        XCTAssertFalse(DevModePolicy.isEligible(userID: userID, isTester: false))
+    }
+
+    func testRestoreRequiresSameUserAndEligibility() {
+        XCTAssertTrue(
+            DevModePolicy.shouldRestoreEnabled(
+                currentUserID: userID,
+                eligible: true,
+                enabledForUserID: userID
+            )
+        )
+        XCTAssertFalse(
+            DevModePolicy.shouldRestoreEnabled(
+                currentUserID: userID,
+                eligible: true,
+                enabledForUserID: UUID()
+            )
+        )
+        XCTAssertFalse(
+            DevModePolicy.shouldRestoreEnabled(
+                currentUserID: userID,
+                eligible: false,
+                enabledForUserID: userID
+            )
+        )
+        XCTAssertFalse(
+            DevModePolicy.shouldRestoreEnabled(
+                currentUserID: nil,
+                eligible: true,
+                enabledForUserID: userID
+            )
+        )
+        XCTAssertFalse(
+            DevModePolicy.shouldRestoreEnabled(
+                currentUserID: userID,
+                eligible: true,
+                enabledForUserID: nil
+            )
+        )
+    }
+}

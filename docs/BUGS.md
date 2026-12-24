@@ -4,18 +4,14 @@
 > majd a kód, a Supabase-oldal, az előnézet és a dokumentáció átnézésekor talált
 > hibák következnek. Minden tételnél külön javítási javaslat szerepel.
 >
-> **Állapot (2026-12-23):**
-> - **Javítva:** #1–#16, #18–#36, #38–#39, #41–#45, #49. Ahol a tételnél
+> **Állapot (2026-12-24):**
+> - **Javítva:** #1–#50. Ahol a tételnél
 >   `**Állapot:** javítva (dátum)` és `**Javítás:**` blokk szerepel, ott a
 >   javítás meg is történt (a CI `xcodebuild test` futtatja a hozzá tartozó
 >   teszteket). A #1–#21 tételeknél a részletes állapot a lenti
 >   „Javítások állapota (2026-12-15)” táblázatban van.
-> - **Részben:** #17 – a DevMode terméktulajdonosi döntésre Release-ben is
->   elérhető, jelszóval védve (lásd a tétel 2026-12-16-i megjegyzését).
-> - **Nyitva:** #37 – `persist` szinkron fájl-I/O a fő szálon, szándékosan
->   (csak mérés után érdemes aszinkron író sort bevezetni).
-> - **Nyitva:** #46–#48, #50–#51 – a 2026-12-20-i **éles használat** hibái a fájl
->   végén, az „Éles használat” szakaszban.
+> - **Nyitva:** #51 – a 2026-12-20-i **éles használat** hibái a fájl végén,
+>   az „Éles használat” szakaszban.
 >
 > A „Javasolt javítási sorrend” és a „Megjegyzés a teszteléshez” szakasz a
 > javítások előtti állapotot rögzíti (történeti dokumentum); a
@@ -402,12 +398,12 @@ jelenik meg a felhasználónak.
 **Súlyosság:** magas (biztonság / App Store)
 **Hely:** `Services/AppState.swift` – `DevControl`
 (11–18. sor), `unlockDevMode` (299–304. sor)
-**Állapot:** részben javítva (tudatos eltérés – lásd a megjegyzést)
+**Állapot:** javítva (2026-12-24)
 
-**Ok:** a `Victorka12!` jelszó a forráskódban, ezáltal a kész binárisban van; a
-DevMode bárki számára elérhető, szimulált GPS-t, teleportot és hamis
-rendelésrögzítést tesz lehetővé, és a `UserDefaults`-ban tartósan bekapcsolva
-marad. Éles/App Store buildben ez nem maradhat.
+**Ok:** a régi DevMode-jelszó a forráskódban, ezáltal a kész binárisban volt; a
+DevMode bárki számára elérhető volt, szimulált GPS-t, teleportot és hamis
+rendelésrögzítést tett lehetővé, és a `UserDefaults`-ban tartósan bekapcsolva
+maradt. Éles/App Store buildben ez nem maradhatott.
 
 **Megjegyzés (2026-12-16):** terméktulajdonosi döntésre a Developer Mode az
 éles (Release) buildben is elérhető, hogy a sideloadolt appban ugyanaz a
@@ -416,11 +412,54 @@ elkülönítés, teleport kihagyása a távolságstatisztikából). A hozzáfér
 kötött; a binárisban csak sózott SHA-256 digest szerepel, nyílt jelszó nem.
 Ez tudatos eltérés a korábbi „csak `#if DEBUG`” javítástól.
 
-**Javítási javaslat:**
+**Megjegyzés (2026-12-24):** a jelszavas védelem kikerült. A DevMode továbbra
+is Release-ben marad, de hozzáférése kizárólag bejelentkezett, Supabase
+`app_metadata.dev_mode == true` flaggel jelölt tester fiókhoz kötött; vendég és
+sima fiók nem látja. A Supabase oldalon nincs séma-/RLS-/migrációs változás, a
+flag beállítása Dashboardról történik (lásd `docs/BACKEND_SETUP.md`).
+
+**Javítás:**
+- `DevModePolicy` (`AccountStore.swift`): csak bejelentkezett tester
+  (`userID != nil && isTester`) eligible; a mentett bekapcsolt állapot csak
+  ugyanazon user visszatérésekor és még érvényes eligibility mellett áll vissza.
+- `AccountStore.isDevModeTester`: kizárólag szó szerinti JSON `true` az
+  `app_metadata.dev_mode` kulcsban (`AnyJSON.boolValue == true`), session nélkül
+  `false`.
+- `AccountStore.restoreSession()` a sikeres `auth.session` után egyszeri
+  `refreshSession()`-t hív, hogy a Dashboardon adott/visszavont flag már a
+  következő indításnál érvényesüljön; hiba esetén a cached session marad.
+- `AppState`: a `DevControl` jelszó-só/digest/passwordMatches és a régi
+  `enabledDefaultsKey` törölve; a legacy `deliveryStat.devMode.enabled` kulcsot
+  az `init` takarításként törli, a DevMode mindig kikapcsolva indul. Új
+  `isDevModeEligible`, `applySessionDevModeAccess(userID:isTester:)`,
+  per-user `enabledForUserID` tárolás (`deliveryStat.devMode.enabledForUserID`),
+  `enableDevMode()`/`quitDevMode()` és csendes aktiváló/deaktiváló helperek.
+  Sign-out / fiókváltás kikapcsol GPS-indítás és engedélykérés nélkül, a tárolt
+  owner megmarad; nem-tester fiók nem örökli; a Dashboardon visszavont flag
+  törli a tárolt ownert, így visszaadás után újra be kell kapcsolni.
+- `DeliveryStatApp`: `syncDevModeAccess()` az `onAppear`-ban, valamint
+  `onChange(of: accountStore.session?.user.id)` és
+  `onChange(of: accountStore.isDevModeTester)` eseményekre.
+- `SettingsView`: a jelszavas `DevModePasswordSheet` és a hozzá tartozó
+  állapot/sheet törölve; a „Developer Mode” gomb csak eligible (bejelentkezett
+  tester), nem aktív állapotban látszik, és közvetlenül `enableDevMode()`-ot hív.
+- Preview (`preview/index.html`): nincs benne valódi auth, ezért a DevMode itt
+  login és jelszó nélkül érhető el; a `#devPasswordDialog`, a `DEV_PASSWORD`
+  konstans, a jelszó-függvények és -listenerek törölve, a gomb közvetlenül
+  `enableDevMode()`-ot hív, a `ds-mock-devmode` localStorage perzisztencia marad.
+- Tesztek: `DevModePolicyTests`, AppState DevMode tesztek a
+  `SharedStoreTests`-ben; a régi jelszó-digest teszt törölve.
+- Maradék kockázat: a gate kliensoldali, a védelmet a tester fiók hitelesítő
+  adatai adják. Supabase-konfiguráció nélküli (csak vendég módú) buildben nincs
+  session, ezért ott DevMode sem érhető el.
+
+**Javítási javaslat (elavult, 2026-12-24):**
 - Csak `#if DEBUG` buildben legyen elérhető a DevMode és a jelszó; Release-ben
   a menüpont se jelenjen meg.
 - Ha release-ben is kell tesztmód, kapjon szerveroldali, egyszer használatos
   kódot, ne fix jelszót a kliensben.
+- *(A fenti javaslatot a 2026-12-24-i, fiókhoz kötött `app_metadata.dev_mode`
+  alapú megoldás váltotta fel; a DevMode Release-ben marad, jelszó nélkül.)*
 
 ---
 
@@ -522,8 +561,8 @@ ezek a fenti 3., 4., 5. és 7. hibák regresszióit is elkapnák.
 
 ## Javítások állapota (2026-12-15)
 
-A fenti tételek javítása megtörtént (a #17 kivételével, amely részben
-javított – lásd a táblázatban). A részletek:
+A fenti tételek javítása megtörtént (a #17 végleges javítása 2026-12-24-én
+készült el – lásd a táblázatot és a 17. tételt). A részletek:
 
 | # | Állapot | Hol |
 |---|---|---|
@@ -543,7 +582,7 @@ javított – lásd a táblázatban). A részletek:
 | 14 | Javítva – zárójel + `contains` a precedenciahiba helyett | `MapView.swift` |
 | 15 | Javítva – `bestDays` a szűrt műszakokból, a grafikon „Utolsó 7 nap" címkével | `StatisticsView.swift` |
 | 16 | Javítva – párhuzamos hívás a futó validációt várja meg, nem ad `nil` tokent | `CaptchaService.swift` |
-| 17 | Részben – Release-ben is él a DevMode, jelszóval védve (sózott SHA-256 digest a binárisban, nincs nyílt jelszó); a kliensoldali jelszó-védelem gyengébb, mint egy szerveroldali egyszer használatos kód | `AppState.swift`, `SettingsView.swift` |
+| 17 | Javítva – DevMode csak bejelentkezett tester fiókkal (`app_metadata.dev_mode == true`), jelszó/digest/salt törölve; `enabledForUserID` per-user tárolás, launch `refreshSession` | `AccountStore.swift`, `AppState.swift`, `DeliveryStatApp.swift`, `SettingsView.swift`, `preview/index.html` |
 | 18 | Javítva – a minta-konfig helyőrzőket tartalmaz | `Config/Secrets.example.xcconfig` |
 | 19 | Nyitva – a Live Activity action pozíció nélkül csendben visszatér | `ShiftActivity.swift`, `ShiftEngine.swift` |
 | 20 | Javítva – hálózati partnerek, fázis-táblázat, hCaptcha bekezdés | `docs/IOS_BUILD_SHIP.md`, `docs/PHASE0_SETUP.md` |
@@ -1118,7 +1157,7 @@ mentés történik.
 **Súlyosság:** alacsony (UI-akadás)
 **Hely:** `Services/AppState.swift` – `persist` (529–555. sor);
 `Shared/SharedStore.swift` – `loadResult`/`save`
-**Állapot:** nyitva (szándékosan – csak mérés után)
+**Állapot:** javítva (2026-12-24)
 
 **Ok:** minden force mentés a main threaden dekódolja a tárolt JSON-t
 (merge-hez), majd `NSFileCoordinator`-ral ír. Nagy útvonal esetén (több ezer
@@ -1130,6 +1169,37 @@ rögzítésekor.
   a teljes dekódolást végezd háttérsoron.
 - Írás: snapshot készítés a main threaden, tényleges I/O háttérsoron, majd
   visszahívás.
+
+**Javítás:**
+- `AppState.persist` már nem végez fájl-I/O-t a fő szálon: a fő szál csak a
+  szinkronizálandó állapot snapshotját készíti el, majd egy soros
+  háttérsoron (`persistQueue`) fut a store-token ellenőrzése utáni metadata
+  betöltés, a JSON kódolás és a `SharedStore.save` (route fájlok, metaadat,
+  `.bak`, UserDefaults tükör). A completion a fő szálon frissíti a
+  `locallyDeleted*` halmazokat, a `lastObservedStoreToken`-t és a
+  munkamenet-állapotot.
+- Ha a mentés közben újabb módosítás történik, a `needsPersist` jelző miatt
+  a kör végén egy friss snapshotból újra lefut; a törlésjelölések csak a
+  ténylegesen elmentett snapshot erejéig törlődnek.
+- Az idegen (Live Activity) store-változás metadata-dekódolása is
+  háttérsoron történik; a merge a fő szálon, a mindenkori memóriaállapottal
+  fut, így nem veszhet el a mentés közbeni helyi módosítás.
+- A zárt műszakok útvonalpontjai csak akkor törlődnek a memóriából, ha
+  pontosan az elmentett snapshot részei voltak (nem dobhat el közben
+  keletkezett új pontokat).
+- A háttérírás `UIApplication.beginBackgroundTask`-kal kap időt a
+  háttérbe lépéskor; a `flushPendingPersistence()` async hook a teszteknek
+  adja meg a befejezés garanciáját.
+- Preview paritás: `preview/index.html` – ott nincs lemez-I/O; a lassú
+  művelet a teljes DOM/térkép újrarenderelés. A műszak indítása/leállítása,
+  rendelés rögzítése, undo, törlés és reset azonnal frissíti a kártyát és a
+  státuszt, a nehéz paneleket (route, history, stats, settings) pedig egy
+  következő frame-re halasztott, coalescalt `scheduleHeavyRender()` rajzolja.
+- Tesztek (`SharedStoreTests`): `testQueuedPersistenceWritesTheLatestSnapshot`,
+  `testPersistenceMergesLiveActivityEventBeforeSaving`,
+  `testAsyncSaveWritesClosedRouteAndStripsPointsFromMemory`; a meglévő
+  persist/undo tesztek `flushPendingPersistence()`-szel várják meg a
+  háttérírást.
 
 ---
 
@@ -1442,7 +1512,7 @@ undo gyakorlatilag minden esetben hatástalan volt; a tévesen felvett
 **Hely:** `DeliveryStat/Shared/ShiftActivity.swift` – `ShiftActivityActions.record`
 (122–132. sor), `stopShift` (134–140. sor); `DeliveryStat/Shared/SharedStore.swift`
 – `load`/`save`
-**Állapot:** nyitva
+**Állapot:** javítva (2026-12-24)
 
 **Ok:** a `record` és a `stopShift` minden gombnyomásnál a **teljes állapotot**
 tölti be (`SharedStore.load()`), módosítja, majd a teljes állapotot visszaírja
@@ -1462,6 +1532,35 @@ nyújtja az intent futását.
 - A geocoding ne blokkolja a kártya frissítését: a `push(state)` már a mentés
   után megtörténik, de az intent ne várja meg, ha nem szükséges.
 
+**Javítás:**
+- `SharedStore` szétválasztja a műszak-metaadatot (`deliveryStat-state.json`)
+  és az útvonalpontokat (`deliveryStat-routes/<shift-id>.json`). A Live Activity
+  gombjai csak a kis metaadat-fájlt olvassák/írják (`loadMetadata`,
+  `saveMetadata`), az útvonalfájlok érintetlenek maradnak. A régi, pontokat is
+  tartalmazó állapotfájl betöltéskor migrálódik (a pontok külön fájlba kerülnek,
+  a metaadat pontok nélkül íródik újra); ha nincs App Group fájltár, a
+  UserDefaults-fallback továbbra is egyben tárolja a pontokat.
+- `ShiftActivityActions.record`, `stopShift` és `fillRestaurantName`
+  metadata-only tárat használ; a `record` a kártya frissítése után külön
+  `Task`-ban indítja a reverse geocodingot, azt már nem awaiteli, így az intent
+  nem vár a geocoderre.
+- Az app `persist` idegen store-változás utáni merge-e is metadata-only
+  betöltést használ (az aktív útvonal a memóriában marad); a Live Activity által
+  lezárt aktív műszak merge-e megőrzi a memóriabeli útvonalpontokat.
+- Preview paritás: `preview/index.html` – a műszak-objektumok csak metaadatot
+  tartalmaznak, az útvonalak külön `routeStore`-ban vannak; a Dynamic Island
+  pickup/dropoff/stop gombjai azonnal frissítik a kártyát/állapotot, a
+  route/history/stats/settings renderelés a következő frame-re halasztva; az
+  async `autoNameEvent` csak a kártyát/állapotot frissíti, a history listát
+  csak látható fülön rendereli.
+- Tesztek (`SharedStoreTests`):
+  `testMetadataLoadSkipsRoutePointsAndFullLoadRestoresThem`,
+  `testSaveMetadataDoesNotRewriteTheRouteFile`,
+  `testLegacyInlineStateMigratesRoutePointsOnMetadataLoad`,
+  `testSavingWithoutADeletedShiftRemovesItsRouteFile`,
+  `testReloadFromStoreSkipsUnchangedTokenAndAdoptsLiveActivityMetadata`;
+  `ShiftEngineTests`: `testMergeKeepsActiveRouteWhenLiveActivityClosesShiftWithoutPoints`.
+
 ---
 
 ### 47. Az Előzmények lassan nyílnak / görgetnek nagy műszaknál
@@ -1470,7 +1569,7 @@ nyújtja az intent futását.
 **Hely:** `DeliveryStat/Services/AppState.swift` – `handleScenePhase`
 (219–230. sor), `reloadFromStore()` (874–916. sor);
 `DeliveryStat/Shared/SharedStore.swift` – `loadResult()` (68–111. sor)
-**Állapot:** nyitva
+**Állapot:** javítva (2026-12-24)
 
 **Ok:** a `reloadFromStore()` minden alkalommal, amikor az app aktív állapotba
 kerül, a **teljes** állapotot dekódolja (`SharedStore.loadResult()`), majd a
@@ -1489,13 +1588,40 @@ token-összehasonlítás csak a dekódolás **után** történik, tehát változ
 - A nagy dekódolást és merge-et háttérsoron végezd, a fő szálon csak a
   kész eredményt alkalmazd (kapcsolódik a #37-hez).
 
+**Javítás:**
+- `AppState.reloadFromStore()` először csak a `changeToken`t hasonlítja össze;
+  változatlan token esetén nem dekódol semmit. A foreground belépés
+  (`handleScenePhase(.active)`) a `reloadFromStoreInBackground`-ot hívja: a
+  metadata dekódolás és merge háttérsoron történik, a fő szál csak az eredményt
+  alkalmazza (generáció-védelemmel az elavult reload ellen). A
+  `reloadFromStore()` szinkron marad az undo útvonalnak.
+- Az app induláskor és reloadnál metadata-only töltést használ
+  (`loadMetadataResult`); csak az aktív műszak útvonala kerül memóriába
+  (`withActiveRouteLoaded`), a lezárt műszakok pontjai a külön route fájlban
+  maradnak.
+- `ShiftDetailView` megnyitáskor aszinkron tölti be az adott műszak útvonalát
+  (`SharedStore.loadRoute(for:)` `Task.detached`), a `ShiftRouteMap` a betöltött
+  pontokra illeszti a kamerát. A History lista nem dekódolja a pontokat.
+- `SyncCoordinator.pushDirtyShifts` csak uploadnál tölti be a shift route-ját;
+  `AppState.applySyncedShifts` metaadat alapján hasonlít (nem írja újra a
+  változatlan shiftet a foreground pull után, #36), a hiányzó remote route-ot
+  elmenti. A `SharedStateMerge` a Live Activity által lezárt aktív shiftnél
+  megőrzi a memóriabeli pontokat.
+- Preview paritás: `preview/index.html` – a `routeStore` leválasztva; a
+  `renderHistory` csak metaadatot olvas, a részletnézet/map kérdezi le a
+  route-ot; törlés/reset takarítja a `routeStore`-t.
+- Tesztek (`SharedStoreTests`):
+  `testAppStateLoadsActiveRouteButNotClosedRoutesOnLaunch`,
+  `testReloadFromStoreSkipsUnchangedTokenAndAdoptsLiveActivityMetadata`;
+  `ShiftEngineTests`: `testMergeKeepsActiveRouteWhenLiveActivityClosesShiftWithoutPoints`.
+
 ---
 
 ### 48. A mért távolság jelentősen több a valósnál – gyaloglás és GPS-sodródás
 
 **Súlyosság:** közepes (hibás statisztika, Ft/km és útvonal)
 **Hely:** `DeliveryStat/Shared/ShiftEngine.swift` – `appendPoint` (48–76. sor)
-**Állapot:** nyitva
+**Állapot:** javítva (2026-12-24)
 
 **Ok:** az éles műszakban a rögzített útvonal hossza **90,83 km**, miközben az
 autó km-órája **82,9 km**-t mutatott: +7,93 km, azaz kb. **+8,7%** túlmérés. Az
@@ -1517,6 +1643,34 @@ tempójú, 4–10 méteres GPS-mozgásokat mind meg hozzáadja a távolsághoz.
   kezelhetők, ha az adatok ezt támasztják alá.
 - Teszt: gyaloglás-tempójú GPS-zajt tartalmazó minta ne növelje aránytalanul
   a távolságot.
+
+**Javítás:**
+- `ShiftEngine.appendPoint` időalapú exponenciális simítást végez a nyomvonalon
+  (`alpha = min(1, max(0.2, dt / 5 s))`): sűrű fixeknél erősen simít, ritka
+  batch-mintáknál azonnal felzárkózik, így a háttérbatchek távja nem vész el.
+- A megtett távolság külön **odometer-anchorhoz** képest számolódik: csak akkor
+  nő a `distanceMeters`, ha a simított pozíció legalább **15 m**-rel eltávolodott
+  az utolsó számolt ponttól, és az anchor óta mért sebesség **2 m/s (7,2 km/h) és
+  45 m/s között** van. A gyaloglás tempó és a GPS-sodródás nem mozdítja az
+  anchort, így nem adódik össze apró, zajos lépésekből; a 45 m/s feletti
+  „ugrások” továbbra is kimaradnak (még a simítás előtt).
+- A nyomvonal a simított pontokból, változatlanul ~4 m-es felbontással épül
+  (`minimumRouteStep`), tehát a térkép nem veszít részletet; a gyaloglás
+  látszik az útvonalon, de nem növeli a megtett (autós) távot.
+- `OdometerFilterState` (`Shift.odometerFilter`) opcionális, backward-compatible
+  mezőként őrzi a simított pozíciót és az anchort az aktív műszakon; régi
+  állapotfájl dekódolása után az utolsó pontból indul újra, lezáráskor törlődik,
+  és a `SharedStateMerge.mergeActive` a frissebb szűrőállapotot tartja meg. A
+  `RemoteShift` nem küldi fel, a DB-séma változatlan.
+- `appendSimulatedPoint` (DevMode) az anchorot a szimulált pontra állítja, így
+  a teleport utáni valódi GPS nem számol ugrást.
+- Preview paritás: `preview/index.html` – `appendTrackPoint` /
+  `makeOdometerFilter` ugyanazt az időalapú simítást, 15 m-es anchort és
+  2–45 m/s sebességkaput alkalmazza; a `handlePosition` ezt hívja, a DevMode
+  `applyDevPosition` pedig a szimulált pozícióra állítja az anchort.
+- Tesztek (`ShiftEngineTests`): `testWalkingTempoGPSJitterDoesNotInflateDistance`,
+  `testWalkingPaceMovementIsNotCountedAsDrivingDistance`,
+  `testDrivingDistanceIsStillMeasuredAfterFiltering`.
 
 ---
 
@@ -1563,7 +1717,7 @@ felhasználót, és a `restaurantName` mezőbe is vevőnevek kerülnek.
 **Hely:** `DeliveryStat/Views/HistoryView.swift` – `scheduleRestaurantCommit`
 (432–439. sor), `commitRestaurant` (442–453. sor); `DeliveryStat/Shared/ShiftEngine.swift`
 – `normalizedRestaurant` (245–249. sor)
-**Állapot:** nyitva
+**Állapot:** javítva (2026-12-24)
 
 **Ok:** az Előzmények étteremnév-mezője 700 ms gépelési szünet után ment
 (`scheduleRestaurantCommit`). A `commitRestaurant` a draftot törli
@@ -1582,6 +1736,26 @@ beírni.
   érték persze maradhat trimmelt).
 - A „változott-e” összehasonlítás is a normalizált értékekre történjen.
 - Teszt: „Pizza Hut” beírása szünetekkel is „Pizza Hut” marad.
+
+**Javítás:**
+- A debounce-olt mentés (`persistRestaurantDraft`) már **nem törli a draftot**:
+  csak a modell értékét írja be normalizálva, a mező addig a nyers draftot
+  mutatja, így a szóköz a két szó között nem vész el.
+- A draft törlése és a trimmelés a szerkesztés végére került
+  (`finishRestaurantEditing`): fókuszvesztéskor (`@FocusState`
+  `focusedRestaurantEventID` változása), `onSubmit`-nál és `onDisappear`-nél.
+  Ilyenkor a normalized érték mentődik, majd a draft törlődik, és a mező a
+  tárolt trimmelt értéket olvassa vissza.
+- A „változott-e” összehasonlítás mindkét oldalon
+  `ShiftEngine.normalizedRestaurant(...)`-dal történik, tehát a csak szóközben
+  eltérő draft nem indít felesleges mentést/szinkront.
+- Preview paritás: `preview/index.html` – `setEventRestaurant` normalizált
+  no-op összehasonlítást végez, és nem írja felül a beviteli mező értékét
+  szerkesztés közben; a `finishRestaurantEditing` (change/blur, Enter) zárja le
+  a szerkesztést és állítja a mezőt a trimmelt modellértékre.
+- Tesztek (`PayoutTests`):
+  `testRestaurantNormalizationKeepsInnerSpacesAndTrimsOnlyTheEdges`,
+  `testRestaurantCommittedWithTrailingSpaceIsStoredTrimmed`.
 
 ---
 
@@ -1628,3 +1802,37 @@ csak idegen store-token esetén merge-el, a visszavont esemény pedig
 natívan és a preview-ban is.
 
 **Nyitva:** #46–#48, #50–#51; #37 változatlanul; #17 részben.
+
+## Állapot összefoglaló (2026-12-24)
+
+**Javítva:** #48 – a megtett távolság időalapú simítással és odometer-anchorral
+számolódik; a gyaloglás tempójú mozgás és a GPS-sodródás nem növeli a távot, a
+valódi vezetés és a háttérbatchek távja megmarad.
+
+**Javítva:** #50 – az étteremnév-draft a debounce-olt mentés után is megmarad, a
+trimmelés csak fókuszvesztéskor / `onSubmit`-nál / elhagyáskor történik, így a
+több szavas nevek szóközei nem vesznek el.
+
+**Javítva:** #46 – a Live Activity gombjai csak a külön tárolt műszak-metaadatot
+olvassák/írják, az útvonalfájlokhoz nem nyúlnak, és a reverse geocoding nem
+blokkolja az intentet; natívan és a preview-ban is.
+
+**Javítva:** #47 – az Előzmények csak műszak-metaadatot dekódol; a foreground
+reload előbb a `changeToken`t ellenőrzi, majd háttérsoron dekódol/merge-el; az
+útvonalpontok külön fájlban vannak és csak a részletnézet tölti be őket;
+natívan és a preview-ban is.
+
+**Javítva:** #37 – a `persist` fájl-I/O-ja (metadata olvasás/merge, JSON
+kódolás, route- és állapotfájl írás) soros háttérsorra került, a fő szál csak
+a snapshotot készíti és a completiont alkalmazza; coalescalt ismétlés
+`needsPersist`-tel, biztonságos route-pont törlés, háttér-task a
+háttérbe lépéshez; natívan és a preview-ban is (ott a nehéz panelek
+következő frame-re halasztott, coalescalt renderelése).
+
+**Javítva:** #17 – a DevMode hozzáférése bejelentkezett tester fiókhoz kötve
+(`app_metadata.dev_mode == true`); a jelszó, a sózott digest és a jelszavas
+dialógus kikerült a natív kódból és a preview-ból, a launch egyszeri
+`refreshSession()` hívást végez, a bekapcsolt állapot felhasználónként
+tárolódik, kijelentkezéskor/fiókváltáskor/revoke-kor kikapcsol.
+
+**Nyitva:** #51.

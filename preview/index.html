@@ -1272,47 +1272,6 @@
 
   .toast.dev { bottom: 470px; }
 
-  .dev-password-dialog {
-    text-align: left;
-    padding: 18px;
-  }
-  .pw-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
-  .pw-icon {
-    width: 36px;
-    height: 36px;
-    border-radius: 11px;
-    display: grid;
-    place-items: center;
-    color: var(--amber);
-    background: rgba(240, 180, 74, 0.14);
-    flex: none;
-  }
-  .pw-icon .ic { width: 16px; height: 16px; }
-  .pw-main { flex: 1; min-width: 0; }
-  .pw-main b { display: block; font-size: 17px; font-weight: 700; }
-  .pw-main small { display: block; margin-top: 2px; font-size: 11px; color: var(--text-3); }
-  .dev-password-input {
-    width: 100%;
-    padding: 12px 14px;
-    border-radius: 14px;
-    border: 1px solid var(--border);
-    background: rgba(17, 19, 16, 0.6);
-    color: var(--text);
-    font: inherit;
-    font-size: 15px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    outline: none;
-  }
-  .dev-password-input:focus { border-color: rgba(240, 180, 74, 0.7); }
-  .dev-password-input.invalid { border-color: rgba(228, 120, 103, 0.75); }
-  .dialog-error {
-    margin-top: 8px;
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--danger);
-  }
-  .dev-password-dialog .dialog-actions { margin-top: 14px; }
   .dialog-actions button.primary {
     color: var(--amber);
     background: rgba(240, 180, 74, 0.16);
@@ -3008,24 +2967,6 @@
           </div>
         </div>
 
-        <div class="dialog-backdrop" id="devPasswordDialog">
-          <div class="dialog dev-password-dialog">
-            <div class="pw-head">
-              <div class="pw-icon"><svg class="ic"><use href="#i-wrench"/></svg></div>
-              <div class="pw-main">
-                <b>Developer Mode</b>
-                <small>Enter the test-phase password</small>
-              </div>
-            </div>
-            <input class="dev-password-input" id="devPasswordInput" type="password" placeholder="Password"
-                   autocomplete="off" spellcheck="false" aria-label="DevMode password" />
-            <div class="dialog-error hidden" id="devPasswordError">Incorrect password</div>
-            <div class="dialog-actions">
-              <button data-action="closeDevPassword">Cancel</button>
-              <button class="primary" data-action="submitDevPassword">Unlock</button>
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   </div>
@@ -3191,9 +3132,12 @@ function lineFeature(coords) {
 
 const HUN_TZ = 'Europe/Budapest';
 const FALLBACK_POSITION = { lat: 47.4979, lng: 19.0402, accuracy: null, source: 'fallback' };
-const MIN_GPS_MOVE = 4;
-const MAX_GPS_SPEED = 45; // m/s, same impossible-jump filter as ShiftEngine.appendPoint
-const DEV_PASSWORD = 'Victorka12!';
+const MIN_GPS_MOVE = 4; // route resolution after smoothing, same as ShiftEngine (#48)
+const MAX_GPS_SPEED = 45; // m/s, same impossible-jump filter as ShiftEngine
+const GPS_SMOOTHING_TIME_CONSTANT = 5; // seconds
+const GPS_MIN_SMOOTHING_ALPHA = 0.2;
+const GPS_MIN_ANCHOR_DISTANCE = 15; // metres
+const GPS_MIN_COUNTING_SPEED = 2; // m/s (~7.2 km/h): walking pace is not driving distance
 
 const state = {
   haptics: true,
@@ -3221,6 +3165,47 @@ const state = {
   diagnosticsMessage: null
 };
 
+// Route points live apart from shift metadata, mirroring the native store's
+// separate route files (#46, #47). `state.shifts` and `state.active` only hold
+// the small metadata needed by the history list and the Live Activity card.
+const routeStore = new Map();
+
+// The preview has no disk store, so the expensive equivalent of the native
+// background persistence (#37) is the heavy DOM/map re-render: the action
+// updates the model and the small status card immediately, then the heavy
+// panels paint from the new snapshot on the next frame. Multiple changes in
+// the same frame coalesce into one pass.
+let heavyRenderFrame = null;
+
+function scheduleHeavyRender() {
+  if (heavyRenderFrame !== null) return;
+  heavyRenderFrame = requestAnimationFrame(() => {
+    heavyRenderFrame = null;
+    renderRoute();
+    renderUserDot();
+    renderDevPanel();
+    renderHistory();
+    renderStats();
+    renderSettings();
+    renderMockAuth();
+  });
+}
+
+function ensureRouteEntry(shift, fallbackTimeMs = Date.now()) {
+  if (!shift) return { track: [], trackTimes: [], jumpFlags: [] };
+  let route = routeStore.get(shift.id);
+  if (!route) {
+    route = { track: [], trackTimes: [], jumpFlags: [] };
+    routeStore.set(shift.id, route);
+  }
+  if (!Array.isArray(route.track)) route.track = [];
+  if (!Array.isArray(route.trackTimes)) route.trackTimes = [];
+  if (!Array.isArray(route.jumpFlags)) route.jumpFlags = [];
+  while (route.trackTimes.length < route.track.length) route.trackTimes.push(fallbackTimeMs);
+  while (route.jumpFlags.length < route.track.length) route.jumpFlags.push(false);
+  return route;
+}
+
 function currentPosition() {
   if (state.devMode && state.devPos) {
     return { lat: state.devPos[0], lng: state.devPos[1], accuracy: null, source: 'dev' };
@@ -3236,14 +3221,21 @@ function currentCoord() {
 function trackForShift(shift) {
   if (!shift) return [];
   if (shift.manual) return [];
-  if (Array.isArray(shift.track) && shift.track.length) return shift.track;
+  const route = routeStore.get(shift.id);
+  if (route && Array.isArray(route.track) && route.track.length) return route.track;
   return traveledCoords(shift.distanceMeters);
+}
+
+function jumpFlagsForShift(shift) {
+  const route = shift && routeStore.get(shift.id);
+  return route && Array.isArray(route.jumpFlags) ? route.jumpFlags : [];
 }
 
 function startCoordForShift(shift) {
   if (!shift) return null;
   if (shift.manual) return null;
-  return shift.startCoord || (Array.isArray(shift.track) && shift.track[0]) || ROUTE[0];
+  const route = routeStore.get(shift.id);
+  return shift.startCoord || (route && Array.isArray(route.track) && route.track[0]) || ROUTE[0];
 }
 
 function makeShift(daysAgo, h, m, durMin, distanceKm, drops, payout) {
@@ -3280,14 +3272,20 @@ function makeShift(daysAgo, h, m, durMin, distanceKm, drops, payout) {
 
   events.sort((a, b) => a.time - b.time);
 
+  const id = uid();
+  routeStore.set(id, {
+    track,
+    trackTimes: new Array(track.length).fill(start.getTime()),
+    jumpFlags: new Array(track.length).fill(false)
+  });
+
   return {
-    id: uid(),
+    id,
     start,
     end,
     distanceMeters: distanceKm * 1000,
     payout: payout ?? null,
     startCoord: ROUTE[0],
-    track,
     events
   };
 }
@@ -4086,9 +4084,7 @@ function renderRoute() {
   if (!source || !jumpSource) return;
 
   const track = state.active ? trackForShift(state.active) : [];
-  const jumpFlags = state.active && Array.isArray(state.active.jumpFlags)
-    ? state.active.jumpFlags
-    : [];
+  const jumpFlags = state.active ? jumpFlagsForShift(state.active) : [];
   const { runs, gaps } = splitTrack(track, jumpFlags);
 
   const jumpFeatures = gaps.map(([a, b]) => {
@@ -4231,13 +4227,11 @@ function applyDevPosition(coord, countsDistance, isJump = false) {
   state.follow = true;
 
   if (state.active) {
-    const track = Array.isArray(state.active.track) ? state.active.track : (state.active.track = []);
-    const trackTimes = Array.isArray(state.active.trackTimes)
-      ? state.active.trackTimes
-      : (state.active.trackTimes = new Array(track.length).fill(Date.now()));
-    const jumpFlags = Array.isArray(state.active.jumpFlags)
-      ? state.active.jumpFlags
-      : (state.active.jumpFlags = new Array(track.length).fill(false));
+    const now = Date.now();
+    const route = ensureRouteEntry(state.active, now);
+    const track = route.track;
+    const trackTimes = route.trackTimes;
+    const jumpFlags = route.jumpFlags;
 
     if (!state.active.startCoord) state.active.startCoord = state.devPos;
 
@@ -4246,9 +4240,12 @@ function applyDevPosition(coord, countsDistance, isJump = false) {
       if (moved >= 0.5) state.active.distanceMeters += moved;
     }
 
-    track.push(state.devPos);
-    trackTimes.push(Date.now());
+    track.push([state.devPos[0], state.devPos[1]]);
+    trackTimes.push(now);
     jumpFlags.push(isJump === true);
+    // Simulated movement is trusted as-is: restart the odometer anchor so a
+    // later real fix continues from the simulated position (#48).
+    state.active.odometerFilter = makeOdometerFilter(state.devPos, now);
   }
 
   renderStatus();
@@ -4353,41 +4350,6 @@ function quitDevMode() {
   }
 }
 
-function openDevPassword() {
-  const dialog = $('#devPasswordDialog');
-  const input = $('#devPasswordInput');
-  const error = $('#devPasswordError');
-  if (!dialog || !input) return;
-
-  input.value = '';
-  input.classList.remove('invalid');
-  error?.classList.add('hidden');
-  dialog.classList.add('show');
-
-  setTimeout(() => input.focus(), 80);
-}
-
-function closeDevPassword() {
-  $('#devPasswordDialog')?.classList.remove('show');
-}
-
-function submitDevPassword() {
-  const input = $('#devPasswordInput');
-  const error = $('#devPasswordError');
-  if (!input) return;
-
-  if (input.value === DEV_PASSWORD) {
-    closeDevPassword();
-    enableDevMode();
-    return;
-  }
-
-  input.value = '';
-  input.classList.add('invalid');
-  error?.classList.remove('hidden');
-  input.focus();
-}
-
 /* ---------- map controls ---------- */
 
 function zoomBy(delta) {
@@ -4462,7 +4424,7 @@ function renderDetailRoute(shiftId) {
   if (!source || !jumpSource) return;
 
   const track = trackForShift(shift);
-  const jumpFlags = Array.isArray(shift.jumpFlags) ? shift.jumpFlags : [];
+  const jumpFlags = jumpFlagsForShift(shift);
   const { runs, gaps } = splitTrack(track, jumpFlags);
 
   const jumpFeatures = gaps.map(([a, b]) => {
@@ -4613,6 +4575,9 @@ function focusDetailEvent(id) {
 function renderHistory() {
   const list = $('#historyList');
   if (!list) return;
+
+  // History reads only shift metadata; route points stay in `routeStore` and
+  // are loaded by the detail map / live map only (#47).
 
   $$('#historyFilters .chip').forEach(chip => {
     chip.classList.toggle('active', chip.dataset.filter === state.filter);
@@ -5439,8 +5404,6 @@ function saveManualShiftEditor() {
     manualDropCount: drops > 0 ? drops : null,
     manual: true,
     startCoord: null,
-    track: [],
-    jumpFlags: [],
     events: []
   };
 
@@ -5482,6 +5445,86 @@ function followPosition(coord) {
   });
 }
 
+/* Same GPS noise filter and odometer anchor as ShiftEngine.appendPoint (#48). */
+function makeOdometerFilter(coord, timeMs) {
+  return {
+    filtered: [coord[0], coord[1]],
+    filteredAt: timeMs,
+    anchor: [coord[0], coord[1]],
+    anchorAt: timeMs
+  };
+}
+
+function appendTrackPoint(active, coord, timeMs) {
+  const route = ensureRouteEntry(active, timeMs);
+  const track = route.track;
+  const trackTimes = route.trackTimes;
+  const jumpFlags = route.jumpFlags;
+
+  const point = [coord[0], coord[1]];
+  if (!active.startCoord) active.startCoord = point;
+
+  if (!active.odometerFilter) {
+    if (!track.length) {
+      track.push(point);
+      trackTimes.push(timeMs);
+      jumpFlags.push(false);
+      active.odometerFilter = makeOdometerFilter(point, timeMs);
+      return;
+    }
+    const last = track[track.length - 1];
+    active.odometerFilter = makeOdometerFilter(last, trackTimes[trackTimes.length - 1]);
+  }
+
+  const filter = active.odometerFilter;
+  const elapsedSinceFilter = Math.max((timeMs - filter.filteredAt) / 1000, 0.001);
+  const jumpDistance = haversine(filter.filtered, point);
+
+  // Reject impossible jumps before they can pollute the smoothed track.
+  if (jumpDistance / elapsedSinceFilter > MAX_GPS_SPEED) return;
+
+  // Dense fixes are smoothed strongly; sparse batch fixes catch up at once.
+  const alpha = Math.min(
+    1,
+    Math.max(GPS_MIN_SMOOTHING_ALPHA, elapsedSinceFilter / GPS_SMOOTHING_TIME_CONSTANT)
+  );
+  const smoothed = [
+    filter.filtered[0] + alpha * (point[0] - filter.filtered[0]),
+    filter.filtered[1] + alpha * (point[1] - filter.filtered[1])
+  ];
+  filter.filtered = smoothed;
+  filter.filteredAt = timeMs;
+
+  // Odometer: only count a segment that leaves the anchor at driving speed.
+  const anchorDistance = haversine(filter.anchor, smoothed);
+  const elapsedSinceAnchor = Math.max((timeMs - filter.anchorAt) / 1000, 0.001);
+  const speed = anchorDistance / elapsedSinceAnchor;
+  if (anchorDistance >= GPS_MIN_ANCHOR_DISTANCE &&
+      speed >= GPS_MIN_COUNTING_SPEED &&
+      speed <= MAX_GPS_SPEED) {
+    active.distanceMeters += anchorDistance;
+    filter.anchor = smoothed;
+    filter.anchorAt = timeMs;
+  }
+
+  // Route: original ~4 m resolution, but on the smoothed track.
+  if (track.length) {
+    const lastCoord = track[track.length - 1];
+    const lastTime = trackTimes[trackTimes.length - 1];
+    const routeDistance = haversine(lastCoord, smoothed);
+    const routeElapsed = Math.max((timeMs - lastTime) / 1000, 0.001);
+    if (routeDistance >= MIN_GPS_MOVE && routeDistance / routeElapsed <= MAX_GPS_SPEED) {
+      track.push(smoothed);
+      trackTimes.push(timeMs);
+      jumpFlags.push(false);
+    }
+  } else {
+    track.push(smoothed);
+    trackTimes.push(timeMs);
+    jumpFlags.push(false);
+  }
+}
+
 function handlePosition(position) {
   if (state.devMode) return;
 
@@ -5497,43 +5540,19 @@ function handlePosition(position) {
   };
 
   if (state.active) {
-    const track = Array.isArray(state.active.track) ? state.active.track : (state.active.track = []);
-    const trackTimes = Array.isArray(state.active.trackTimes)
-      ? state.active.trackTimes
-      : (state.active.trackTimes = []);
-
-    const jumpFlags = Array.isArray(state.active.jumpFlags)
-      ? state.active.jumpFlags
-      : (state.active.jumpFlags = new Array(track.length).fill(false));
-
     const now = Date.now();
 
     if (state.active.awaitingFix && state.active.distanceMeters === 0) {
-      state.active.startCoord = coord;
-      state.active.track = [coord];
-      state.active.trackTimes = [now];
-      state.active.jumpFlags = [false];
+      state.active.startCoord = [coord[0], coord[1]];
+      const route = ensureRouteEntry(state.active, now);
+      route.track = [[coord[0], coord[1]]];
+      route.trackTimes = [now];
+      route.jumpFlags = [false];
+      state.active.odometerFilter = makeOdometerFilter(coord, now);
       state.active.awaitingFix = false;
       renderPins();
     } else {
-      if (!state.active.startCoord) state.active.startCoord = coord;
-      if (!track.length) {
-        track.push(coord);
-        trackTimes.push(now);
-      }
-
-      const last = track[track.length - 1];
-      const lastTime = trackTimes[track.length - 1] || (now - 1000);
-      const moved = haversine(last, coord);
-      const elapsed = Math.max((now - lastTime) / 1000, 0.001);
-
-      // Same noise and speed filters as ShiftEngine.appendPoint on iOS.
-      if (moved >= MIN_GPS_MOVE && moved / elapsed <= MAX_GPS_SPEED) {
-        state.active.distanceMeters += moved;
-        track.push(coord);
-        trackTimes.push(now);
-        jumpFlags.push(false);
-      }
+      appendTrackPoint(state.active, coord, now);
     }
   }
 
@@ -5613,7 +5632,10 @@ async function autoNameEvent(eventID, coord) {
   const saved = document.querySelector(`.event-saved[data-saved-id="${eventID}"]`);
   if (saved) saved.classList.remove('hidden');
 
-  renderHistory();
+  // The name arrived asynchronously; refresh the card/status without blocking
+  // the original action, and only re-render the history list when visible.
+  renderStatus();
+  if (state.tab === 'history') renderHistory();
 }
 
 function setEventRestaurant(eventID, value) {
@@ -5621,9 +5643,16 @@ function setEventRestaurant(eventID, value) {
   const event = shift && shift.events.find(item => item.id === eventID);
   if (!event) return;
 
-  const clean = value.trim();
-  event.restaurant = clean || null;
+  const clean = String(value ?? '').trim();
+  const next = clean || null;
+  const current = event.restaurant ? String(event.restaurant).trim() || null : null;
+  if (current === next) return;
 
+  event.restaurant = next;
+
+  // The input holds the raw draft while editing; do not overwrite its value
+  // here (only finishRestaurantEditing does that on blur/Enter), so a space
+  // between two words is not swallowed (#50).
   const label = document.querySelector(`.event-restaurant[data-event-id="${eventID}"]`);
   if (label) {
     label.textContent = clean ? clean + ' · ' : '';
@@ -5633,6 +5662,20 @@ function setEventRestaurant(eventID, value) {
   if (saved) saved.classList.toggle('hidden', !clean);
 
   renderHistory();
+}
+
+function finishRestaurantEditing(input) {
+  const id = input.dataset.eventId;
+  clearTimeout(restaurantCommitTimers.get(id));
+  restaurantCommitTimers.delete(id);
+  setEventRestaurant(id, input.value);
+
+  const shift = allShifts().find(item => item.events.some(event => event.id === id));
+  const event = shift && shift.events.find(item => item.id === id);
+  input.value = event && event.restaurant ? event.restaurant : '';
+
+  renderHistory();
+  if (state.active) renderPins();
 }
 
 /* ---------- actions ---------- */
@@ -5773,23 +5816,31 @@ function setTab(tab) {
 
 function startShift() {
   const start = currentCoord();
+  const startedAt = Date.now();
+  const id = uid();
+  routeStore.set(id, {
+    track: [[start[0], start[1]]],
+    trackTimes: [startedAt],
+    jumpFlags: [false]
+  });
   state.active = {
-    id: uid(),
-    start: new Date(),
+    id,
+    start: new Date(startedAt),
     end: null,
     distanceMeters: 0,
     events: [],
     payout: null,
-    startCoord: start,
-    track: [start],
-    trackTimes: [Date.now()],
-    jumpFlags: [false],
+    startCoord: [start[0], start[1]],
+    odometerFilter: makeOdometerFilter(start, startedAt),
     awaitingFix: !state.devMode && state.gpsStatus !== 'live'
   };
   state.follow = true;
   state.islandExpanded = false;
   haptic();
-  renderAll();
+  renderStatus();
+  renderAction();
+  renderPins();
+  scheduleHeavyRender();
   if (liveMap) {
     liveMap.easeTo({ center: [start[1], start[0]], duration: 450 });
   }
@@ -5810,15 +5861,17 @@ function addEvent(kind) {
   const coord = currentCoord();
   const event = { id: uid(), kind, lat: coord[0], lng: coord[1], restaurant: null, time: new Date() };
   state.active.events.push(event);
+  // Address lookup stays asynchronous and never delays the card/status update.
   autoNameEvent(event.id, coord);
   haptic();
+
+  // Card/status on this frame, the heavier route, history, statistics and
+  // settings renders on the next frame (#37), mirroring the native background
+  // snapshot save.
   renderStatus();
   renderAction();
   renderPins();
-  renderRoute();
-  renderHistory();
-  renderStats();
-  renderSettings();
+  scheduleHeavyRender();
   showToast(kind === 'pickup' ? 'Felvétel rögzítve' : 'Leadás rögzítve');
 }
 
@@ -5849,9 +5902,7 @@ function undoLastEvent() {
   renderStatus();
   renderAction();
   renderPins();
-  renderRoute();
-  renderHistory();
-  renderStats();
+  scheduleHeavyRender();
   showToast(removed.kind === 'pickup' ? 'Felvétel visszavonva' : 'Leadás visszavonva');
 }
 
@@ -5859,29 +5910,43 @@ function confirmStop() {
   const shift = state.active;
   if (!shift) return;
   shift.end = new Date();
+  delete shift.odometerFilter;
   state.shifts.unshift(shift);
   state.active = null;
   state.islandExpanded = false;
   haptic();
-  renderAll();
+
+  // Clear the card/controls immediately, defer the heavier panels (#37).
+  renderStatus();
+  renderAction();
+  renderPins();
+  scheduleHeavyRender();
   showToast(earnings(shift) ? `Műszak lezárva · ${money(earnings(shift))}` : 'Műszak lezárva · bevétel megadható az előzményekben');
 }
 
 function confirmDelete() {
   if (!state.selectedId) return;
   if (state.active && state.active.id === state.selectedId) state.active = null;
+  routeStore.delete(state.selectedId);
   state.shifts = state.shifts.filter(s => s.id !== state.selectedId);
   $('#deleteDialog').classList.remove('show');
   closeDetail();
-  renderAll();
+  renderStatus();
+  renderAction();
+  renderPins();
+  scheduleHeavyRender();
   showToast('Műszak törölve');
 }
 
 function confirmReset() {
   state.active = null;
   state.shifts = [];
+  routeStore.clear();
   $('#resetDialog').classList.remove('show');
-  renderAll();
+  renderStatus();
+  renderAction();
+  renderPins();
+  scheduleHeavyRender();
   showToast('Minden műszak törölve');
 }
 
@@ -6398,9 +6463,7 @@ document.addEventListener('click', event => {
     case 'confirmTeleport': confirmTeleport(); break;
     case 'cancelTeleport': cancelTeleport(); break;
     case 'quitDevMode': quitDevMode(); break;
-    case 'openDevMode': openDevPassword(); break;
-    case 'closeDevPassword': closeDevPassword(); break;
-    case 'submitDevPassword': submitDevPassword(); break;
+    case 'openDevMode': enableDevMode(); break;
     case 'focusEvent': focusDetailEvent(button.dataset.eventId); break;
     case 'permission': showToast('Rendszerbeállítások az előnézetben nem elérhetők'); break;
     case 'filter':
@@ -6529,19 +6592,6 @@ $('#island').addEventListener('click', event => {
   renderIsland();
 });
 
-$('#devPasswordDialog').addEventListener('click', event => {
-  if (event.target.id === 'devPasswordDialog') closeDevPassword();
-});
-
-$('#devPasswordInput').addEventListener('keydown', event => {
-  if (event.key === 'Enter') submitDevPassword();
-});
-
-$('#devPasswordInput').addEventListener('input', event => {
-  event.currentTarget.classList.remove('invalid');
-  $('#devPasswordError')?.classList.add('hidden');
-});
-
 /* Both text fields commit after a short pause instead of on every keystroke,
    mirroring the app: a per-character write used to bump `updatedAt` and start
    a sync for every letter. */
@@ -6558,6 +6608,8 @@ document.addEventListener('input', event => {
   if (event.target.classList.contains('restaurant-input')) {
     const id = event.target.dataset.eventId;
     const value = event.target.value;
+    // Mirror the app: the debounced save updates the model but keeps the raw
+    // draft in the input until focus loss / Enter (#50).
     clearTimeout(restaurantCommitTimers.get(id));
     restaurantCommitTimers.set(id, setTimeout(() => setEventRestaurant(id, value), 700));
   }
@@ -6599,12 +6651,15 @@ document.addEventListener('focusout', event => {
 
 document.addEventListener('change', event => {
   if (event.target.classList.contains('restaurant-input')) {
-    const id = event.target.dataset.eventId;
-    clearTimeout(restaurantCommitTimers.get(id));
-    setEventRestaurant(id, event.target.value);
-    renderHistory();
-    if (state.active) renderPins();
+    finishRestaurantEditing(event.target);
   }
+});
+
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Enter') return;
+  if (!event.target.classList || !event.target.classList.contains('restaurant-input')) return;
+  event.preventDefault();
+  event.target.blur();
 });
 
 /* ---------- tick + fit ---------- */

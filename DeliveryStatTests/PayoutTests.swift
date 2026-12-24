@@ -72,4 +72,42 @@ final class PayoutTests: XCTestCase {
         XCTAssertTrue(ShiftEngine.setEventRestaurant(eventID: event.id, restaurant: "Vapiano", state: &state))
         XCTAssertEqual(state.shifts[0].events[0].restaurantName, "Vapiano")
     }
+
+    func testRestaurantNormalizationKeepsInnerSpacesAndTrimsOnlyTheEdges() {
+        XCTAssertEqual(ShiftEngine.normalizedRestaurant("  Pizza Hut  "), "Pizza Hut")
+        XCTAssertEqual(ShiftEngine.normalizedRestaurant("Pizza  Hut"), "Pizza  Hut")
+        XCTAssertNil(ShiftEngine.normalizedRestaurant(" \n "))
+    }
+
+    func testRestaurantCommittedWithTrailingSpaceIsStoredTrimmed() {
+        var shift = Shift(
+            startDate: Date().addingTimeInterval(-3600),
+            endDate: Date()
+        )
+        let event = OrderEvent(
+            kind: .pickup,
+            coordinate: Coordinate(latitude: 47.5, longitude: 19.0),
+            timestamp: Date()
+        )
+        shift.events = [event]
+        var state = SharedState()
+        state.shifts = [shift]
+
+        // The UI keeps the raw draft while editing; only the stored model is
+        // trimmed, and a later commit of the same words is a no-op (#50).
+        XCTAssertTrue(
+            ShiftEngine.setEventRestaurant(eventID: event.id, restaurant: "Pizza ", state: &state)
+        )
+        XCTAssertEqual(state.shifts[0].events[0].restaurantName, "Pizza")
+        let token = state.changeToken
+        XCTAssertFalse(
+            ShiftEngine.setEventRestaurant(eventID: event.id, restaurant: "Pizza ", state: &state)
+        )
+        XCTAssertEqual(state.changeToken, token)
+
+        XCTAssertTrue(
+            ShiftEngine.setEventRestaurant(eventID: event.id, restaurant: "Pizza Hut ", state: &state)
+        )
+        XCTAssertEqual(state.shifts[0].events[0].restaurantName, "Pizza Hut")
+    }
 }
