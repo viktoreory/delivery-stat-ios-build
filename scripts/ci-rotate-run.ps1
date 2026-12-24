@@ -65,6 +65,21 @@ $createdUtc = ConvertTo-UtcDateTime $runInfo.created_at
 if (-not $createdUtc) { $createdUtc = [datetime]::UtcNow }
 $deadline = (Get-Date).AddMinutes($MaxMinutes)
 
+# A newer run on the same branch (a new push, or another rotation) cancels
+# this run through the workflow concurrency group. Its jobs then show up as
+# cancelled without a runner, which must NOT be mistaken for a stuck queue.
+function Test-RunSuperseded {
+    $listRaw = gh run list --repo $Repo --workflow ios-ci.yml --branch $Ref --limit 20 --json databaseId,createdAt,event 2>$null
+    if (-not $listRaw) { return $false }
+    foreach ($other in @($listRaw | ConvertFrom-Json)) {
+        if ($other.databaseId -eq $RunId) { continue }
+        if ($other.event -notin @("push", "workflow_dispatch")) { continue }
+        $otherCreated = ConvertTo-UtcDateTime $other.createdAt
+        if ($otherCreated -and $otherCreated -gt $createdUtc) { return $true }
+    }
+    return $false
+}
+
 Write-Output "watching run $RunId on branch $Ref (created $($runInfo.created_at))"
 
 while ((Get-Date) -lt $deadline) {
@@ -102,6 +117,10 @@ while ((Get-Date) -lt $deadline) {
             $completed.Count -eq $macJobs.Count -and
             @($completed | Where-Object { $_.conclusion -ne "cancelled" }).Count -eq 0
         if ($allCancelled) {
+            if (Test-RunSuperseded) {
+                Write-Output "run $RunId was superseded by a newer run on $Ref - not rotating"
+                exit 0
+            }
             Write-Output "all macOS jobs were cancelled without a runner - rotating now"
             $switch = $true
         } else {
