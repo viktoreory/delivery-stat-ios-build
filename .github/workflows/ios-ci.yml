@@ -12,9 +12,13 @@ name: iOS build
 # every pool can be congested at peak times - `macos-15` (arm64), `macos-15-intel`
 # (x64), `macos-26` (arm64) and `macos-26-intel` (x64) have all produced "The
 # job was not acquired by Runner of type hosted" after ~15 min in the queue.
-# Pushes/PRs use the repository variable `CI_RUNNER` when set, otherwise the
+# Pushes use the repository variable `CI_RUNNER` when set, otherwise the
 # `macos-15` default. Change `CI_RUNNER` (Settings -> Actions -> Variables) to
 # try another pool without editing this file or creating another commit.
+# There is deliberately no `pull_request` trigger: the push run already
+# attaches its checks to the PR's head commit, while a separate PR run used a
+# different `github.ref` (refs/pull/N/merge), so it was not grouped with the
+# push run and only duplicated every build.
 # The `rotate` job below runs on ubuntu-latest alongside every push/dispatch:
 # when the macOS jobs stay queued for 5 minutes it dispatches the same branch
 # with the next runner label through the `runner` input. The host architecture
@@ -23,7 +27,6 @@ name: iOS build
 
 on:
   push:
-  pull_request:
   workflow_dispatch:
     inputs:
       runner:
@@ -161,9 +164,7 @@ jobs:
   #     is required for the Live Activity UI)
   unsigned-ipa:
     name: Archive unsigned .ipa (sideload)
-    # Every pushed branch (and manual dispatch) gets a sideloadable artifact;
-    # PR runs already cover the same commit via their branch push.
-    if: github.event_name != 'pull_request'
+    # Every pushed branch (and manual dispatch) gets a sideloadable artifact.
     runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'macos-15' }}
     timeout-minutes: 40
     steps:
@@ -261,7 +262,6 @@ jobs:
   # the same branch also cancels this run via the concurrency group above.
   rotate:
     name: Rotate queued run
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
