@@ -90,6 +90,21 @@ final class AppState: NSObject, ObservableObject {
     private let manager = CLLocationManager()
     private var lastSavedAt = Date.distantPast
     private var didRequestAlways = false
+    /// Serial background queue for state persistence (#37). The main thread
+    /// only takes a snapshot and applies the completion; JSON encoding and the
+    /// coordinated file I/O run here.
+    private let persistQueue = DispatchQueue(
+        label: "com.negahadan.deliverystat.persist",
+        qos: .utility
+    )
+    /// True while a background read/merge/write cycle is running.
+    private var isPersisting = false
+    /// Set when another persist request arrives during a running cycle. The
+    /// cycle re-runs with a fresh snapshot after it finishes.
+    private var needsPersist = false
+    /// Keeps the process alive long enough to finish the background write
+    /// when the save is triggered by entering the background.
+    private var persistBackgroundTask: UIBackgroundTaskIdentifier = .invalid
     /// True when the stored state could not be decoded at launch. The app keeps
     /// working in memory but must not save, otherwise the (recoverable) file
     /// would be replaced by an empty state.
@@ -860,55 +875,191 @@ final class AppState: NSObject, ObservableObject {
         // A state file we could not read must never be overwritten.
         guard !storeIsReadOnly else { return }
 
-        // A Live Activity action may have changed the shared state
-        // while the app was tracking in the background. Adopt its changes
-        // before writing - for structural saves too, otherwise a `force` save
-        // silently drops them. A token that only differs because of our own
-        // local mutation must not trigger a merge: the store still holds the
-        // pre-undo copy of the active shift (#45). The metadata load skips the
-        // route files (#46, #47); the active shift keeps its points in memory.
-        if SharedStore.currentChangeToken() != lastObservedStoreToken,
-           case .success(let loaded) = SharedStore.loadMetadataResult(),
-           let stored = loaded {
-            let merged = SharedStateMerge.merge(
+        if isPersisting {
+            needsPersist = true
+            return
+        }
+        beginPersistCycle()
+    }
+
+    /// Starts one persistence cycle. The expensive part (decoding the stored
+    /// state for a merge, encoding and writing the snapshot) runs on
+    /// `persistQueue`; only the snapshot capture and the small metadata merge
+    /// stay on the main thread (#37).
+    private func beginPersistCycle() {
+        isPersisting = true
+        needsPersist = false
+        lastSavedAt = Date()
+        beginPersistBackgroundTask()
+
+        let observedToken = lastObservedStoreToken
+        guard SharedStore.currentChangeToken() != observedToken else {
+            startPersistWrite()
+            return
+        }
+
+        // A Live Activity action (or another process) changed the store: read
+        // its metadata off the main thread, then merge it into the current
+        // memory state and save the result.
+        let activeID = state.activeShift?.id
+        let activeHasPoints = !(state.activeShift?.points.isEmpty ?? true)
+
+        persistQueue.async { [weak self] in
+            var loadedState: SharedState?
+            switch SharedStore.loadMetadataResult() {
+            case .success(let loaded):
+                loadedState = loaded
+            case .failure(let error):
+                NSLog("[AppState] state reload before save failed: \(error.localizedDescription)")
+            }
+
+            // The active route is usually already in memory. Only read it when
+            // the stored copy could be adopted without memory points.
+            if let loaded = loadedState,
+               let active = loaded.activeShift,
+               active.points.isEmpty,
+               active.id != activeID || !activeHasPoints {
+                loadedState = Self.withActiveRouteLoaded(loaded)
+            }
+
+            DispatchQueue.main.async { [weak self] in
+                self?.continuePersistAfterLoad(loadedState: loadedState)
+            }
+        }
+    }
+
+    private func continuePersistAfterLoad(loadedState: SharedState?) {
+        if let stored = loadedState {
+            state = SharedStateMerge.merge(
                 memory: state,
                 stored: stored,
                 locallyDeletedIDs: locallyDeletedShiftIDs,
                 locallyDeletedEventIDs: locallyDeletedEventIDs
             )
-            state = Self.withActiveRouteLoaded(merged)
-            lastObservedStoreToken = stored.changeToken
+        }
+        startPersistWrite()
+    }
+
+    private func startPersistWrite() {
+        // A change that arrived during the metadata read is already part of
+        // this snapshot, so the pending request is satisfied now.
+        needsPersist = false
+        handleActiveShiftStoppedByLiveActivity()
+
+        let snapshot = state
+        let deletedShifts = locallyDeletedShiftIDs
+        let deletedEvents = locallyDeletedEventIDs
+        let persistedRoutes = Self.closedRoutes(in: snapshot)
+
+        persistQueue.async { [weak self] in
+            let saved = SharedStore.save(snapshot)
+            DispatchQueue.main.async { [weak self] in
+                self?.finishPersistWrite(
+                    saved: saved,
+                    savedState: snapshot,
+                    deletedShifts: deletedShifts,
+                    deletedEvents: deletedEvents,
+                    persistedRoutes: persistedRoutes
+                )
+            }
+        }
+    }
+
+    private func finishPersistWrite(
+        saved: Bool,
+        savedState: SharedState,
+        deletedShifts: Set<UUID>,
+        deletedEvents: Set<UUID>,
+        persistedRoutes: [UUID: [TrackPoint]]
+    ) {
+        isPersisting = false
+
+        if saved {
+            // Only the deletions and routes that were part of this snapshot
+            // are settled; changes made while the write was running stay
+            // pending for the next cycle.
+            locallyDeletedShiftIDs.subtract(deletedShifts)
+            locallyDeletedEventIDs.subtract(deletedEvents)
+            lastObservedStoreToken = max(lastObservedStoreToken, savedState.changeToken)
+            stripPersistedRoutePointsFromMemory(persistedRoutes)
+        } else {
+            NSLog("[AppState] save failed")
         }
 
-        // The Live Activity may have stopped the shift while
-        // the app kept tracking in the background. Stop the GPS and finish the
-        // card, otherwise the tracker would run until the app is opened.
+        if needsPersist {
+            beginPersistCycle()
+        } else {
+            endPersistBackgroundTask()
+        }
+    }
+
+    private func handleActiveShiftStoppedByLiveActivity() {
+        // The Live Activity may have stopped the shift while the app kept
+        // tracking in the background. Stop the GPS and finish the card,
+        // otherwise the tracker would run until the app is opened.
         if state.activeShift == nil, liveActivity != nil {
             endLiveActivity()
             manager.stopUpdatingLocation()
         } else if state.activeShift == nil, !isDevMode {
             manager.stopUpdatingLocation()
         }
+    }
 
-        lastSavedAt = now
-        if SharedStore.save(state) {
-            locallyDeletedShiftIDs.removeAll()
-            locallyDeletedEventIDs.removeAll()
-            lastObservedStoreToken = state.changeToken
-            // Closed routes now live in their own files; keeping them out of
-            // the metadata array keeps the history list light (#47).
-            stripClosedRoutePointsFromMemory()
-        } else {
-            NSLog("[AppState] save failed")
+    /// Closed routes that carry points in this snapshot. Only these exact
+    /// routes were written by the save, so only these can be stripped from
+    /// memory afterwards without dropping newer points (#37).
+    private static func closedRoutes(in state: SharedState) -> [UUID: [TrackPoint]] {
+        var routes: [UUID: [TrackPoint]] = [:]
+        for shift in state.shifts where !shift.points.isEmpty {
+            routes[shift.id] = shift.points
+        }
+        for shift in state.quarantinedShifts where !shift.points.isEmpty {
+            routes[shift.id] = shift.points
+        }
+        return routes
+    }
+
+    private func stripPersistedRoutePointsFromMemory(_ persistedRoutes: [UUID: [TrackPoint]]) {
+        guard !persistedRoutes.isEmpty else { return }
+
+        for index in state.shifts.indices {
+            let shift = state.shifts[index]
+            if let saved = persistedRoutes[shift.id], shift.points == saved {
+                state.shifts[index].points = []
+            }
+        }
+        for index in state.quarantinedShifts.indices {
+            let shift = state.quarantinedShifts[index]
+            if let saved = persistedRoutes[shift.id], shift.points == saved {
+                state.quarantinedShifts[index].points = []
+            }
         }
     }
 
-    private func stripClosedRoutePointsFromMemory() {
-        for index in state.shifts.indices where !state.shifts[index].points.isEmpty {
-            state.shifts[index].points = []
+    private func beginPersistBackgroundTask() {
+        guard persistBackgroundTask == .invalid else { return }
+        persistBackgroundTask = UIApplication.shared.beginBackgroundTask(
+            withName: "DeliveryStat.Persist"
+        ) { [weak self] in
+            DispatchQueue.main.async {
+                self?.endPersistBackgroundTask()
+            }
         }
-        for index in state.quarantinedShifts.indices where !state.quarantinedShifts[index].points.isEmpty {
-            state.quarantinedShifts[index].points = []
+    }
+
+    private func endPersistBackgroundTask() {
+        guard persistBackgroundTask != .invalid else { return }
+        let task = persistBackgroundTask
+        persistBackgroundTask = .invalid
+        UIApplication.shared.endBackgroundTask(task)
+    }
+
+    /// Waits until every queued background save has finished. Used by tests
+    /// that assert on the stored state right after an AppState mutation.
+    @MainActor
+    func flushPendingPersistence() async {
+        while isPersisting || needsPersist {
+            try? await Task.sleep(nanoseconds: 5_000_000)
         }
     }
 

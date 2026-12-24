@@ -130,7 +130,7 @@ final class SharedStoreTests: XCTestCase {
     // MARK: Undo persists over the stale store copy (#45)
 
     @MainActor
-    private func withDevModeAppState(_ body: (AppState) throws -> Void) throws {
+    private func withDevModeAppState(_ body: (AppState) async throws -> Void) async throws {
         let previousDevMode = UserDefaults.standard.bool(forKey: DevControl.enabledDefaultsKey)
         UserDefaults.standard.set(true, forKey: DevControl.enabledDefaultsKey)
         defer {
@@ -141,12 +141,12 @@ final class SharedStoreTests: XCTestCase {
             }
         }
 
-        try body(AppState())
+        try await body(AppState())
     }
 
     @MainActor
-    func testUndoLastEventDoesNotComeBackAfterPersist() throws {
-        try withDevModeAppState { appState in
+    func testUndoLastEventDoesNotComeBackAfterPersist() async throws {
+        try await withDevModeAppState { appState in
             appState.startShift()
             appState.addOrder(.pickup)
 
@@ -154,6 +154,7 @@ final class SharedStoreTests: XCTestCase {
             XCTAssertEqual(appState.activeShift?.events.count, 1)
 
             appState.undoLastEvent()
+            await appState.flushPendingPersistence()
 
             XCTAssertTrue(appState.activeShift?.events.isEmpty ?? false)
             let stored = SharedStore.load()
@@ -163,9 +164,10 @@ final class SharedStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testUndoRemovesAnEventRecordedByLiveActivity() throws {
-        try withDevModeAppState { appState in
+    func testUndoRemovesAnEventRecordedByLiveActivity() async throws {
+        try await withDevModeAppState { appState in
             appState.startShift()
+            await appState.flushPendingPersistence()
 
             // The Live Activity path: load the shared state, record an
             // event, save it. The app's memory has not seen this event yet.
@@ -174,11 +176,69 @@ final class SharedStoreTests: XCTestCase {
             XCTAssertTrue(SharedStore.save(stored))
 
             appState.undoLastEvent()
+            await appState.flushPendingPersistence()
 
             XCTAssertTrue(appState.activeShift?.events.isEmpty ?? false)
             let afterUndo = SharedStore.load()
             XCTAssertTrue(afterUndo.activeShift?.events.isEmpty ?? false)
             XCTAssertFalse(afterUndo.activeShift?.events.contains { $0.id == event.id } ?? false)
+        }
+    }
+
+    // MARK: Background persistence (#37)
+
+    @MainActor
+    func testQueuedPersistenceWritesTheLatestSnapshot() async throws {
+        try await withDevModeAppState { appState in
+            appState.startShift()
+            appState.addOrder(.pickup)
+            await appState.flushPendingPersistence()
+
+            let stored = SharedStore.load()
+            XCTAssertEqual(stored.activeShift?.events.count, 1)
+            XCTAssertEqual(
+                stored.activeShift?.points.count,
+                appState.activeShift?.points.count
+            )
+        }
+    }
+
+    @MainActor
+    func testPersistenceMergesLiveActivityEventBeforeSaving() async throws {
+        try await withDevModeAppState { appState in
+            appState.startShift()
+            await appState.flushPendingPersistence()
+
+            var liveState = SharedStore.loadMetadata()
+            XCTAssertNotNil(ShiftEngine.addEvent(state: &liveState, kind: .pickup, at: nil))
+            XCTAssertTrue(SharedStore.saveMetadata(liveState))
+
+            appState.addOrder(.pickup)
+            await appState.flushPendingPersistence()
+
+            let stored = SharedStore.load()
+            XCTAssertEqual(stored.activeShift?.events.count, 2)
+            XCTAssertEqual(appState.activeShift?.events.count, 2)
+        }
+    }
+
+    @MainActor
+    func testAsyncSaveWritesClosedRouteAndStripsPointsFromMemory() async throws {
+        try await withDevModeAppState { appState in
+            appState.startShift()
+            appState.devMove(.north, stepMeters: 20)
+
+            let shiftID = try XCTUnwrap(appState.activeShift?.id)
+            let expectedPoints = try XCTUnwrap(appState.activeShift?.points.count)
+            XCTAssertGreaterThan(expectedPoints, 1)
+
+            appState.stopShift()
+            await appState.flushPendingPersistence()
+
+            XCTAssertEqual(appState.state.shifts.first?.id, shiftID)
+            XCTAssertTrue(appState.state.shifts.first?.points.isEmpty ?? false)
+            XCTAssertTrue(SharedStore.loadMetadata().shifts.first?.points.isEmpty ?? false)
+            XCTAssertEqual(SharedStore.loadRoute(for: shiftID).count, expectedPoints)
         }
     }
 
@@ -327,9 +387,10 @@ final class SharedStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testReloadFromStoreSkipsUnchangedTokenAndAdoptsLiveActivityMetadata() throws {
-        try withDevModeAppState { appState in
+    func testReloadFromStoreSkipsUnchangedTokenAndAdoptsLiveActivityMetadata() async throws {
+        try await withDevModeAppState { appState in
             appState.startShift()
+            await appState.flushPendingPersistence()
             let shiftID = try XCTUnwrap(appState.activeShift?.id)
             let routeURL = try XCTUnwrap(SharedStore.routeFileURL(for: shiftID))
             let routeBefore = try Data(contentsOf: routeURL)

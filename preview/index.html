@@ -3230,6 +3230,27 @@ const state = {
 // the small metadata needed by the history list and the Live Activity card.
 const routeStore = new Map();
 
+// The preview has no disk store, so the expensive equivalent of the native
+// background persistence (#37) is the heavy DOM/map re-render: the action
+// updates the model and the small status card immediately, then the heavy
+// panels paint from the new snapshot on the next frame. Multiple changes in
+// the same frame coalesce into one pass.
+let heavyRenderFrame = null;
+
+function scheduleHeavyRender() {
+  if (heavyRenderFrame !== null) return;
+  heavyRenderFrame = requestAnimationFrame(() => {
+    heavyRenderFrame = null;
+    renderRoute();
+    renderUserDot();
+    renderDevPanel();
+    renderHistory();
+    renderStats();
+    renderSettings();
+    renderMockAuth();
+  });
+}
+
 function ensureRouteEntry(shift, fallbackTimeMs = Date.now()) {
   if (!shift) return { track: [], trackTimes: [], jumpFlags: [] };
   let route = routeStore.get(shift.id);
@@ -5911,14 +5932,17 @@ function startShift() {
   state.follow = true;
   state.islandExpanded = false;
   haptic();
-  renderAll();
+  renderStatus();
+  renderAction();
+  renderPins();
+  scheduleHeavyRender();
   if (liveMap) {
     liveMap.easeTo({ center: [start[1], start[0]], duration: 450 });
   }
   showToast('Műszak elindítva');
 }
 
-function addEvent(kind, options = {}) {
+function addEvent(kind) {
   if (!state.active) {
     showToast('Először indíts műszakot');
     return;
@@ -5936,25 +5960,13 @@ function addEvent(kind, options = {}) {
   autoNameEvent(event.id, coord);
   haptic();
 
-  // The Live Activity buttons update the card first; the heavier route,
-  // history, statistics and settings renders are deferred to the next frame
-  // (#46), just like the native metadata-only intent path.
+  // Card/status on this frame, the heavier route, history, statistics and
+  // settings renders on the next frame (#37), mirroring the native background
+  // snapshot save.
   renderStatus();
   renderAction();
   renderPins();
-  if (options.fromIsland) {
-    requestAnimationFrame(() => {
-      renderRoute();
-      renderHistory();
-      renderStats();
-      renderSettings();
-    });
-  } else {
-    renderRoute();
-    renderHistory();
-    renderStats();
-    renderSettings();
-  }
+  scheduleHeavyRender();
   showToast(kind === 'pickup' ? 'Felvétel rögzítve' : 'Leadás rögzítve');
 }
 
@@ -5985,13 +5997,11 @@ function undoLastEvent() {
   renderStatus();
   renderAction();
   renderPins();
-  renderRoute();
-  renderHistory();
-  renderStats();
+  scheduleHeavyRender();
   showToast(removed.kind === 'pickup' ? 'Felvétel visszavonva' : 'Leadás visszavonva');
 }
 
-function confirmStop(fromIsland = false) {
+function confirmStop() {
   const shift = state.active;
   if (!shift) return;
   shift.end = new Date();
@@ -6001,23 +6011,11 @@ function confirmStop(fromIsland = false) {
   state.islandExpanded = false;
   haptic();
 
-  if (fromIsland) {
-    // Clear the card/controls immediately and defer the heavier panels (#46).
-    renderStatus();
-    renderAction();
-    renderPins();
-    requestAnimationFrame(() => {
-      renderRoute();
-      renderUserDot();
-      renderDevPanel();
-      renderHistory();
-      renderStats();
-      renderSettings();
-      renderMockAuth();
-    });
-  } else {
-    renderAll();
-  }
+  // Clear the card/controls immediately, defer the heavier panels (#37).
+  renderStatus();
+  renderAction();
+  renderPins();
+  scheduleHeavyRender();
   showToast(earnings(shift) ? `Műszak lezárva · ${money(earnings(shift))}` : 'Műszak lezárva · bevétel megadható az előzményekben');
 }
 
@@ -6028,7 +6026,10 @@ function confirmDelete() {
   state.shifts = state.shifts.filter(s => s.id !== state.selectedId);
   $('#deleteDialog').classList.remove('show');
   closeDetail();
-  renderAll();
+  renderStatus();
+  renderAction();
+  renderPins();
+  scheduleHeavyRender();
   showToast('Műszak törölve');
 }
 
@@ -6037,7 +6038,10 @@ function confirmReset() {
   state.shifts = [];
   routeStore.clear();
   $('#resetDialog').classList.remove('show');
-  renderAll();
+  renderStatus();
+  renderAction();
+  renderPins();
+  scheduleHeavyRender();
   showToast('Minden műszak törölve');
 }
 
@@ -6534,10 +6538,10 @@ document.addEventListener('click', event => {
     case 'confirmStop': confirmStop(); break;
     case 'stopFromIsland':
       state.islandExpanded = false;
-      confirmStop(true);
+      confirmStop();
       break;
-    case 'pickup': addEvent('pickup', { fromIsland: !!button.closest('#island') }); break;
-    case 'dropoff': addEvent('dropoff', { fromIsland: !!button.closest('#island') }); break;
+    case 'pickup': addEvent('pickup'); break;
+    case 'dropoff': addEvent('dropoff'); break;
     case 'undoEvent': undoLastEvent(); break;
     case 'editEvent': openEventEditor(button.dataset.eventId); break;
     case 'editShiftTime': openShiftTimeEditor(); break;
