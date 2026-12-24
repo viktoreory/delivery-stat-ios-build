@@ -260,11 +260,11 @@ DeliveryStat/
   produces an unsigned `DeliveryStat-unsigned.ipa` artifact (`unsigned-ipa`) that
   can be sideloaded to a phone before merging to `main`.
 - **Runner rotation:** `runs-on` follows the `CI_RUNNER` repository variable
-  (`gh variable set CI_RUNNER --body macos-15`); `scripts/ci-auto-retry.ps1 -Ref <branch>`
-  cancels a push run queued for 5 minutes and dispatches the next pool without
-  any workflow edit or extra commit. Once on `main`, the scheduled
-  `.github/workflows/ci-rotator.yml` does this automatically for every branch
-  every 5 minutes.
+  (`gh variable set CI_RUNNER --body macos-15`, default `macos-15`). Every
+  push/dispatch also runs a `rotate` job on `ubuntu-latest`: if the macOS jobs
+  are still queued after 5 minutes it dispatches the same branch on the next
+  pool, so no workflow edit, extra commit, cron schedule or local watcher is
+  needed. `scripts/ci-auto-retry.ps1` remains a local fallback.
 - **Signed `.ipa`:** `scripts/archive-ios.sh` runs on macOS or in CI.
 - **No Mac at all?** Use TestFlight with a paid Apple Developer account — details
   and cost comparison in [`docs/IOS_BUILD_SHIP.md`](docs/IOS_BUILD_SHIP.md).
