@@ -84,7 +84,8 @@ Projekt létrehozása után (javasolt régió: EU):
 - **Enable CAPTCHA protection**: ON.
 - Provider: **hCaptcha**.
 - Secret: a hCaptcha dashboardon kapott secret.
-- Mód: **Passive / 99.9% Passive**.
+- Mód: **Always Challenge** (ez az ingyenes csomagban nem állítható át; az app
+  ezért látható, teljes képernyős hCaptcha-challenge-et jelenít meg).
 - Theme: dark, locale: `hu`.
 
 ### 2.3 Authentication → Rate limits
@@ -173,9 +174,11 @@ Az entitlement a repóban:
      szerveroldali ellenőrzése miatt),
    - Sitekey → `HCAPTCHA_SITE_KEY`,
    - Secret → Supabase → Authentication → Attack Protection → CAPTCHA.
-3. A natív iOS megjelenítéshez a `HCaptcha` SPM product készíti el a passive
-   widgetet; ezt a `Services/CaptchaService.swift` használja (a sitekey és a
-   domain az `Info.plist`-en keresztül jön a `Config/Secrets.xcconfig`-ból).
+3. A natív iOS megjelenítéshez a `HCaptcha` SPM product készíti a widgetet;
+   ezt a `Services/CaptchaService.swift` használja (a sitekey és a domain az
+   `Info.plist`-en keresztül jön a `Config/Secrets.xcconfig`-ból). A hCaptcha
+   ingyenes csomagjában a sitekey „always challenge” típusú, ezért a SDK
+   látható, teljes képernyős WebView-ban jeleníti meg a challenge-et.
 
 ---
 
