@@ -117,8 +117,10 @@ and the Live Activity are meant for a physical iPhone.
 ## Live Activity
 
 While a shift runs, a Live Activity appears on the Lock Screen and in the
-Dynamic Island. Its buttons record pickups/drop-offs and stop the shift without
-opening the app. The card is rendered by the embedded `DeliveryStatLiveActivity`
+Dynamic Island. Its buttons record pickups and drop-offs without opening the
+app. Stopping a shift is intentionally not on the card (a single tap could end
+it by accident); use the slide-to-confirm **Műszak befejezése** control in the
+main app instead. The card is rendered by the embedded `DeliveryStatLiveActivity`
 extension; the app pushes the current shift state to it.
 
 ## Developer Mode

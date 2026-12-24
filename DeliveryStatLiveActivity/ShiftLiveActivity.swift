@@ -107,8 +107,11 @@ private struct ShiftLiveActivityCard: View {
     }
 }
 
-/// The three buttons of the card. They stay buttons (not Links): an
-/// `AppIntent` button in a Live Activity runs without opening the app.
+/// The two buttons of the card: pickup and drop-off. They stay buttons (not
+/// Links): an `AppIntent` button in a Live Activity runs without opening the
+/// app. Stopping the shift is intentionally not available here – it would
+/// close the shift with a single accidental tap; the main app's slide
+/// confirmation handles that.
 private struct ShiftLiveActivityActions: View {
     let state: ShiftActivityAttributes.ContentState
     var compact: Bool
@@ -127,12 +130,6 @@ private struct ShiftLiveActivityActions: View {
                 icon: "checkmark.circle.fill",
                 tint: AppTheme.green,
                 enabled: state.canDropoff
-            )
-            action(
-                StopShiftLiveActivityIntent(),
-                title: "Leállítás",
-                icon: "stop.fill",
-                tint: AppTheme.danger
             )
         }
     }

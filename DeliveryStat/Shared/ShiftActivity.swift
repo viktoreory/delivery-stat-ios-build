@@ -133,16 +133,6 @@ enum ShiftActivityActions {
         }
     }
 
-    /// Stops the shift using only the metadata store; the route file is left
-    /// untouched (#46).
-    static func stopShift() {
-        var state = SharedStore.loadMetadata()
-        guard let finished = ShiftEngine.stopShift(state: &state) else { return }
-
-        SharedStore.saveMetadata(state)
-        end(finished: finished)
-    }
-
     private static func fillRestaurantName(for event: OrderEvent) async {
         let location = CLLocation(
             latitude: event.coordinate.latitude,
@@ -190,22 +180,6 @@ enum ShiftActivityActions {
             await activity.update(content)
         }
     }
-
-    private static func end(finished: Shift) {
-        let content = ShiftActivityAttributes.ContentState.activityContent(
-            for: finished,
-            endedAt: finished.endDate ?? Date()
-        )
-
-        Task {
-            for activity in Activity<ShiftActivityAttributes>.activities {
-                await activity.end(
-                    content,
-                    dismissalPolicy: .after(Date().addingTimeInterval(120))
-                )
-            }
-        }
-    }
 }
 
 // MARK: - Live Activity intents
@@ -226,15 +200,6 @@ struct DropoffLiveActivityIntent: LiveActivityIntent {
 
     func perform() async throws -> some IntentResult {
         await ShiftActivityActions.record(kind: .dropoff)
-        return .result()
-    }
-}
-
-struct StopShiftLiveActivityIntent: LiveActivityIntent {
-    static var title: LocalizedStringResource = "Műszak leállítása"
-
-    func perform() async throws -> some IntentResult {
-        ShiftActivityActions.stopShift()
         return .result()
     }
 }
