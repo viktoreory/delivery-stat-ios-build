@@ -34,16 +34,35 @@ function Get-RunJobs {
     return @(($raw | ConvertFrom-Json).jobs)
 }
 
+# ConvertFrom-Json turns ISO timestamps into [datetime] values (Kind=Utc on
+# PowerShell 7), while older versions leave a string. Re-parsing a [datetime]
+# as a string drops its UTC designator and treats it as local time, which on a
+# non-UTC host shifts the queue age by the host's UTC offset.
+function ConvertTo-UtcDateTime($Value) {
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [datetimeoffset]) { return $Value.UtcDateTime }
+    if ($Value -is [datetime]) {
+        if ($Value.Kind -eq [System.DateTimeKind]::Unspecified) {
+            return [datetime]::SpecifyKind($Value, [System.DateTimeKind]::Utc)
+        }
+        return $Value.ToUniversalTime()
+    }
+    $text = [string]$Value
+    if (-not $text) { return $null }
+    return [datetimeoffset]::Parse(
+        $text,
+        [System.Globalization.CultureInfo]::InvariantCulture
+    ).UtcDateTime
+}
+
 $runInfo = Get-RunInfo
 if (-not $runInfo) {
     Write-Output "run $RunId not readable - nothing to rotate"
     exit 0
 }
 
-$createdUtc = [datetimeoffset]::Parse(
-    $runInfo.created_at,
-    [System.Globalization.CultureInfo]::InvariantCulture
-).UtcDateTime
+$createdUtc = ConvertTo-UtcDateTime $runInfo.created_at
+if (-not $createdUtc) { $createdUtc = [datetime]::UtcNow }
 $deadline = (Get-Date).AddMinutes($MaxMinutes)
 
 Write-Output "watching run $RunId on branch $Ref (created $($runInfo.created_at))"
@@ -102,17 +121,9 @@ while ((Get-Date) -lt $deadline) {
         # later is not rotated too early.
         $oldestQueued = $null
         foreach ($job in $queued) {
-            if (-not $job.started_at) { continue }
-            try {
-                $started = [datetimeoffset]::Parse(
-                    $job.started_at,
-                    [System.Globalization.CultureInfo]::InvariantCulture
-                ).UtcDateTime
-                if ($started.Year -gt 2000 -and (-not $oldestQueued -or $started -lt $oldestQueued)) {
-                    $oldestQueued = $started
-                }
-            } catch {
-                # Fall back to the run creation time below.
+            $started = ConvertTo-UtcDateTime $job.started_at
+            if ($started -and $started.Year -gt 2000 -and (-not $oldestQueued -or $started -lt $oldestQueued)) {
+                $oldestQueued = $started
             }
         }
         if (-not $oldestQueued) { $oldestQueued = $createdUtc }
