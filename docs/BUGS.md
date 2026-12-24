@@ -4,8 +4,8 @@
 > majd a kód, a Supabase-oldal, az előnézet és a dokumentáció átnézésekor talált
 > hibák következnek. Minden tételnél külön javítási javaslat szerepel.
 >
-> **Állapot (2026-12-23):**
-> - **Javítva:** #1–#16, #18–#36, #38–#39, #41–#45, #49. Ahol a tételnél
+> **Állapot (2026-12-24):**
+> - **Javítva:** #1–#16, #18–#36, #38–#39, #41–#45, #48–#50. Ahol a tételnél
 >   `**Állapot:** javítva (dátum)` és `**Javítás:**` blokk szerepel, ott a
 >   javítás meg is történt (a CI `xcodebuild test` futtatja a hozzá tartozó
 >   teszteket). A #1–#21 tételeknél a részletes állapot a lenti
@@ -14,7 +14,7 @@
 >   elérhető, jelszóval védve (lásd a tétel 2026-12-16-i megjegyzését).
 > - **Nyitva:** #37 – `persist` szinkron fájl-I/O a fő szálon, szándékosan
 >   (csak mérés után érdemes aszinkron író sort bevezetni).
-> - **Nyitva:** #46–#48, #50–#51 – a 2026-12-20-i **éles használat** hibái a fájl
+> - **Nyitva:** #46–#47, #51 – a 2026-12-20-i **éles használat** hibái a fájl
 >   végén, az „Éles használat” szakaszban.
 >
 > A „Javasolt javítási sorrend” és a „Megjegyzés a teszteléshez” szakasz a
@@ -1495,7 +1495,7 @@ token-összehasonlítás csak a dekódolás **után** történik, tehát változ
 
 **Súlyosság:** közepes (hibás statisztika, Ft/km és útvonal)
 **Hely:** `DeliveryStat/Shared/ShiftEngine.swift` – `appendPoint` (48–76. sor)
-**Állapot:** nyitva
+**Állapot:** javítva (2026-12-24)
 
 **Ok:** az éles műszakban a rögzített útvonal hossza **90,83 km**, miközben az
 autó km-órája **82,9 km**-t mutatott: +7,93 km, azaz kb. **+8,7%** túlmérés. Az
@@ -1517,6 +1517,34 @@ tempójú, 4–10 méteres GPS-mozgásokat mind meg hozzáadja a távolsághoz.
   kezelhetők, ha az adatok ezt támasztják alá.
 - Teszt: gyaloglás-tempójú GPS-zajt tartalmazó minta ne növelje aránytalanul
   a távolságot.
+
+**Javítás:**
+- `ShiftEngine.appendPoint` időalapú exponenciális simítást végez a nyomvonalon
+  (`alpha = min(1, max(0.2, dt / 5 s))`): sűrű fixeknél erősen simít, ritka
+  batch-mintáknál azonnal felzárkózik, így a háttérbatchek távja nem vész el.
+- A megtett távolság külön **odometer-anchorhoz** képest számolódik: csak akkor
+  nő a `distanceMeters`, ha a simított pozíció legalább **15 m**-rel eltávolodott
+  az utolsó számolt ponttól, és az anchor óta mért sebesség **2 m/s (7,2 km/h) és
+  45 m/s között** van. A gyaloglás tempó és a GPS-sodródás nem mozdítja az
+  anchort, így nem adódik össze apró, zajos lépésekből; a 45 m/s feletti
+  „ugrások” továbbra is kimaradnak (még a simítás előtt).
+- A nyomvonal a simított pontokból, változatlanul ~4 m-es felbontással épül
+  (`minimumRouteStep`), tehát a térkép nem veszít részletet; a gyaloglás
+  látszik az útvonalon, de nem növeli a megtett (autós) távot.
+- `OdometerFilterState` (`Shift.odometerFilter`) opcionális, backward-compatible
+  mezőként őrzi a simított pozíciót és az anchort az aktív műszakon; régi
+  állapotfájl dekódolása után az utolsó pontból indul újra, lezáráskor törlődik,
+  és a `SharedStateMerge.mergeActive` a frissebb szűrőállapotot tartja meg. A
+  `RemoteShift` nem küldi fel, a DB-séma változatlan.
+- `appendSimulatedPoint` (DevMode) az anchorot a szimulált pontra állítja, így
+  a teleport utáni valódi GPS nem számol ugrást.
+- Preview paritás: `preview/index.html` – `appendTrackPoint` /
+  `makeOdometerFilter` ugyanazt az időalapú simítást, 15 m-es anchort és
+  2–45 m/s sebességkaput alkalmazza; a `handlePosition` ezt hívja, a DevMode
+  `applyDevPosition` pedig a szimulált pozícióra állítja az anchort.
+- Tesztek (`ShiftEngineTests`): `testWalkingTempoGPSJitterDoesNotInflateDistance`,
+  `testWalkingPaceMovementIsNotCountedAsDrivingDistance`,
+  `testDrivingDistanceIsStillMeasuredAfterFiltering`.
 
 ---
 
@@ -1563,7 +1591,7 @@ felhasználót, és a `restaurantName` mezőbe is vevőnevek kerülnek.
 **Hely:** `DeliveryStat/Views/HistoryView.swift` – `scheduleRestaurantCommit`
 (432–439. sor), `commitRestaurant` (442–453. sor); `DeliveryStat/Shared/ShiftEngine.swift`
 – `normalizedRestaurant` (245–249. sor)
-**Állapot:** nyitva
+**Állapot:** javítva (2026-12-24)
 
 **Ok:** az Előzmények étteremnév-mezője 700 ms gépelési szünet után ment
 (`scheduleRestaurantCommit`). A `commitRestaurant` a draftot törli
@@ -1582,6 +1610,26 @@ beírni.
   érték persze maradhat trimmelt).
 - A „változott-e” összehasonlítás is a normalizált értékekre történjen.
 - Teszt: „Pizza Hut” beírása szünetekkel is „Pizza Hut” marad.
+
+**Javítás:**
+- A debounce-olt mentés (`persistRestaurantDraft`) már **nem törli a draftot**:
+  csak a modell értékét írja be normalizálva, a mező addig a nyers draftot
+  mutatja, így a szóköz a két szó között nem vész el.
+- A draft törlése és a trimmelés a szerkesztés végére került
+  (`finishRestaurantEditing`): fókuszvesztéskor (`@FocusState`
+  `focusedRestaurantEventID` változása), `onSubmit`-nál és `onDisappear`-nél.
+  Ilyenkor a normalized érték mentődik, majd a draft törlődik, és a mező a
+  tárolt trimmelt értéket olvassa vissza.
+- A „változott-e” összehasonlítás mindkét oldalon
+  `ShiftEngine.normalizedRestaurant(...)`-dal történik, tehát a csak szóközben
+  eltérő draft nem indít felesleges mentést/szinkront.
+- Preview paritás: `preview/index.html` – `setEventRestaurant` normalizált
+  no-op összehasonlítást végez, és nem írja felül a beviteli mező értékét
+  szerkesztés közben; a `finishRestaurantEditing` (change/blur, Enter) zárja le
+  a szerkesztést és állítja a mezőt a trimmelt modellértékre.
+- Tesztek (`PayoutTests`):
+  `testRestaurantNormalizationKeepsInnerSpacesAndTrimsOnlyTheEdges`,
+  `testRestaurantCommittedWithTrailingSpaceIsStoredTrimmed`.
 
 ---
 
@@ -1628,3 +1676,15 @@ csak idegen store-token esetén merge-el, a visszavont esemény pedig
 natívan és a preview-ban is.
 
 **Nyitva:** #46–#48, #50–#51; #37 változatlanul; #17 részben.
+
+## Állapot összefoglaló (2026-12-24)
+
+**Javítva:** #48 – a megtett távolság időalapú simítással és odometer-anchorral
+számolódik; a gyaloglás tempójú mozgás és a GPS-sodródás nem növeli a távot, a
+valódi vezetés és a háttérbatchek távja megmarad.
+
+**Javítva:** #50 – az étteremnév-draft a debounce-olt mentés után is megmarad, a
+trimmelés csak fókuszvesztéskor / `onSubmit`-nál / elhagyáskor történik, így a
+több szavas nevek szóközei nem vesznek el.
+
+**Nyitva:** #46–#47, #51; #37 változatlanul; #17 részben.
