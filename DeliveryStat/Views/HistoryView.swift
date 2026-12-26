@@ -278,15 +278,27 @@ struct ShiftDetailView: View {
     @State private var payoutText = ""
     @State private var payoutCommitTask: Task<Void, Never>?
     @FocusState private var payoutFocused: Bool
-    @FocusState private var focusedRestaurantEventID: UUID?
     @State private var focusedEventID: UUID?
     @State private var focusNonce = 0
-    @State private var eventAddresses: [UUID: String] = [:]
-    @State private var addressCoordinates: [UUID: Coordinate] = [:]
-    @State private var loadedRoutePoints: [TrackPoint] = []
+    @State private var routeState: RouteLoadState = .idle
+    @State private var routeRetryNonce = 0
     @State private var restaurantDrafts: [UUID: String] = [:]
     @State private var restaurantCommitTasks: [UUID: Task<Void, Never>] = [:]
     @State private var editorRoute: EditorRoute?
+
+    private enum RouteLoadState {
+        case idle
+        case loading
+        case loaded([TrackPoint])
+        case missing
+        case failed(String)
+    }
+
+    private struct RouteTaskKey: Equatable {
+        let shiftID: UUID
+        let hasMemoryPoints: Bool
+        let retry: Int
+    }
 
     private enum EditorRoute: Identifiable {
         case event(OrderEvent)
@@ -310,25 +322,42 @@ struct ShiftDetailView: View {
 
     /// Closed shift routes live in their own file and are loaded lazily when
     /// the detail view opens (#47). The active shift already has its points in
-    /// memory for tracking.
+    /// memory for tracking; while a freshly closed shift still has its points
+    /// in memory those are preferred, and the load runs again from the route
+    /// store as soon as a background save strips them.
     private var routePoints: [TrackPoint] {
-        current.points.isEmpty ? loadedRoutePoints : current.points
+        if !current.points.isEmpty { return current.points }
+        if case .loaded(let points) = routeState { return points }
+        return []
+    }
+
+    /// The route task runs again when the shift changes, when the in-memory
+    /// points disappear (background save finished), or when the user retries.
+    private var routeTaskKey: RouteTaskKey {
+        RouteTaskKey(
+            shiftID: current.id,
+            hasMemoryPoints: !current.points.isEmpty,
+            retry: routeRetryNonce
+        )
     }
 
     @MainActor
-    private func loadRouteIfNeeded() async {
-        guard current.points.isEmpty else {
-            loadedRoutePoints = []
-            return
-        }
+    private func loadRoute() async {
         let shiftID = current.id
-        loadedRoutePoints = []
-        let task: Task<[TrackPoint], Never> = Task.detached(priority: .userInitiated) {
-            SharedStore.loadRoute(for: shiftID)
+        routeState = .loading
+        let task: Task<RouteLoadResult, Never> = Task.detached(priority: .userInitiated) {
+            SharedStore.loadRouteResult(for: shiftID)
         }
-        let points = await task.value
+        let result = await task.value
         guard !Task.isCancelled, current.id == shiftID else { return }
-        loadedRoutePoints = points
+        switch result {
+        case .loaded(let points):
+            routeState = points.isEmpty ? .missing : .loaded(points)
+        case .missing:
+            routeState = .missing
+        case .failure(let message):
+            routeState = .failed(message)
+        }
     }
 
     var body: some View {
@@ -349,6 +378,9 @@ struct ShiftDetailView: View {
                         RoundedRectangle(cornerRadius: 24, style: .continuous)
                             .stroke(AppTheme.border.opacity(0.8), lineWidth: 1)
                     )
+                    .overlay(alignment: .bottom) {
+                        routeStatusOverlay
+                    }
 
                     metricsGrid
 
@@ -418,22 +450,104 @@ struct ShiftDetailView: View {
             commitPayout()
             payoutText = Payout.format(current.payout)
         }
-        .onChange(of: focusedRestaurantEventID) { previous, newValue in
-            guard let previous, previous != newValue else { return }
-            finishRestaurantEditing(for: previous)
-        }
         .onDisappear {
             commitPayout()
             for eventID in Array(restaurantDrafts.keys) {
                 finishRestaurantEditing(for: eventID)
             }
         }
-        .task(id: addressTaskKey) {
-            await resolveEventAddresses()
+        .task(id: routeTaskKey) {
+            await loadRoute()
         }
-        .task(id: current.id) {
-            await loadRouteIfNeeded()
+    }
+
+    // MARK: Route status
+
+    /// Map overlay for the route store states: loading, missing route and a
+    /// retryable read/decode failure. Hidden while in-memory points exist.
+    @ViewBuilder
+    private var routeStatusOverlay: some View {
+        if current.points.isEmpty {
+            switch routeState {
+            case .idle, .loading:
+                routeStatusCard(
+                    icon: "arrow.triangle.2.circlepath",
+                    text: "Útvonal betöltése…",
+                    showsProgress: true
+                )
+            case .missing:
+                routeStatusCard(
+                    icon: "map",
+                    text: "Nincs mentett útvonal ehhez a műszakhoz."
+                )
+            case .failed(let message):
+                HStack(spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(AppTheme.danger)
+
+                    Text(message)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(AppTheme.textPrimary)
+                        .lineLimit(2)
+
+                    Spacer(minLength: 4)
+
+                    Button("Újrapróbálás") {
+                        routeRetryNonce += 1
+                    }
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundStyle(AppTheme.green)
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(AppTheme.surface)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(AppTheme.danger.opacity(0.35), lineWidth: 1)
+                )
+                .padding(12)
+            case .loaded(_):
+                EmptyView()
+            }
         }
+    }
+
+    private func routeStatusCard(
+        icon: String,
+        text: String,
+        showsProgress: Bool = false
+    ) -> some View {
+        HStack(spacing: 8) {
+            if showsProgress {
+                ProgressView()
+                    .controlSize(.mini)
+                    .tint(AppTheme.green)
+            } else {
+                Image(systemName: icon)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(AppTheme.textSecondary)
+            }
+
+            Text(text)
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundStyle(AppTheme.textSecondary)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(AppTheme.surface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(AppTheme.border.opacity(0.75), lineWidth: 1)
+        )
+        .padding(12)
     }
 
     // MARK: Editing
@@ -494,44 +608,10 @@ struct ShiftDetailView: View {
         restaurantDrafts[eventID] = nil
     }
 
-    /// Re-resolves addresses whenever an event is added, removed, moved or
-    /// gets a new timestamp (the key includes the id and the coordinate).
-    private var addressTaskKey: String {
-        current.events
-            .map { "\($0.id.uuidString):\($0.latitude):\($0.longitude)" }
-            .joined(separator: "|")
-    }
-
-    @MainActor
-    private func resolveEventAddresses() async {
-        for event in events {
-            if Task.isCancelled { return }
-
-            // The cached address belongs to the same coordinate: nothing to do.
-            if addressCoordinates[event.id] == event.coordinate, eventAddresses[event.id] != nil {
-                continue
-            }
-
-            if let cached = AddressResolver.shared.cachedAddress(for: event.coordinate) {
-                addressCoordinates[event.id] = event.coordinate
-                eventAddresses[event.id] = cached
-                continue
-            }
-
-            addressCoordinates[event.id] = event.coordinate
-            eventAddresses[event.id] = nil
-
-            let address = await AddressResolver.shared.address(for: event.coordinate)
-            if Task.isCancelled { return }
-
-            // The event may have moved again while the geocoder was running.
-            guard current.events.first(where: { $0.id == event.id })?.coordinate == event.coordinate else {
-                continue
-            }
-
-            eventAddresses[event.id] = address
-            try? await Task.sleep(nanoseconds: 250_000_000)
-        }
+    /// Precomputed lightweight row models: dates, coordinates, icons and
+    /// colours are formatted once per events change instead of while scrolling.
+    private var eventRows: [EventRowModel] {
+        events.map(EventRowModel.init)
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -671,18 +751,21 @@ struct ShiftDetailView: View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(title: "Rendelések", detail: "\(current.dropCount) leadás")
 
-            if events.isEmpty {
+            if eventRows.isEmpty {
                 Text("Ehhez a műszakhoz még nem rögzítettél rendelést.")
                     .font(.system(size: 12, weight: .medium, design: .rounded))
                     .foregroundStyle(AppTheme.textTertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .cardSurface()
             } else {
-                VStack(spacing: 0) {
-                    ForEach(events) { event in
-                        eventCell(event)
+                // Solid surface instead of nested live blur layers: the list
+                // sits in the scrolled detail view and each row used to add
+                // another material behind its place field.
+                LazyVStack(spacing: 0) {
+                    ForEach(eventRows) { row in
+                        eventCell(row)
 
-                        if event.id != events.last?.id {
+                        if row.id != eventRows.last?.id {
                             Hairline()
                                 .padding(.leading, 46)
                         }
@@ -690,11 +773,12 @@ struct ShiftDetailView: View {
                 }
                 .padding(.horizontal, 16)
                 .background(
-                    GlassBackground(cornerRadius: 22, tint: AppTheme.green)
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .fill(AppTheme.surface)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(AppTheme.green.opacity(0.16), lineWidth: 1)
+                        .stroke(AppTheme.border.opacity(0.75), lineWidth: 1)
                 )
             }
 
@@ -706,119 +790,41 @@ struct ShiftDetailView: View {
         }
     }
 
-    private func eventCell(_ event: OrderEvent) -> some View {
-        VStack(spacing: 0) {
-            eventRow(event)
-
-            HStack(spacing: 8) {
-                Image(systemName: event.kind.placeFieldIcon)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(event.kind.tint)
-
-                TextField(event.kind.placeFieldTitle, text: restaurantBinding(for: event))
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .foregroundStyle(AppTheme.textPrimary)
-                    .textInputAutocapitalization(.words)
-                    .autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .focused($focusedRestaurantEventID, equals: event.id)
-                    .onSubmit {
-                        finishRestaurantEditing(for: event.id)
-                        focusedRestaurantEventID = nil
-                    }
-                    .accessibilityLabel(event.kind.placeFieldTitle)
-
-                if event.restaurant != nil {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(event.kind.tint.opacity(0.85))
-                }
-            }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 8)
-            .glassSurface(cornerRadius: 13, tint: event.kind.tint)
-            .padding(.leading, 46)
-            .padding(.bottom, 10)
-        }
-    }
-
-    private func restaurantBinding(for event: OrderEvent) -> Binding<String> {
-        Binding(
-            get: {
-                if let draft = restaurantDrafts[event.id] {
-                    return draft
-                }
-                return current.events.first { $0.id == event.id }?.restaurantName ?? ""
+    private func eventCell(_ row: EventRowModel) -> some View {
+        EventCellView(
+            model: row,
+            restaurantText: restaurantBinding(for: row),
+            onFocusMap: {
+                focusedEventID = row.id
+                focusNonce += 1
             },
-            set: { value in
-                restaurantDrafts[event.id] = value
-                scheduleRestaurantCommit(for: event.id)
+            onEdit: {
+                editorRoute = .event(row.event)
+            },
+            onRestaurantSubmit: {
+                finishRestaurantEditing(for: row.id)
+            },
+            onRestaurantFocusLost: {
+                finishRestaurantEditing(for: row.id)
             }
         )
     }
 
-    private func eventRow(_ event: OrderEvent) -> some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 12) {
-                Image(systemName: event.kind.icon)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(event.kind.tint)
-                    .frame(width: 34, height: 34)
-                    .background(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .fill(event.kind.tint.opacity(0.12))
-                    )
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(event.kind.shortTitle)
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .foregroundStyle(AppTheme.textPrimary)
-
-                    if let restaurant = event.restaurant {
-                        Text(restaurant)
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
-                            .foregroundStyle(AppTheme.amber)
-                            .lineLimit(1)
-                    }
-
-                    EventAddressLine(address: eventAddresses[event.id], tint: event.kind.tint)
-
-                    Text(AppFormat.hungaryDateTime(event.timestamp))
-                        .font(.system(size: 10, weight: .medium, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(AppTheme.textTertiary)
-
-                    Text(AppFormat.coordinate(event.coordinate))
-                        .font(.system(size: 9, weight: .medium, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(AppTheme.textTertiary.opacity(0.85))
+    /// The row model already carries the stored place name, so the binding does
+    /// not have to search `current.events` on every access.
+    private func restaurantBinding(for row: EventRowModel) -> Binding<String> {
+        Binding(
+            get: {
+                if let draft = restaurantDrafts[row.id] {
+                    return draft
                 }
-
-                Spacer(minLength: 0)
+                return row.restaurantFieldText
+            },
+            set: { value in
+                restaurantDrafts[row.id] = value
+                scheduleRestaurantCommit(for: row.id)
             }
-            .contentShape(Rectangle())
-            .onTapGesture {
-                focusedEventID = event.id
-                focusNonce += 1
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(event.kind.shortTitle), \(event.restaurant ?? event.kind.missingPlaceLabel), \(AppFormat.hungaryDateTime(event.timestamp)), \(AppFormat.coordinate(event.coordinate))")
-            .accessibilityHint("Megjeleníti a jelölő helyét a térképen")
-
-            Button {
-                editorRoute = .event(event)
-            } label: {
-                Image(systemName: "pencil")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(AppTheme.textSecondary)
-                    .frame(width: 32, height: 32)
-                    .background(Circle().fill(Color.white.opacity(0.06)))
-                    .overlay(Circle().stroke(Color.white.opacity(0.14), lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Esemény szerkesztése")
-        }
-        .padding(.vertical, 10)
+        )
     }
 
     private var timeRange: String {
@@ -833,6 +839,184 @@ struct ShiftDetailView: View {
         let hours = current.duration() / 3600
         guard hours > 0 else { return 0 }
         return Double(current.earnings) / hours
+    }
+}
+
+// MARK: - Event row
+
+/// Lightweight, precomputed display data for one order event. Formatting the
+/// date/coordinate and resolving the kind's icon/tint happens once when the
+/// models are built, not inside the scrolled rows.
+private struct EventRowModel: Identifiable, Equatable {
+    let event: OrderEvent
+    let id: UUID
+    let coordinate: Coordinate
+    let dateText: String
+    let coordinateText: String
+    let restaurant: String?
+    let restaurantFieldText: String
+    let icon: String
+    let placeFieldIcon: String
+    let placeFieldTitle: String
+    let shortTitle: String
+    let tint: Color
+    let accessibilityLabel: String
+
+    init(event: OrderEvent) {
+        self.event = event
+        id = event.id
+        coordinate = event.coordinate
+        dateText = AppFormat.hungaryDateTime(event.timestamp)
+        coordinateText = AppFormat.coordinate(event.coordinate)
+        let trimmedRestaurant = event.restaurant
+        restaurant = trimmedRestaurant
+        restaurantFieldText = event.restaurantName ?? ""
+        icon = event.kind.icon
+        placeFieldIcon = event.kind.placeFieldIcon
+        placeFieldTitle = event.kind.placeFieldTitle
+        shortTitle = event.kind.shortTitle
+        tint = event.kind.tint
+        accessibilityLabel = "\(event.kind.shortTitle), \(trimmedRestaurant ?? event.kind.missingPlaceLabel), \(AppFormat.hungaryDateTime(event.timestamp)), \(AppFormat.coordinate(event.coordinate))"
+    }
+}
+
+/// One event cell in the detail list. The address lives in the row's own state
+/// so resolving it only invalidates that row, not the whole detail view. The
+/// card uses solid/tinted surfaces instead of nested live blur materials.
+private struct EventCellView: View {
+    let model: EventRowModel
+    @Binding var restaurantText: String
+    let onFocusMap: () -> Void
+    let onEdit: () -> Void
+    let onRestaurantSubmit: () -> Void
+    let onRestaurantFocusLost: () -> Void
+
+    @FocusState private var restaurantFocused: Bool
+    @State private var address: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            eventRow
+            placeField
+        }
+        .task(id: model.coordinate) {
+            await loadAddress()
+        }
+        .onChange(of: restaurantFocused) { wasFocused, isFocused in
+            if wasFocused && !isFocused {
+                onRestaurantFocusLost()
+            }
+        }
+    }
+
+    private var eventRow: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 12) {
+                Image(systemName: model.icon)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(model.tint)
+                    .frame(width: 34, height: 34)
+                    .background(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .fill(model.tint.opacity(0.12))
+                    )
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.shortTitle)
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .foregroundStyle(AppTheme.textPrimary)
+
+                    if let restaurant = model.restaurant {
+                        Text(restaurant)
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .foregroundStyle(AppTheme.amber)
+                            .lineLimit(1)
+                    }
+
+                    EventAddressLine(address: address, tint: model.tint)
+
+                    Text(model.dateText)
+                        .font(.system(size: 10, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(AppTheme.textTertiary)
+
+                    Text(model.coordinateText)
+                        .font(.system(size: 9, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(AppTheme.textTertiary.opacity(0.85))
+                }
+
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onFocusMap)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(model.accessibilityLabel)
+            .accessibilityHint("Megjeleníti a jelölő helyét a térképen")
+
+            Button(action: onEdit) {
+                Image(systemName: "pencil")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(Color.white.opacity(0.06)))
+                    .overlay(Circle().stroke(Color.white.opacity(0.14), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Esemény szerkesztése")
+        }
+        .padding(.vertical, 10)
+    }
+
+    private var placeField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: model.placeFieldIcon)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(model.tint)
+
+            TextField(model.placeFieldTitle, text: $restaurantText)
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundStyle(AppTheme.textPrimary)
+                .textInputAutocapitalization(.words)
+                .autocorrectionDisabled()
+                .submitLabel(.done)
+                .focused($restaurantFocused)
+                .onSubmit {
+                    onRestaurantSubmit()
+                    restaurantFocused = false
+                }
+                .accessibilityLabel(model.placeFieldTitle)
+
+            if model.restaurant != nil {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(model.tint.opacity(0.85))
+            }
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .fill(model.tint.opacity(0.08))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .stroke(model.tint.opacity(0.18), lineWidth: 1)
+        )
+        .padding(.leading, 46)
+        .padding(.bottom, 10)
+    }
+
+    @MainActor
+    private func loadAddress() async {
+        if let cached = AddressResolver.shared.cachedAddress(for: model.coordinate) {
+            address = cached
+            return
+        }
+        address = nil
+        let resolved = await AddressResolver.shared.address(for: model.coordinate)
+        guard !Task.isCancelled else { return }
+        address = resolved
     }
 }
 

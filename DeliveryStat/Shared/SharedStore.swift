@@ -16,6 +16,33 @@ enum SharedStoreError: LocalizedError {
     }
 }
 
+/// Where the shift route points are stored. App Group is preferred, the local
+/// Application Support fallback keeps routes working on builds without a
+/// working App Group container, and `unavailable` only happens in tests or
+/// when even the fallback directory cannot be resolved.
+enum RouteStoreMode: Equatable {
+    case appGroup
+    case localFallback
+    case unavailable
+
+    var title: String {
+        switch self {
+        case .appGroup: return "App Group"
+        case .localFallback: return "helyi fallback"
+        case .unavailable: return "nem elérhető"
+        }
+    }
+}
+
+/// Result of loading one shift's route points. Unlike the lenient
+/// `loadRoute(for:)`, this tells a missing route apart from a read/decode
+/// failure so the detail view can show a retryable error state.
+enum RouteLoadResult: Equatable {
+    case loaded([TrackPoint])
+    case missing
+    case failure(String)
+}
+
 /// Stores the app state in the App Group container.
 ///
 /// Shift metadata (`deliveryStat-state.json`) is kept apart from the route
@@ -36,9 +63,19 @@ enum SharedStoreError: LocalizedError {
 enum SharedStore {
     /// Directory override for unit tests. `nil` uses the real App Group.
     static var overrideDirectory: URL?
+    /// Base directory override for the local route fallback in unit tests.
+    /// Routes live in `<overrideLocalDirectory>/deliveryStat-routes`.
+    static var overrideLocalDirectory: URL?
+    /// Forces the App Group container lookup to fail so tests can exercise the
+    /// local fallback route store.
+    static var forceLocalFallback = false
+    /// Test hook: disables route files entirely, simulating an unavailable
+    /// route store (the points then stay inline in memory/UserDefaults).
+    static var disableRouteFilesForTesting = false
 
     private static let backupSuffix = ".bak"
     private static let routesDirectoryName = "deliveryStat-routes"
+    private static let localFallbackFolderName = "DeliveryStat"
 
     /// True when the App Group container exists, false when only the
     /// per-process UserDefaults fallback is available (typical when a free
@@ -51,6 +88,7 @@ enum SharedStore {
     static var usesFileStore: Bool { stateFileURL != nil }
 
     static var groupContainerURL: URL? {
+        if forceLocalFallback { return nil }
         if let overrideDirectory { return overrideDirectory }
         return FileManager.default.containerURL(
             forSecurityApplicationGroupIdentifier: SharedConfig.appGroupID
@@ -65,14 +103,50 @@ enum SharedStore {
         stateFileURL?.appendingPathExtension(backupSuffix)
     }
 
-    private static var routesDirectoryURL: URL? {
-        groupContainerURL?.appendingPathComponent(routesDirectoryName, isDirectory: true)
+    /// Base directory of the app-local route fallback: the app's own
+    /// Application Support/DeliveryStat directory. Kept separate from the App
+    /// Group container so the two file sets never mix.
+    private static var localFallbackBaseURL: URL? {
+        if let overrideLocalDirectory { return overrideLocalDirectory }
+        return FileManager.default.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        ).first?.appendingPathComponent(localFallbackFolderName, isDirectory: true)
     }
 
-    /// Route files are only used when the App Group container is available.
-    /// Without it (UserDefaults fallback) the points stay inline in the state,
-    /// otherwise they would have nowhere to live.
-    private static var usesRouteFiles: Bool { routesDirectoryURL != nil }
+    /// Route files live in the App Group container when it is available and in
+    /// the app-local Application Support fallback otherwise. The metadata stays
+    /// in the existing (file or UserDefaults) store.
+    private static var routesDirectoryURL: URL? {
+        if disableRouteFilesForTesting { return nil }
+        if let group = groupContainerURL {
+            return group.appendingPathComponent(routesDirectoryName, isDirectory: true)
+        }
+        return localFallbackBaseURL?.appendingPathComponent(routesDirectoryName, isDirectory: true)
+    }
+
+    /// Which backend currently holds the route files.
+    static var routeStoreMode: RouteStoreMode {
+        guard routesDirectoryURL != nil else { return .unavailable }
+        return groupContainerURL != nil ? .appGroup : .localFallback
+    }
+
+    /// Route files are used whenever either the App Group container or the
+    /// app-local fallback directory is available. Without a route store the
+    /// points have to stay inline in the metadata fallback.
+    static var usesRouteFiles: Bool { routesDirectoryURL != nil }
+
+    /// Number of primary route files currently stored (diagnostics).
+    static func routeFileCount() -> Int {
+        guard let directory = routesDirectoryURL,
+              let files = try? FileManager.default.contentsOfDirectory(
+                  at: directory,
+                  includingPropertiesForKeys: nil
+              ) else {
+            return 0
+        }
+        return files.filter { $0.pathExtension == "json" }.count
+    }
 
     /// Path of a shift's route file. Exposed for tests and diagnostics.
     static func routeFileURL(for shiftID: UUID) -> URL? {
@@ -344,19 +418,48 @@ enum SharedStore {
 
     // MARK: Reading and writing routes
 
-    /// Loads one shift's route points. Missing or unreadable files yield an
-    /// empty route instead of failing the whole state.
-    static func loadRoute(for shiftID: UUID) -> [TrackPoint] {
-        guard let primary = routeFileURL(for: shiftID) else { return [] }
+    /// Loads one shift's route points with a result: missing files are told
+    /// apart from read/decode failures. The primary file is tried first, then
+    /// the `.bak` copy kept by the previous successful route write.
+    static func loadRouteResult(for shiftID: UUID) -> RouteLoadResult {
+        guard let primary = routeFileURL(for: shiftID) else {
+            return .failure("Az útvonal-tároló nem érhető el.")
+        }
         let candidates = [primary, primary.appendingPathExtension(backupSuffix)]
 
+        var sawFile = false
+        var lastError: String?
+
         for url in candidates where fileExists(url) {
-            guard let data = readData(at: url) else { continue }
-            if let points = try? JSONDecoder().decode([TrackPoint].self, from: data) {
-                return points
+            sawFile = true
+            guard let data = readData(at: url) else {
+                lastError = "Az útvonalfájl nem olvasható."
+                continue
+            }
+            do {
+                let points = try JSONDecoder().decode([TrackPoint].self, from: data)
+                return .loaded(points)
+            } catch {
+                lastError = "Az útvonalfájl sérült."
             }
         }
-        return []
+
+        if sawFile {
+            let message = lastError ?? "Az útvonal betöltése nem sikerült."
+            NSLog("[SharedStore] route load failed for \(shiftID): \(message)")
+            return .failure(message)
+        }
+        return .missing
+    }
+
+    /// Lenient variant for callers that only need the points: missing or
+    /// unreadable files yield an empty route instead of failing the whole
+    /// state. The detail view uses `loadRouteResult(for:)` for status states.
+    static func loadRoute(for shiftID: UUID) -> [TrackPoint] {
+        switch loadRouteResult(for: shiftID) {
+        case .loaded(let points): return points
+        case .missing, .failure: return []
+        }
     }
 
     /// Whether a shift already has a route file (primary or backup).
@@ -365,11 +468,29 @@ enum SharedStore {
         return fileExists(primary) || fileExists(primary.appendingPathExtension(backupSuffix))
     }
 
+    /// Closed shift with its stored route attached for upload. Closed routes
+    /// live in separate files (#47); hydration works in App Group and local
+    /// fallback mode alike.
+    static func shiftWithRouteLoaded(_ shift: Shift) -> Shift {
+        guard shift.points.isEmpty else { return shift }
+        let route = loadRoute(for: shift.id)
+        return route.isEmpty ? shift : shift.withRoutePoints(route)
+    }
+
+    /// Pull-time route merge rule: a remote route is adopted only when the
+    /// local route is missing/empty or the remote one has more points. An
+    /// older pull can therefore never shorten a saved local route.
+    static func shouldAdoptRemoteRoute(localPointCount: Int, remotePointCount: Int) -> Bool {
+        guard remotePointCount > 0 else { return false }
+        if localPointCount <= 0 { return true }
+        return remotePointCount > localPointCount
+    }
+
     /// Writes one shift's route points. Never removes existing route files.
+    /// Returns false when the route store is unavailable or the write failed.
     @discardableResult
     static func saveRoute(_ points: [TrackPoint], for shiftID: UUID) -> Bool {
         guard !points.isEmpty else { return true }
-        guard usesRouteFiles else { return true }
         guard let url = routeFileURL(for: shiftID),
               let data = try? JSONEncoder().encode(points) else {
             return false
