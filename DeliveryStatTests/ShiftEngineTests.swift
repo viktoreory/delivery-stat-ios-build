@@ -287,6 +287,35 @@ final class ShiftEngineTests: XCTestCase {
         XCTAssertEqual(merged.shifts[0].payout, 9_000)
     }
 
+    func testMergeKeepsInMemoryRoutePointsWhenStoredMetadataIsNewer() {
+        let id = UUID()
+        let start = Date().addingTimeInterval(-7200)
+        let point = TrackPoint(latitude: 47.49, longitude: 19.04, timestamp: start)
+
+        let memoryShift = Shift(
+            id: id,
+            startDate: start,
+            endDate: start.addingTimeInterval(3600),
+            points: [point],
+            payout: 1_000,
+            updatedAt: start.addingTimeInterval(3600)
+        )
+        var memory = SharedState()
+        memory.shifts = [memoryShift]
+
+        // Metadata-only copy from another process, newer than the memory one.
+        var storedShift = memoryShift.withoutRoutePoints()
+        storedShift.payout = 9_000
+        storedShift.updatedAt = start.addingTimeInterval(7200)
+        var stored = SharedState()
+        stored.shifts = [storedShift]
+
+        let merged = SharedStateMerge.merge(memory: memory, stored: stored)
+        XCTAssertEqual(merged.shifts.count, 1)
+        XCTAssertEqual(merged.shifts[0].payout, 9_000)
+        XCTAssertEqual(merged.shifts[0].points.map(\.id), [point.id])
+    }
+
     func testMergeUnionsPointsAndEventsOfTheActiveShift() {
         let id = UUID()
         let start = Date().addingTimeInterval(-3600)

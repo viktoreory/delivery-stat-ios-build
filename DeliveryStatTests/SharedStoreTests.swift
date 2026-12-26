@@ -3,6 +3,7 @@ import XCTest
 
 final class SharedStoreTests: XCTestCase {
     private var directory: URL!
+    private var fallbackBase: URL!
     private var defaults: UserDefaults {
         UserDefaults(suiteName: SharedConfig.appGroupID) ?? .standard
     }
@@ -11,13 +12,20 @@ final class SharedStoreTests: XCTestCase {
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("DeliveryStatTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        fallbackBase = directory.appendingPathComponent("fallback", isDirectory: true)
         SharedStore.overrideDirectory = directory
+        SharedStore.overrideLocalDirectory = fallbackBase
+        SharedStore.forceLocalFallback = false
+        SharedStore.disableRouteFilesForTesting = false
         defaults.removeObject(forKey: SharedConfig.stateKey)
         defaults.removeObject(forKey: SharedConfig.changeTokenKey)
     }
 
     override func tearDownWithError() throws {
         SharedStore.overrideDirectory = nil
+        SharedStore.overrideLocalDirectory = nil
+        SharedStore.forceLocalFallback = false
+        SharedStore.disableRouteFilesForTesting = false
         defaults.removeObject(forKey: SharedConfig.stateKey)
         defaults.removeObject(forKey: SharedConfig.changeTokenKey)
         try? FileManager.default.removeItem(at: directory)
@@ -412,6 +420,313 @@ final class SharedStoreTests: XCTestCase {
             XCTAssertEqual(appState.activeShift?.points.count, 1)
             XCTAssertEqual(try Data(contentsOf: routeURL), routeBefore)
         }
+    }
+
+    // MARK: Local fallback route store
+
+    func testLocalFallbackRouteStoreWritesRoutesOutsideMetadata() throws {
+        SharedStore.forceLocalFallback = true
+        let shiftID = UUID()
+        let start = Date().addingTimeInterval(-3600)
+        let points = [
+            TrackPoint(latitude: 47.4979, longitude: 19.0402, timestamp: start),
+            TrackPoint(latitude: 47.5012, longitude: 19.0458, timestamp: start.addingTimeInterval(60))
+        ]
+        let shift = Shift(
+            id: shiftID,
+            startDate: start,
+            endDate: start.addingTimeInterval(120),
+            points: points,
+            distanceMeters: 700
+        )
+        var state = SharedState(shifts: [shift])
+        state.changeToken = 5
+
+        XCTAssertTrue(SharedStore.usesRouteFiles)
+        XCTAssertEqual(SharedStore.routeStoreMode, .localFallback)
+        XCTAssertTrue(SharedStore.save(state))
+
+        let routeURL = try XCTUnwrap(SharedStore.routeFileURL(for: shiftID))
+        XCTAssertTrue(routeURL.path.hasPrefix(fallbackBase.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: routeURL.path))
+        XCTAssertEqual(SharedStore.routeFileCount(), 1)
+        XCTAssertEqual(SharedStore.loadRoute(for: shiftID).count, 2)
+
+        let metadataData = try XCTUnwrap(defaults.data(forKey: SharedConfig.stateKey))
+        let metadata = try JSONDecoder().decode(SharedState.self, from: metadataData)
+        XCTAssertTrue(metadata.shifts.first?.points.isEmpty ?? false, "metadata must not carry inline points")
+
+        switch SharedStore.loadMetadataResult() {
+        case .success(let loaded):
+            XCTAssertEqual(loaded?.shifts.first?.id, shiftID)
+            XCTAssertTrue(loaded?.shifts.first?.points.isEmpty ?? false)
+        case .failure(let error):
+            XCTFail("metadata load failed: \(error)")
+        }
+
+        switch SharedStore.loadResult() {
+        case .success(let loaded):
+            XCTAssertEqual(loaded?.shifts.first?.points.count, 2)
+        case .failure(let error):
+            XCTFail("full load failed: \(error)")
+        }
+    }
+
+    func testInlineRoutesMigrateIntoLocalFallbackStore() throws {
+        SharedStore.forceLocalFallback = true
+        let shiftID = UUID()
+        let start = Date().addingTimeInterval(-600)
+        let point = TrackPoint(latitude: 47.5, longitude: 19.05, timestamp: start)
+        let shift = Shift(id: shiftID, startDate: start, points: [point], updatedAt: start)
+        var state = SharedState(shifts: [shift])
+        state.changeToken = 9
+        defaults.set(try JSONEncoder().encode(state), forKey: SharedConfig.stateKey)
+        defaults.set(9, forKey: SharedConfig.changeTokenKey)
+
+        switch SharedStore.loadMetadataResult() {
+        case .success(let loaded):
+            XCTAssertEqual(loaded?.changeToken, 9)
+            XCTAssertTrue(loaded?.shifts.first?.points.isEmpty ?? false)
+        case .failure(let error):
+            XCTFail("legacy fallback load failed: \(error)")
+        }
+
+        XCTAssertEqual(SharedStore.routeStoreMode, .localFallback)
+        XCTAssertEqual(SharedStore.loadRoute(for: shiftID).count, 1)
+        let rewrittenData = try XCTUnwrap(defaults.data(forKey: SharedConfig.stateKey))
+        let rewritten = try JSONDecoder().decode(SharedState.self, from: rewrittenData)
+        XCTAssertTrue(rewritten.shifts.first?.points.isEmpty ?? false)
+    }
+
+    func testLoadRouteResultDistinguishesMissingAndFailureAndUsesBackup() throws {
+        let shiftID = UUID()
+        XCTAssertEqual(SharedStore.loadRouteResult(for: shiftID), .missing)
+
+        let first = TrackPoint(latitude: 47.49, longitude: 19.04, timestamp: Date())
+        let second = TrackPoint(latitude: 47.50, longitude: 19.05, timestamp: Date())
+        XCTAssertTrue(SharedStore.saveRoute([first], for: shiftID))
+        XCTAssertEqual(SharedStore.loadRouteResult(for: shiftID), .loaded([first]))
+
+        // The second save keeps the first route as the `.bak` copy.
+        XCTAssertTrue(SharedStore.saveRoute([first, second], for: shiftID))
+        let primaryURL = try XCTUnwrap(SharedStore.routeFileURL(for: shiftID))
+        try Data("{ not json".utf8).write(to: primaryURL)
+
+        XCTAssertEqual(
+            SharedStore.loadRouteResult(for: shiftID),
+            .loaded([first]),
+            "a corrupt primary file should fall back to the backup"
+        )
+
+        try Data("still not json".utf8).write(to: primaryURL.appendingPathExtension(".bak"))
+        guard case .failure = SharedStore.loadRouteResult(for: shiftID) else {
+            XCTFail("expected a failure when both route files are corrupt")
+            return
+        }
+    }
+
+    @MainActor
+    func testAppStateStripsClosedRoutePointsInFallbackModeAfterSaving() async throws {
+        SharedStore.forceLocalFallback = true
+        try await withDevModeAppState { appState in
+            appState.startShift()
+            appState.devMove(.north, stepMeters: 20)
+
+            let shiftID = try XCTUnwrap(appState.activeShift?.id)
+            let expectedPoints = try XCTUnwrap(appState.activeShift?.points.count)
+            XCTAssertGreaterThan(expectedPoints, 1)
+
+            appState.stopShift()
+            await appState.flushPendingPersistence()
+
+            XCTAssertEqual(SharedStore.routeStoreMode, .localFallback)
+            XCTAssertEqual(appState.state.shifts.first?.id, shiftID)
+            XCTAssertTrue(appState.state.shifts.first?.points.isEmpty ?? false)
+            XCTAssertTrue(SharedStore.loadMetadata().shifts.first?.points.isEmpty ?? false)
+            XCTAssertEqual(SharedStore.loadRoute(for: shiftID).count, expectedPoints)
+        }
+    }
+
+    @MainActor
+    func testAppStateKeepsClosedRoutePointsInMemoryWhenRouteStoreIsUnavailable() async throws {
+        SharedStore.forceLocalFallback = true
+        SharedStore.disableRouteFilesForTesting = true
+        try await withDevModeAppState { appState in
+            appState.startShift()
+            appState.devMove(.north, stepMeters: 20)
+
+            let expectedPoints = try XCTUnwrap(appState.activeShift?.points.count)
+            appState.stopShift()
+            await appState.flushPendingPersistence()
+
+            XCTAssertFalse(SharedStore.usesRouteFiles)
+            let closed = try XCTUnwrap(appState.state.shifts.first)
+            XCTAssertEqual(closed.points.count, expectedPoints)
+            XCTAssertEqual(SharedStore.loadMetadata().shifts.first?.points.count, expectedPoints)
+        }
+    }
+
+    // MARK: Sync route handling
+
+    @MainActor
+    func testApplySyncedShiftsKeepsRemoteRouteOutOfMemoryAndCreatesRouteFile() async throws {
+        let start = Date().addingTimeInterval(-3600)
+        let shiftID = UUID()
+        let points = [
+            TrackPoint(latitude: 47.49, longitude: 19.04, timestamp: start),
+            TrackPoint(latitude: 47.50, longitude: 19.05, timestamp: start.addingTimeInterval(60)),
+            TrackPoint(latitude: 47.51, longitude: 19.06, timestamp: start.addingTimeInterval(120))
+        ]
+        let remote = Shift(
+            id: shiftID,
+            startDate: start,
+            endDate: start.addingTimeInterval(1800),
+            points: points,
+            distanceMeters: 1500
+        )
+        let appState = AppState()
+        appState.applySyncedShifts([remote], deletedIDs: [])
+        await appState.flushPendingPersistence()
+
+        XCTAssertEqual(appState.state.shifts.first?.id, shiftID)
+        XCTAssertTrue(appState.state.shifts.first?.points.isEmpty ?? false, "closed route points must not enter memory")
+        XCTAssertTrue(SharedStore.routeExists(for: shiftID))
+        XCTAssertEqual(SharedStore.loadRoute(for: shiftID).count, 3)
+    }
+
+    @MainActor
+    func testApplySyncedShiftsDoesNotShortenExistingLocalRoute() async throws {
+        let start = Date().addingTimeInterval(-3600)
+        let shiftID = UUID()
+        let localPoints = [
+            TrackPoint(latitude: 47.49, longitude: 19.04, timestamp: start),
+            TrackPoint(latitude: 47.50, longitude: 19.05, timestamp: start.addingTimeInterval(60)),
+            TrackPoint(latitude: 47.51, longitude: 19.06, timestamp: start.addingTimeInterval(120))
+        ]
+        let local = Shift(
+            id: shiftID,
+            startDate: start,
+            endDate: start.addingTimeInterval(1800),
+            points: localPoints,
+            payout: 100,
+            updatedAt: start.addingTimeInterval(1800)
+        )
+        let appState = AppState()
+        appState.applySyncedShifts([local], deletedIDs: [])
+        await appState.flushPendingPersistence()
+
+        let remote = Shift(
+            id: shiftID,
+            startDate: start,
+            endDate: start.addingTimeInterval(1800),
+            points: [localPoints[0]],
+            payout: 500,
+            updatedAt: start.addingTimeInterval(3600)
+        )
+        appState.applySyncedShifts([remote], deletedIDs: [])
+        await appState.flushPendingPersistence()
+
+        XCTAssertEqual(appState.state.shifts.first?.payout, 500)
+        XCTAssertTrue(appState.state.shifts.first?.points.isEmpty ?? false)
+        XCTAssertEqual(SharedStore.loadRoute(for: shiftID).map(\.id), localPoints.map(\.id))
+    }
+
+    @MainActor
+    func testApplySyncedShiftsAdoptsMoreCompleteRemoteRoute() async throws {
+        let start = Date().addingTimeInterval(-3600)
+        let shiftID = UUID()
+        let first = TrackPoint(latitude: 47.49, longitude: 19.04, timestamp: start)
+        let local = Shift(
+            id: shiftID,
+            startDate: start,
+            endDate: start.addingTimeInterval(1800),
+            points: [first],
+            updatedAt: start.addingTimeInterval(1800)
+        )
+        let appState = AppState()
+        appState.applySyncedShifts([local], deletedIDs: [])
+        await appState.flushPendingPersistence()
+        XCTAssertEqual(SharedStore.loadRoute(for: shiftID).count, 1)
+
+        let remotePoints = [
+            first,
+            TrackPoint(latitude: 47.50, longitude: 19.05, timestamp: start.addingTimeInterval(60)),
+            TrackPoint(latitude: 47.51, longitude: 19.06, timestamp: start.addingTimeInterval(120))
+        ]
+        let remote = Shift(
+            id: shiftID,
+            startDate: start,
+            endDate: start.addingTimeInterval(1800),
+            points: remotePoints,
+            updatedAt: start.addingTimeInterval(3600)
+        )
+        appState.applySyncedShifts([remote], deletedIDs: [])
+        await appState.flushPendingPersistence()
+
+        XCTAssertTrue(appState.state.shifts.first?.points.isEmpty ?? false)
+        XCTAssertEqual(SharedStore.loadRoute(for: shiftID).count, 3)
+    }
+
+    func testRouteHydrationForUploadUsesLocalFallbackStore() throws {
+        SharedStore.forceLocalFallback = true
+        let shiftID = UUID()
+        let start = Date().addingTimeInterval(-3600)
+        let points = [
+            TrackPoint(latitude: 47.49, longitude: 19.04, timestamp: start),
+            TrackPoint(latitude: 47.50, longitude: 19.05, timestamp: start.addingTimeInterval(60))
+        ]
+        let metadataOnly = Shift(
+            id: shiftID,
+            startDate: start,
+            endDate: start.addingTimeInterval(1800)
+        )
+        XCTAssertTrue(SharedStore.saveRoute(points, for: shiftID))
+
+        let hydrated = SharedStore.shiftWithRouteLoaded(metadataOnly)
+        XCTAssertEqual(hydrated.points, points)
+
+        let row = RemoteShift(shift: hydrated, userID: UUID())
+        XCTAssertEqual(row.route?.count, 2)
+        XCTAssertEqual(row.routePoints, 2)
+    }
+
+    func testMergeWithNewerStoredMetadataKeepsLocalRouteFile() throws {
+        let shiftID = UUID()
+        let start = Date().addingTimeInterval(-3600)
+        let points = [
+            TrackPoint(latitude: 47.49, longitude: 19.04, timestamp: start),
+            TrackPoint(latitude: 47.50, longitude: 19.05, timestamp: start.addingTimeInterval(60))
+        ]
+        let local = Shift(
+            id: shiftID,
+            startDate: start,
+            endDate: start.addingTimeInterval(1800),
+            points: points,
+            payout: 100,
+            updatedAt: start.addingTimeInterval(1800)
+        )
+        XCTAssertTrue(SharedStore.save(SharedState(shifts: [local])))
+        let routeURL = try XCTUnwrap(SharedStore.routeFileURL(for: shiftID))
+        let routeBefore = try Data(contentsOf: routeURL)
+
+        var memoryShift = local.withoutRoutePoints()
+        memoryShift.updatedAt = start.addingTimeInterval(1800)
+        var memory = SharedState(shifts: [memoryShift])
+        memory.changeToken = 1
+
+        var storedShift = memoryShift
+        storedShift.payout = 900
+        storedShift.updatedAt = start.addingTimeInterval(3600)
+        var stored = SharedState(shifts: [storedShift])
+        stored.changeToken = 2
+
+        let merged = SharedStateMerge.merge(memory: memory, stored: stored)
+        XCTAssertEqual(merged.shifts.first?.payout, 900)
+        XCTAssertTrue(SharedStore.save(merged))
+
+        XCTAssertTrue(SharedStore.routeExists(for: shiftID))
+        XCTAssertEqual(try Data(contentsOf: routeURL), routeBefore)
+        XCTAssertEqual(SharedStore.loadRoute(for: shiftID).count, 2)
     }
 
     // MARK: DevMode access (#17)

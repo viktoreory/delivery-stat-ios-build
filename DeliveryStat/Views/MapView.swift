@@ -1597,6 +1597,28 @@ struct ShiftRouteMap: View {
     @State private var position: MapCameraPosition = .automatic
     @State private var callout: MapCallout?
 
+    /// Cheap change key for the route array: comparing thousands of
+    /// `TrackPoint` values on every map update is expensive. Route updates
+    /// always change the count or an endpoint, which is enough to trigger the
+    /// snapper refresh.
+    private struct RouteSignature: Equatable {
+        let count: Int
+        let firstID: UUID?
+        let lastID: UUID?
+        let firstTimestamp: Date?
+        let lastTimestamp: Date?
+    }
+
+    private var routeSignature: RouteSignature {
+        RouteSignature(
+            count: points.count,
+            firstID: points.first?.id,
+            lastID: points.last?.id,
+            firstTimestamp: points.first?.timestamp,
+            lastTimestamp: points.last?.timestamp
+        )
+    }
+
     @MapContentBuilder
     private var districtOverlays: some MapContent {
         ForEach(BudapestDistrictBoundaries.rings) { ring in
@@ -1682,10 +1704,10 @@ struct ShiftRouteMap: View {
             routeSnapper.simplifiesSegments = true
             routeSnapper.update(points: points)
         }
-        .onChange(of: points) { oldPoints, newPoints in
-            routeSnapper.update(points: newPoints)
-            if oldPoints.isEmpty, !newPoints.isEmpty {
-                position = .region(Self.region(points: newPoints, events: events))
+        .onChange(of: routeSignature) { oldSignature, newSignature in
+            routeSnapper.update(points: points)
+            if oldSignature.count == 0, newSignature.count > 0 {
+                position = .region(Self.region(points: points, events: events))
             }
         }
         .onChange(of: focusNonce) { _, _ in
