@@ -1075,7 +1075,11 @@ final class AppState: NSObject, ObservableObject {
     }
 
     private func stripPersistedRoutePointsFromMemory(_ persistedRoutes: [UUID: [TrackPoint]]) {
-        guard !persistedRoutes.isEmpty else { return }
+        // Only strip when the route files are actually available and the save
+        // succeeded. Without a route store the points live inline in the
+        // metadata/UserDefaults fallback, so dropping them from memory would
+        // hide the route from the map and the upload.
+        guard SharedStore.usesRouteFiles, !persistedRoutes.isEmpty else { return }
 
         for index in state.shifts.indices {
             let shift = state.shifts[index]
@@ -1255,25 +1259,53 @@ final class AppState: NSObject, ObservableObject {
 
     /// Replaces the closed shifts with a merged local/remote list. The active
     /// shift is preserved and is never overwritten by a remote row.
+    ///
+    /// Closed route points live in the route store (#47), never in the
+    /// in-memory metadata: a pulled shift is stripped before it enters
+    /// `state.shifts`, and its remote route is written to the route file only
+    /// when the local route is missing or shorter.
     func applySyncedShifts(_ remoteShifts: [Shift], deletedIDs: Set<UUID>) {
         var kept = state.shifts.filter { !deletedIDs.contains($0.id) }
         let activeID = state.activeShift?.id
 
-        for shift in remoteShifts where shift.id != activeID {
-            if let index = kept.firstIndex(where: { $0.id == shift.id }) {
+        for rawShift in remoteShifts where rawShift.id != activeID {
+            let incomingRoute = rawShift.points
+            let incoming = rawShift.withoutRoutePoints()
+
+            // A freshly closed shift can still carry its points in memory
+            // until the background save finishes. Persist them before newer
+            // metadata could replace the in-memory copy.
+            if let existing = kept.first(where: { $0.id == incoming.id }),
+               !existing.points.isEmpty {
+                let localCount = SharedStore.loadRoute(for: existing.id).count
+                if existing.points.count > localCount {
+                    SharedStore.saveRoute(existing.points, for: existing.id)
+                }
+            }
+
+            // Adopt the remote route only when it is complete enough; a pull
+            // with an older/smaller route must not shorten the local one.
+            if !incomingRoute.isEmpty {
+                let localCount = SharedStore.loadRoute(for: incoming.id).count
+                if SharedStore.shouldAdoptRemoteRoute(
+                    localPointCount: localCount,
+                    remotePointCount: incomingRoute.count
+                ) {
+                    SharedStore.saveRoute(incomingRoute, for: incoming.id)
+                }
+            }
+
+            if let index = kept.firstIndex(where: { $0.id == incoming.id }) {
                 let existing = kept[index]
                 // Route points are stored in separate files and may not be in
                 // memory: compare metadata only. An unchanged pull must not
                 // rewrite the store on each foreground entry (#36, #47).
-                if existing.withoutRoutePoints() == shift.withoutRoutePoints() {
-                    if !shift.points.isEmpty, !SharedStore.routeExists(for: shift.id) {
-                        SharedStore.saveRoute(shift.points, for: shift.id)
-                    }
+                if existing.withoutRoutePoints() == incoming {
                     continue
                 }
-                kept[index] = shift
+                kept[index] = incoming
             } else {
-                kept.append(shift)
+                kept.append(incoming)
             }
         }
 

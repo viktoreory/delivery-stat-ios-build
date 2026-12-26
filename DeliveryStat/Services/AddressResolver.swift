@@ -11,6 +11,10 @@ final class AddressResolver {
     private let lock = NSLock()
     private var cache: [String: String] = [:]
     private var inFlight: [String: Task<String, Never>] = [:]
+    /// Tail of the serialized reverse-geocoding chain. Row views resolve their
+    /// own addresses, so requests are queued here instead of firing many
+    /// `CLGeocoder` calls at once.
+    private var lastRequest: Task<Void, Never>?
 
     func cachedAddress(for coordinate: Coordinate) -> String? {
         let key = Self.key(for: coordinate)
@@ -34,8 +38,16 @@ final class AddressResolver {
             return await task.value
         }
 
-        let task = Task { await Self.resolve(coordinate) }
+        let previous = lastRequest
+        let task = Task<String, Never> {
+            if let previous {
+                await previous.value
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+            return await Self.resolve(coordinate)
+        }
         inFlight[key] = task
+        lastRequest = Task { _ = await task.value }
         lock.unlock()
 
         let value = await task.value

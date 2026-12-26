@@ -7,6 +7,8 @@ import Supabase
 struct SyncDiagnostics: Equatable {
     var appGroupAvailable = false
     var storeUsesFile = false
+    var routeStoreMode: RouteStoreMode = .unavailable
+    var routeFileCount = 0
     var lastUserID: UUID?
     var quarantineOwners: [UUID: UUID] = [:]
     var dirtyCount = 0
@@ -342,6 +344,8 @@ final class SyncCoordinator: ObservableObject {
         diagnostics = SyncDiagnostics(
             appGroupAvailable: SharedStore.appGroupAvailable,
             storeUsesFile: SharedStore.usesFileStore,
+            routeStoreMode: SharedStore.routeStoreMode,
+            routeFileCount: SharedStore.routeFileCount(),
             lastUserID: journal.lastUserID,
             quarantineOwners: journal.quarantineOwners,
             dirtyCount: journal.dirtyShiftIDs.count,
@@ -488,14 +492,9 @@ final class SyncCoordinator: ObservableObject {
             guard epoch == sessionEpoch else { return }
 
             // Closed routes live in separate files (#47); hydrate the shift
-            // only when it is actually uploaded.
-            let uploadShift: Shift
-            if shift.points.isEmpty {
-                let route = SharedStore.loadRoute(for: shift.id)
-                uploadShift = route.isEmpty ? shift : shift.withRoutePoints(route)
-            } else {
-                uploadShift = shift
-            }
+            // only when it is actually uploaded. Works from the App Group and
+            // the local fallback route store alike.
+            let uploadShift = SharedStore.shiftWithRouteLoaded(shift)
 
             let row = RemoteShift(shift: uploadShift, userID: userID)
             do {
@@ -636,6 +635,12 @@ final class SyncCoordinator: ObservableObject {
                 if takeRemote {
                     byID[row.id] = incoming
                     journal.uploadedUpdatedAt[row.id] = incoming.syncTimestamp
+                } else if !incoming.points.isEmpty {
+                    // Keep the newer local metadata, but carry the remote
+                    // route to the apply step. It is written to the route
+                    // store only when the local route is missing or shorter;
+                    // the route points themselves never enter `state.shifts`.
+                    byID[row.id] = existing.withRoutePoints(incoming.points)
                 }
             } else {
                 byID[row.id] = incoming

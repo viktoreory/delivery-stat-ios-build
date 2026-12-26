@@ -714,7 +714,17 @@ enum SharedStateMerge {
         for shift in stored.shifts where !locallyDeletedIDs.contains(shift.id) {
             if let existing = closedByID[shift.id] {
                 if shift.syncTimestamp > existing.syncTimestamp {
-                    closedByID[shift.id] = shift
+                    var winner = shift
+                    // Metadata-only copies carry no points (#47). Keep the
+                    // in-memory points of the existing shift so a merge never
+                    // drops a freshly recorded route before the save writes
+                    // its route file. The route file itself is keyed by the
+                    // shift id, which stays in the list, so it is never treated
+                    // as an orphan and removed.
+                    if winner.points.isEmpty, !existing.points.isEmpty {
+                        winner.points = existing.points
+                    }
+                    closedByID[shift.id] = winner
                 }
             } else if let active = memory.activeShift, active.id == shift.id {
                 // A Live Activity action closed the active shift while the app was open.
@@ -746,7 +756,11 @@ enum SharedStateMerge {
         for shift in stored.quarantinedShifts where !locallyDeletedIDs.contains(shift.id) {
             if let existing = quarantinedByID[shift.id] {
                 if shift.syncTimestamp > existing.syncTimestamp {
-                    quarantinedByID[shift.id] = shift
+                    var winner = shift
+                    if winner.points.isEmpty, !existing.points.isEmpty {
+                        winner.points = existing.points
+                    }
+                    quarantinedByID[shift.id] = winner
                 }
             } else {
                 quarantinedByID[shift.id] = shift
