@@ -255,6 +255,10 @@ struct SettingsView: View {
                 "Tároló",
                 diagnostics.storeUsesFile ? "közös fájl (App Group)" : "UserDefaults (csak ez az app)"
             )
+            diagnosticLine(
+                "Route-tár",
+                "\(diagnostics.routeStoreMode.title) · \(diagnostics.routeFileCount) fájl"
+            )
             diagnosticLine("Fiók", shortID(diagnostics.lastUserID))
             diagnosticLine(
                 "Karantén",
