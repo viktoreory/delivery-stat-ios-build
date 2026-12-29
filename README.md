@@ -199,15 +199,16 @@ DeliveryStat/
 │   │   └── 20261220000100_harden_shifts_privileges.sql
 │   └── functions/delete-account/index.ts
 ├── docs/
+│   ├── agents/                     # Agent skills config (issue tracker, triage labels, domain docs)
 │   ├── BACKEND_SETUP.md            # Supabase / Google / Apple / hCaptcha setup
-│   ├── BUGFIX_PLAN.md              # 2026-12-15 fix plan (#1–#41) + later updates
-│   ├── BUGS.md                     # Audit findings and their status
-│   ├── IDEAS.md                    # Idea backlog
 │   ├── IOS_BUILD_SHIP.md
 │   └── SUPABASE_SYNC_DEPLOY.md
 ├── .github/workflows/ios-ci.yml    # build + test, unsigned .ipa for sideload
 └── scripts/                        # Archive, icon, GitHub helpers
 ```
+
+Active bugs, ideas, and specs are tracked as
+[GitHub issues](https://github.com/viktoreory/delivery-stat-ios-build/issues).
 
 ## Data and statistics
 
