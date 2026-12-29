@@ -56,8 +56,7 @@ struct ShiftLiveActivity: Widget {
                     }
                 }
             } compactLeading: {
-                Image(systemName: "location.fill")
-                    .foregroundStyle(AppTheme.green)
+                ShiftLiveActivityCompactStats(state: context.state)
             } compactTrailing: {
                 ShiftLiveActivityClock(state: context.state)
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
@@ -65,8 +64,7 @@ struct ShiftLiveActivity: Widget {
                     .foregroundStyle(AppTheme.textPrimary)
                     .frame(width: 54)
             } minimal: {
-                Image(systemName: "location.fill")
-                    .foregroundStyle(AppTheme.green)
+                ShiftLiveActivityMinimal(state: context.state)
             }
             .keylineTint(AppTheme.green)
         }
@@ -174,6 +172,77 @@ private struct ShiftLiveActivityClock: View {
         } else {
             Text(state.startedAt, style: .timer)
         }
+    }
+}
+
+/// Collapsed Dynamic Island leading view: the traveled distance on top, the
+/// pickup and drop-off counters underneath, so the key shift numbers stay
+/// visible while the island is collapsed (#32).
+private struct ShiftLiveActivityCompactStats: View {
+    let state: ShiftActivityAttributes.ContentState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 2) {
+                Image(systemName: "road.lanes")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(AppTheme.green)
+
+                Text(AppFormat.km(state.distanceMeters))
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+
+            HStack(spacing: 4) {
+                compactCounter(icon: "bag.fill", value: state.pickups, tint: AppTheme.amber)
+                compactCounter(icon: "checkmark.circle.fill", value: state.dropoffs, tint: AppTheme.green)
+            }
+        }
+        .frame(width: 54, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            "\(AppFormat.km(state.distanceMeters)), \(state.pickups) felvétel, \(state.dropoffs) leadás"
+        )
+    }
+
+    private func compactCounter(icon: String, value: Int, tint: Color) -> some View {
+        HStack(spacing: 2) {
+            Image(systemName: icon)
+                .font(.system(size: 8, weight: .semibold))
+                .foregroundStyle(tint)
+
+            Text("\(value)")
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(AppTheme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+    }
+}
+
+/// Minimal Dynamic Island view (multiple active activities): show the
+/// completed drop-offs instead of a generic location icon.
+private struct ShiftLiveActivityMinimal: View {
+    let state: ShiftActivityAttributes.ContentState
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(AppTheme.green)
+
+            Text("\(state.dropoffs)")
+                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(AppTheme.textPrimary)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(state.dropoffs) leadás")
     }
 }
 
