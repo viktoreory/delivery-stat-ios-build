@@ -45,8 +45,9 @@ and Dynamic Island.
   account/sync controls, data reset, diagnostics and the password-protected
   **Developer Mode**.
 - **Live Activity** — Lock Screen card and Dynamic Island with pickup/drop-off
-  buttons while a shift runs. Its UI lives in the embedded `DeliveryStatLiveActivity`
-  extension.
+  buttons while a shift runs. The collapsed Dynamic Island keeps the distance
+  and the pickup / drop-off counters next to the clock. Its UI lives in the
+  embedded `DeliveryStatLiveActivity` extension.
 - **Shared state** — the app stores state in the App Group container, with a
   `UserDefaults` mirror as a fallback. The Live Activity receives its content
   through `Activity.update(...)`.
