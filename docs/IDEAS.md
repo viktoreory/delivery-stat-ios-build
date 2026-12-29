@@ -38,7 +38,7 @@
   2026-12-23)
 - **Leírás:** Véletlen felvétel/leadás visszavonása (undo) a térképen és a
   Live Activity után is.
-- **Megvalósítás:** Undo gomb a térképen (natív + preview); a legfrissebb
+- **Megvalósítás:** Undo gomb a térképen; a legfrissebb
   időbélyegű eseményt vonja vissza, ha a `pickupCount >= eventDropCount`
   invariáns sértetlen marad. Megosztott store újratöltés miatt a Live
   Activityből érkezett esemény is visszavonható; a törölt esemény
@@ -52,8 +52,7 @@
 - **Leírás:** Az előzményekben korábban csak a hely neve (étterem / átadás
   helye) volt szerkeszthető; legyen módosítható az esemény időpontja és helye is.
 - **Megvalósítás:** Előzmény műszak-részleteinél esemény-szerkesztő sheet:
-  dátum/idő választó + térképes pozícióválasztás (a preview-ban lat/lng mezők
-  is), validációval.
+  dátum/idő választó + térképes pozícióválasztás, validációval.
 
 ### Kézi korrekciók
 - **Forrás:** 🤖 Proaktív
@@ -133,8 +132,8 @@
 - **Leírás:** Hosszú műszakok útvonalának ritkítása az előzmények detail térképén
   a jobb teljesítmény érdekében.
 - **Megvalósítás:** Douglas–Peucker egyszerűsítés (~3,5 m tolerancia, max 1500
-  pont) csak az előzmény detail térkép read-only megjelenítésén (natív +
-  preview); az élő térkép és a tárolt pontok változatlanok.
+  pont) csak az előzmény detail térkép read-only megjelenítésén; az élő térkép
+  és a tárolt pontok változatlanok.
 
 ### Sync konfliktusok visszajelzése
 - **Forrás:** 🤖 Proaktív
@@ -265,11 +264,10 @@
   mutassa. A véletlen leállítás után a műszak újraindítása már nem ugyanaz,
   mint a folytatása.
 - **Megvalósítás:** A „Leállítás” gomb kikerült a natív Live Activityből
-  (`ShiftLiveActivity.swift`) és a preview Dynamic Islandjéből is; a kártya
-  csak a Felvétel és Leadás gombokat mutatja. A `StopShiftLiveActivityIntent`,
-  a `ShiftActivityActions.stopShift()` és a hozzá tartozó `end(finished:)`
-  törölve. A műszak leállítása a fő appban marad, csúszkás megerősítéssel
-  (`SlideToConfirm` a `MapView`-ban, illetve a preview csúszkája).
+  (`ShiftLiveActivity.swift`); a kártya csak a Felvétel és Leadás gombokat
+  mutatja. A `StopShiftLiveActivityIntent`, a `ShiftActivityActions.stopShift()`
+  és a hozzá tartozó `end(finished:)` törölve. A műszak leállítása a fő appban
+  marad, csúszkás megerősítéssel (`SlideToConfirm` a `MapView`-ban).
 
 ### Payout-bontás a műszak részleteinél
 - **Forrás:** 🙋 Saját

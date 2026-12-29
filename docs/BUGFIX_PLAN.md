@@ -14,7 +14,7 @@ Forrás: `DeliveryStat/docs/BUGS.md`. A doksi sorszámai a valós útvonalakra:
 | Fázis | Tételek | Állapot |
 |---|---|---|
 | 0 | #17 DevMode `#if DEBUG`*, #14 MapView precedencia, #21 dupla dismiss, #18 minta-konfig | kész* |
-| 1 | #2, #1, #9, #10, #11, #16 + preview mock | kész |
+| 1 | #2, #1, #9, #10, #11, #16 | kész |
 | 2 | #6, #5, #12, #13 + `DeliveryStatTests` cél + CI `xcodebuild test` | kész |
 | 3 | #7 egy óra (`uploadedUpdatedAt`), #8 `pendingSync` sor | kész |
 | 4 | #3 `AccountSwitchPolicy` + karantén + fióktörlés journal-ürítés | kész |
@@ -62,7 +62,6 @@ jelszó nélkül) – lásd `BUGS.md` #17 megjegyzése (2026-12-16) és „Friss
 ## Ellenőrzés
 
 - Lokálisan (Windows) nincs Swift-fordító: a CI (`ios-ci.yml`) adja a jelet.
-- JS szintaxis: `node --check` a preview `<script>` blokkjára – OK.
 - `project.pbxproj`: zárójel- és ID-konzisztencia ellenőrizve (minden hivatkozott
   ID definiált, nincs duplikáció).
 
@@ -127,7 +126,7 @@ Minden tétel javítva a #37 kivételével:
   megerősítés kivéve, #30 formatter-cache, #31 inkrementális szegmentálás,
   #32 StreetDetail cache, #33 átfedés-alapú statisztika + órabér, #34 docs,
   #35 POST-only edge function, #36 felesleges írás kihagyva, #38 közös
-  számformázó, #39 őszinte preview, #41 egyszeri migráció.
+  számformázó, #41 egyszeri migráció.
 - Tesztek bővítve: batch, karantén-merge, migráció, sérült tár, config
   validáció, payout formázás.
 - Nyitva: **#37** – csak mérés után érdemes aszinkron író sort bevezetni.
@@ -165,7 +164,7 @@ történeti napló marad, a naprakész állapot a `BUGS.md`-ben van:
   `testUndoRemovesAnEventRecordedByLiveActivity`.
 - **#49 – javítva:** az esemény alatti hely-mező felirata és ikonja típus
   szerinti (felvétel: „Étterem neve” / `fork.knife`, leadás: „Átadás helye” /
-  `house`), a natív `HistoryView`-ban és a `preview/index.html`-ben is, az
-  accessibility feliratokkal együtt. Teszt:
+  `house`), a natív `HistoryView`-ban is, az accessibility feliratokkal együtt.
+  Teszt:
   `testEventPlaceFieldCopyFollowsTheEventKind`.
 - **Nyitva:** #46–#48, #50–#51; #37 változatlanul; #17 részben.

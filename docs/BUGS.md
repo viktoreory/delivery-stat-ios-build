@@ -1,7 +1,7 @@
 # Ismert hibák
 
 > Teljes projektátvizsgálás: 2026-12-13. A lista a bejelentett hibákkal kezdődik,
-> majd a kód, a Supabase-oldal, az előnézet és a dokumentáció átnézésekor talált
+> majd a kód, a Supabase-oldal és a dokumentáció átnézésekor talált
 > hibák következnek. Minden tételnél külön javítási javaslat szerepel.
 >
 > **Állapot (2026-12-24):**
@@ -28,8 +28,6 @@ felcserélődnek.
 - `DeliveryStat/Views/Auth/AuthView.swift` – `signInButton` (338–349. sor),
   `switchModeButton` (351–361. sor), `submitEmail()` (479–522. sor)
 - `DeliveryStat/Views/SettingsView.swift` – a `.settings` módú sheet (90–95. sor)
-- `preview/index.html` – `#mockAuthPrimary` / `#mockAuthToggle` (2538–2539. sor),
-  `renderMockAuth()` (4762–4772. sor), `toggleMockSignUp` kezelés (4959–4962. sor)
 
 **Ok:**
 1. A két gomb (`signInButton`, `switchModeButton`) **teljesen egyforma méretű és
@@ -42,8 +40,6 @@ felcserélődnek.
    `.user` eredménnyel tér vissza, amit az `AccountStore.signUp` hibaként dob
    (`AccountStore.swift` 176–177. sor) – a felhasználó a formon marad, hibaüzenettel,
    de a fiókja létezik. Ez erősíti a „nem történt semmi” élményt.
-4. Az előnézet mockja ugyanezt a hibás mintát másolja: a
-   `toggleMockSignUp` csak feliratot cserél, nem regisztrál.
 
 **Javítási javaslat:**
 - Egyetlen elsődleges művelet-gomb maradjon (ami tényleg beküld), a módváltás
@@ -71,24 +67,17 @@ formátumát sem ellenőrzi kötelezően.
 - `DeliveryStat/Services/AccountStore.swift` – `signIn` (136–156. sor),
   `signUp` (158–187. sor), `signInWithApple` (191–213. sor),
   `signInWithGoogle` (215–237. sor)
-- `preview/index.html` – `mockEmailAuth()` (4841–4852. sor),
-  `completeMockSignIn()` (4829–4839. sor), Apple/Google gombok (2518–2530. sor)
 
 **Ok:**
-1. **Az előnézet mockja tényleg bármit elfogad.** A `mockEmailAuth()` csak azt
-   nézi, hogy az e-mail és a jelszó nem üres, majd azonnal `completeMockSignIn()`-t
-   hív, ami beállítja a „bejelentkezett” állapotot, és elmenti a localStorage-ba.
-   Az Apple/Google mock gombok szintén azonnal sikeresnek jelölnek. A bejelentett
-   jelenség tehát az előnézetben reprodukálható; a natív appban a mock nem fut.
-2. A natív appban **nincs kliensoldali e-mail-formátum és jelszóhossz ellenőrzés**:
+1. **Nincs kliensoldali e-mail-formátum és jelszóhossz ellenőrzés**:
    a `canSubmit` csak azt nézi, hogy nem üres. Bármilyen karaktersorozat eljut a
    hálózati hívásig.
-3. A `signIn`/`signUp`/`signInWithApple`/`signInWithGoogle` elején
+2. A `signIn`/`signUp`/`signInWithApple`/`signInWithGoogle` elején
    `guard !isBusy else { return }` áll (`AccountStore.swift` 138., 160., 193.,
    217. sor). Ez a `throws` függvényből **hiba nélkül, csendben visszatér**, így
    a `submitEmail` sikeresnek hiszi a műveletet, és `finish(skipped: false)`-jal
    bezárja az auth képernyőt – rossz esetben bejelentkezés nélkül.
-4. A siker kritériuma a UI-ban nem az, hogy létrejött-e session, hanem hogy a
+3. A siker kritériuma a UI-ban nem az, hogy létrejött-e session, hanem hogy a
    hívás nem dobott hibát (`AuthView.swift` 511–512. sor).
 
 **Javítási javaslat:**
@@ -98,8 +87,6 @@ formátumát sem ellenőrzi kötelezően.
   `return`-nel lépjenek ki.
 - A `finish` csak `accountStore.isSignedIn == true` esetén fusson le; egyébként
   maradjon nyitva a képernyő és mutasson hibát.
-- Az előnézet mockjában is legyen ugyanaz a validáció, és a mock egyértelműen
-  jelezze, hogy nem valódi bejelentkezés (pl. „előnézet – szimulált auth”).
 - Ellenőrizd a Supabase Auth beállításokat: *Confirm email* és az anonim
   bejelentkezés ne adjon váratlan „sikeres” választ.
 
@@ -441,10 +428,6 @@ flag beállítása Dashboardról történik (lásd `docs/BACKEND_SETUP.md`).
 - `SettingsView`: a jelszavas `DevModePasswordSheet` és a hozzá tartozó
   állapot/sheet törölve; a „Developer Mode” gomb csak eligible (bejelentkezett
   tester), nem aktív állapotban látszik, és közvetlenül `enableDevMode()`-ot hív.
-- Preview (`preview/index.html`): nincs benne valódi auth, ezért a DevMode itt
-  login és jelszó nélkül érhető el; a `#devPasswordDialog`, a `DEV_PASSWORD`
-  konstans, a jelszó-függvények és -listenerek törölve, a gomb közvetlenül
-  `enableDevMode()`-ot hív, a `ds-mock-devmode` localStorage perzisztencia marad.
 - Tesztek: `DevModePolicyTests`, AppState DevMode tesztek a
   `SharedStoreTests`-ben; a régi jelszó-digest teszt törölve.
 - Maradék kockázat: a gate kliensoldali, a védelmet a tester fiók hitelesítő
@@ -539,7 +522,7 @@ megbízhatóan).
 ## Javasolt javítási sorrend
 
 1. **2. hiba** (hamis sikeres bejelentkezés + validáció) – biztonsági és
-   bizalmi kérdés, a mockban is.
+   bizalmi kérdés.
 2. **1. hiba** (auth gombok / regisztráció) – ugyanaz a felület.
 3. **3. hiba** (más fiók adatainak feltöltése) – adatszivárgás.
 4. **4. hiba** (Live Activity-műszak nem szinkronizál) – néma adatvesztés.
@@ -564,7 +547,7 @@ készült el – lásd a táblázatot és a 17. tételt). A részletek:
 
 | # | Állapot | Hol |
 |---|---|---|
-| 1 | Javítva – egy elsődleges gomb, szöveges módváltó, cím, jelszó-megerősítés | `AuthView.swift`, `preview/index.html` |
+| 1 | Javítva – egy elsődleges gomb, szöveges módváltó, cím, jelszó-megerősítés | `AuthView.swift` |
 | 2 | Javítva – kliensoldali validáció, `busy` dob hibát, a sheet csak valódi sessionre zárul | `AuthValidator` (`AccountStore.swift`), `AuthView.swift` |
 | 3 | Javítva – `AccountSwitchPolicy`: migráció csak az első fióknál; fiókváltásnál a korábbi műszakok „quarantine" állapotba kerülnek (soha nem töltődnek fel), a Beállításokban törölhetők; fióktörléskor a journal és a helyi másolatok törlődnek | `ShiftEngine.swift`, `SyncCoordinator.swift`, `SettingsView.swift` |
 | 4 | Javítva – `reconcileLocalShifts()`: a műszak akkor dirty, ha a `syncTimestamp` eltér a felhőben lévő értéktől (nincs óra-összehasonlítás) | `SyncCoordinator.swift` |
@@ -580,7 +563,7 @@ készült el – lásd a táblázatot és a 17. tételt). A részletek:
 | 14 | Javítva – zárójel + `contains` a precedenciahiba helyett | `MapView.swift` |
 | 15 | Javítva – `bestDays` a szűrt műszakokból, a grafikon „Utolsó 7 nap" címkével | `StatisticsView.swift` |
 | 16 | Javítva – párhuzamos hívás a futó validációt várja meg, nem ad `nil` tokent | `CaptchaService.swift` |
-| 17 | Javítva – DevMode csak bejelentkezett tester fiókkal (`app_metadata.dev_mode == true`), jelszó/digest/salt törölve; `enabledForUserID` per-user tárolás, launch `refreshSession` | `AccountStore.swift`, `AppState.swift`, `DeliveryStatApp.swift`, `SettingsView.swift`, `preview/index.html` |
+| 17 | Javítva – DevMode csak bejelentkezett tester fiókkal (`app_metadata.dev_mode == true`), jelszó/digest/salt törölve; `enabledForUserID` per-user tárolás, launch `refreshSession` | `AccountStore.swift`, `AppState.swift`, `DeliveryStatApp.swift`, `SettingsView.swift` |
 | 18 | Javítva – a minta-konfig helyőrzőket tartalmaz | `Config/Secrets.example.xcconfig` |
 | 19 | Nyitva – a Live Activity action pozíció nélkül csendben visszatér | `ShiftActivity.swift`, `ShiftEngine.swift` |
 | 20 | Javítva – hálózati partnerek, fázis-táblázat, hCaptcha bekezdés | `docs/IOS_BUILD_SHIP.md`, `docs/PHASE0_SETUP.md` |
@@ -911,7 +894,6 @@ a végfelhasználónak.
 - a `message(for:)` „email not confirmed” ága semleges felhasználói üzenet +
   `NSLog` diagnosztika,
 - a `AuthView` „megerősítő e-mail” jelző UI-ja és állapota törölve,
-- a preview mock regisztrációja azonnal beléptet (mint élesben),
 - a dokumentáció rögzíti, hogy a *Confirm email* **kötelezően OFF**.
 
 **Javaslat a jövőre:** ha valaha mégis kell megerősítés, azt külön
@@ -1188,11 +1170,6 @@ rögzítésekor.
 - A háttérírás `UIApplication.beginBackgroundTask`-kal kap időt a
   háttérbe lépéskor; a `flushPendingPersistence()` async hook a teszteknek
   adja meg a befejezés garanciáját.
-- Preview paritás: `preview/index.html` – ott nincs lemez-I/O; a lassú
-  művelet a teljes DOM/térkép újrarenderelés. A műszak indítása/leállítása,
-  rendelés rögzítése, undo, törlés és reset azonnal frissíti a kártyát és a
-  státuszt, a nehéz paneleket (route, history, stats, settings) pedig egy
-  következő frame-re halasztott, coalescalt `scheduleHeavyRender()` rajzolja.
 - Tesztek (`SharedStoreTests`): `testQueuedPersistenceWritesTheLatestSnapshot`,
   `testPersistenceMergesLiveActivityEventBeforeSaving`,
   `testAsyncSaveWritesClosedRouteAndStripsPointsFromMemory`; a meglévő
@@ -1226,32 +1203,6 @@ ellenőrizze literál helyett.
 - A teszt (`testFormatGroupsLikeTheMoneyLabels`) már nem literál szóközt
   ellenőriz: a `Payout.format` kimenetét az `AppFormat.grouped`-hoz hasonlítja,
   és külön ellenőrzi a számjegyeket.
-
----
-
-### 39. Preview: a szolgáltató gombok validáció nélkül beléptetnek
-
-**Súlyosság:** alacsony (mock)
-**Hely:** `preview/index.html` – `mockSignIn` kezelés (kb. 5128. sor)
-**Állapot:** javítva (2026-12-15)
-
-**Ok:** az Apple/Google gomb továbbra is azonnal `completeMockSignIn`-t hív,
-miközben az email űrlap már validál és a regisztráció megerősítést szimulál.
-A #2 javításának szellemével ellentétes, és azt sugallja, hogy a szolgáltatói
-belépés bármikor működik.
-
-**Javítási javaslat:** a szolgáltatói gombok is menjenek át egy „szimulált
-fiók” lépésen (pl. legalább egy toast: „előnézet – szimulált fiók”), vagy
-legyenek letiltva, ha a mock konfig nincs kitöltve.
-
-**Javítás:**
-- A `completeMockSignIn(notice)` opcionális üzenetet kap; a szolgáltatói gombok
-  mostantól „Előnézet: szimulált Apple-belépés · szinkron aktív” (illetve
-  Google) toastot adnak, tehát nem sugallják, hogy valódi szolgáltatói
-  belépés történt.
-- Az e-mail űrlap validációja továbbra is kimarad, mert a szolgáltatói
-  belépésnek nincs e-mail jelszava – ez nem hiba, hanem helyes viselkedés.
-- A preview `<script>` szintaxisa `node --check`-kel ellenőrizve.
 
 ---
 
@@ -1545,12 +1496,6 @@ nyújtja az intent futását.
 - Az app `persist` idegen store-változás utáni merge-e is metadata-only
   betöltést használ (az aktív útvonal a memóriában marad); a Live Activity által
   lezárt aktív műszak merge-e megőrzi a memóriabeli útvonalpontokat.
-- Preview paritás: `preview/index.html` – a műszak-objektumok csak metaadatot
-  tartalmaznak, az útvonalak külön `routeStore`-ban vannak; a Dynamic Island
-  pickup/dropoff/stop gombjai azonnal frissítik a kártyát/állapotot, a
-  route/history/stats/settings renderelés a következő frame-re halasztva; az
-  async `autoNameEvent` csak a kártyát/állapotot frissíti, a history listát
-  csak látható fülön rendereli.
 - Tesztek (`SharedStoreTests`):
   `testMetadataLoadSkipsRoutePointsAndFullLoadRestoresThem`,
   `testSaveMetadataDoesNotRewriteTheRouteFile`,
@@ -1605,9 +1550,6 @@ token-összehasonlítás csak a dekódolás **után** történik, tehát változ
   változatlan shiftet a foreground pull után, #36), a hiányzó remote route-ot
   elmenti. A `SharedStateMerge` a Live Activity által lezárt aktív shiftnél
   megőrzi a memóriabeli pontokat.
-- Preview paritás: `preview/index.html` – a `routeStore` leválasztva; a
-  `renderHistory` csak metaadatot olvas, a részletnézet/map kérdezi le a
-  route-ot; törlés/reset takarítja a `routeStore`-t.
 - Tesztek (`SharedStoreTests`):
   `testAppStateLoadsActiveRouteButNotClosedRoutesOnLaunch`,
   `testReloadFromStoreSkipsUnchangedTokenAndAdoptsLiveActivityMetadata`;
@@ -1662,10 +1604,6 @@ tempójú, 4–10 méteres GPS-mozgásokat mind meg hozzáadja a távolsághoz.
   `RemoteShift` nem küldi fel, a DB-séma változatlan.
 - `appendSimulatedPoint` (DevMode) az anchorot a szimulált pontra állítja, így
   a teleport utáni valódi GPS nem számol ugrást.
-- Preview paritás: `preview/index.html` – `appendTrackPoint` /
-  `makeOdometerFilter` ugyanazt az időalapú simítást, 15 m-es anchort és
-  2–45 m/s sebességkaput alkalmazza; a `handlePosition` ezt hívja, a DevMode
-  `applyDevPosition` pedig a szimulált pozícióra állítja az anchort.
 - Tesztek (`ShiftEngineTests`): `testWalkingTempoGPSJitterDoesNotInflateDistance`,
   `testWalkingPaceMovementIsNotCountedAsDrivingDistance`,
   `testDrivingDistanceIsStillMeasuredAfterFiltering`.
@@ -1677,7 +1615,7 @@ tempójú, 4–10 méteres GPS-mozgásokat mind meg hozzáadja a távolsághoz.
 **Súlyosság:** alacsony (félrevezető felület)
 **Hely:** `DeliveryStat/Views/HistoryView.swift` – `eventCell` (667–697. sor),
 `eventRow` accessibilityLabel; `DeliveryStat/Shared/SharedModels.swift` –
-`OrderKind` placeFieldTitle / placeFieldIcon; `preview/index.html` – `eventRow`
+`OrderKind` placeFieldTitle / placeFieldIcon
 **Állapot:** javítva (2026-12-23)
 
 **Tünet:** az Előzmények műszak-részleteinél **minden** esemény alatt ugyanaz
@@ -1691,8 +1629,7 @@ felhasználót, és a `restaurantName` mezőbe is vevőnevek kerülnek.
   - felvétel → „Étterem neve” (`fork.knife`)
   - leadás → „Vevő / cím neve” (`house` vagy `mappin`)
 - Az `accessibilityLabel` is kövesse a típust.
-- A natív és a preview felülete legyen egységes. (A mező szétválasztása külön
-  ötlet – lásd `docs/IDEAS.md`.)
+- A mező szétválasztása külön ötlet – lásd `docs/IDEAS.md`.
 
 **Javítás:**
 - `OrderKind` új, típus szerinti feliratai és ikonjai: felvétel →
@@ -1702,9 +1639,6 @@ felhasználót, és a `restaurantName` mezőbe is vevőnevek kerülnek.
 - A natív `HistoryView.eventCell` a mező placeholderét, az `accessibilityLabel`-t
   és a vezető ikont is ezekből veszi; az `eventRow` kombinált accessibility
   felirata szintén a típus szerinti hiányzó szöveget használja.
-- A preview `eventRow`-ja ugyanazt a feliratot és ikont választja típus szerint
-  (új `i-cutlery` és `i-house` SVG szimbólumokkal), a placeholder és az
-  `aria-label` is típusfüggő.
 - Teszt: `testEventPlaceFieldCopyFollowsTheEventKind` (`ShiftEngineTests`).
 
 ---
@@ -1747,10 +1681,6 @@ beírni.
 - A „változott-e” összehasonlítás mindkét oldalon
   `ShiftEngine.normalizedRestaurant(...)`-dal történik, tehát a csak szóközben
   eltérő draft nem indít felesleges mentést/szinkront.
-- Preview paritás: `preview/index.html` – `setEventRestaurant` normalizált
-  no-op összehasonlítást végez, és nem írja felül a beviteli mező értékét
-  szerkesztés közben; a `finishRestaurantEditing` (change/blur, Enter) zárja le
-  a szerkesztést és állítja a mezőt a trimmelt modellértékre.
 - Tesztek (`PayoutTests`):
   `testRestaurantNormalizationKeepsInnerSpacesAndTrimsOnlyTheEdges`,
   `testRestaurantCommittedWithTrailingSpaceIsStoredTrimmed`.
@@ -1774,7 +1704,7 @@ csak idegen store-token esetén merge-el, a visszavont esemény pedig
 
 **Javítva:** #49 – az esemény alatti hely-mező felirata és ikonja típus szerinti
 (felvétel: „Étterem neve” / `fork.knife`, leadás: „Átadás helye” / `house`),
-natívan és a preview-ban is.
+natívan.
 
 **Nyitva:** #46–#48, #50; #37 változatlanul; #17 részben.
 
@@ -1790,23 +1720,21 @@ több szavas nevek szóközei nem vesznek el.
 
 **Javítva:** #46 – a Live Activity gombjai csak a külön tárolt műszak-metaadatot
 olvassák/írják, az útvonalfájlokhoz nem nyúlnak, és a reverse geocoding nem
-blokkolja az intentet; natívan és a preview-ban is.
+blokkolja az intentet.
 
 **Javítva:** #47 – az Előzmények csak műszak-metaadatot dekódol; a foreground
 reload előbb a `changeToken`t ellenőrzi, majd háttérsoron dekódol/merge-el; az
-útvonalpontok külön fájlban vannak és csak a részletnézet tölti be őket;
-natívan és a preview-ban is.
+útvonalpontok külön fájlban vannak és csak a részletnézet tölti be őket.
 
 **Javítva:** #37 – a `persist` fájl-I/O-ja (metadata olvasás/merge, JSON
 kódolás, route- és állapotfájl írás) soros háttérsorra került, a fő szál csak
 a snapshotot készíti és a completiont alkalmazza; coalescalt ismétlés
 `needsPersist`-tel, biztonságos route-pont törlés, háttér-task a
-háttérbe lépéshez; natívan és a preview-ban is (ott a nehéz panelek
-következő frame-re halasztott, coalescalt renderelése).
+háttérbe lépéshez.
 
 **Javítva:** #17 – a DevMode hozzáférése bejelentkezett tester fiókhoz kötve
 (`app_metadata.dev_mode == true`); a jelszó, a sózott digest és a jelszavas
-dialógus kikerült a natív kódból és a preview-ból, a launch egyszeri
+dialógus kikerült a natív kódból, a launch egyszeri
 `refreshSession()` hívást végez, a bekapcsolt állapot felhasználónként
 tárolódik, kijelentkezéskor/fiókváltáskor/revoke-kor kikapcsol.
 

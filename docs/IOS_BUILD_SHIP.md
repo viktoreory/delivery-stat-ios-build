@@ -2,8 +2,7 @@
 
 Xcode cannot run on this PC. But this project is a normal SwiftUI Xcode project,
 and the parts that actually need macOS are small: **compile + sign + install**.
-Everything else — writing code, reviewing diffs, the browser preview — works
-fine on Windows.
+Everything else — writing code, reviewing diffs — works fine on Windows.
 
 This document is the shortest honest path from here to the app on your iPhone.
 
@@ -346,9 +345,6 @@ $names | Where-Object { $onDisk -notcontains (Split-Path $_ -Leaf) } |
 Get-ChildItem -Recurse -Include *.entitlements,Info.plist | ForEach-Object {
   [xml](Get-Content $_.FullName -Raw) | Out-Null; "ok $($_.Name)"
 }
-
-# interactive design reference
-start preview\index.html
 ```
 
 ---

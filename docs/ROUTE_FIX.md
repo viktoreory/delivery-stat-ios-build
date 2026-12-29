@@ -141,7 +141,6 @@ További súlyosbítók:
 | `DeliveryStat/Shared/ShiftEngine.swift` | `SharedStateMerge` zárt shift ágának ellenőrzése, hogy ne törölje a route-ot |
 | `DeliveryStat/Views/SettingsView.swift` | diagnosztika kiegészítése route-tár móddal |
 | `DeliveryStatTests/SharedStoreTests.swift` | fallback route-tár, migráció, AppState strip, szinkron route tesztek |
-| `preview/index.html` | csak ha a preview-ban is van párhuzamos viselkedés (a fallback App Group hiányt a preview nem modellezi, de a lazy/material változásokat érdemes szinkronban tartani) |
 
 ---
 
