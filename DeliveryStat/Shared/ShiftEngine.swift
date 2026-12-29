@@ -220,6 +220,11 @@ enum ShiftEngine {
         case noOpenPickup
     }
 
+    enum EventDeletionRejection: Error, Equatable {
+        case notFound
+        case breaksOrderInvariant
+    }
+
     /// Adds a pickup or drop-off. A drop-off is rejected when there is no
     /// undelivered pickup: `pickupCount >= dropCount >= 0` holds for every
     /// recorded shift (app, Live Activity and DevMode alike).
@@ -356,14 +361,7 @@ enum ShiftEngine {
 
         var events = shift.events
         let removed = events.remove(at: index)
-
-        let remainingPickups = events.reduce(into: 0) { count, event in
-            if event.kind == .pickup { count += 1 }
-        }
-        let remainingDropoffs = events.reduce(into: 0) { count, event in
-            if event.kind == .dropoff { count += 1 }
-        }
-        guard remainingPickups >= remainingDropoffs else { return nil }
+        guard preservesOrderInvariant(events) else { return nil }
 
         shift.events = events
         shift.updatedAt = date
@@ -379,6 +377,73 @@ enum ShiftEngine {
             if left.timestamp == right.timestamp { return lhs < rhs }
             return left.timestamp < right.timestamp
         }
+    }
+
+    /// Removes a single recorded order event from the active or a closed shift.
+    /// A removal that would leave fewer pickups than drop-offs is rejected and
+    /// leaves the state (including `updatedAt` and `changeToken`) untouched.
+    @discardableResult
+    static func deleteEvent(
+        eventID: UUID,
+        state: inout SharedState,
+        date: Date = Date()
+    ) -> Result<OrderEvent, EventDeletionRejection> {
+        if var active = state.activeShift,
+           let index = active.events.firstIndex(where: { $0.id == eventID }) {
+            switch removeEventKeepingInvariant(at: index, from: &active.events) {
+            case .success(let removed):
+                active.updatedAt = date
+                state.activeShift = active
+                state.changeToken += 1
+                return .success(removed)
+            case .failure(let rejection):
+                return .failure(rejection)
+            }
+        }
+
+        for shiftIndex in state.shifts.indices {
+            guard let eventIndex = state.shifts[shiftIndex].events
+                .firstIndex(where: { $0.id == eventID }) else {
+                continue
+            }
+            var events = state.shifts[shiftIndex].events
+            switch removeEventKeepingInvariant(at: eventIndex, from: &events) {
+            case .success(let removed):
+                state.shifts[shiftIndex].events = events
+                state.shifts[shiftIndex].updatedAt = date
+                state.changeToken += 1
+                return .success(removed)
+            case .failure(let rejection):
+                return .failure(rejection)
+            }
+        }
+
+        return .failure(.notFound)
+    }
+
+    /// Removes the event at `index` only when doing so keeps
+    /// `pickupCount >= eventDropCount`; otherwise `events` is left untouched.
+    private static func removeEventKeepingInvariant(
+        at index: Int,
+        from events: inout [OrderEvent]
+    ) -> Result<OrderEvent, EventDeletionRejection> {
+        var remaining = events
+        let removed = remaining.remove(at: index)
+        guard preservesOrderInvariant(remaining) else {
+            return .failure(.breaksOrderInvariant)
+        }
+        events = remaining
+        return .success(removed)
+    }
+
+    private static func preservesOrderInvariant(_ events: [OrderEvent]) -> Bool {
+        var pickups = 0
+        var dropoffs = 0
+        for event in events {
+            if event.kind == .pickup { pickups += 1 }
+            if event.kind == .dropoff { dropoffs += 1 }
+        }
+        return pickups >= dropoffs
     }
 
     /// Edits the timestamp and/or coordinate of a recorded order event in an
@@ -803,6 +868,11 @@ enum SharedStateMerge {
         locallyDeletedEventIDs: Set<UUID> = []
     ) -> Shift {
         var merged = memory
+        if !locallyDeletedEventIDs.isEmpty {
+            // The base copy can also carry an event that was deleted here
+            // (for example when another process closed the shift first).
+            merged.events.removeAll { locallyDeletedEventIDs.contains($0.id) }
+        }
 
         var knownPoints = Set(merged.points.map { $0.id })
         for point in stored.points where !knownPoints.contains(point.id) {

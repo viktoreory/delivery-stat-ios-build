@@ -1167,6 +1167,7 @@ private struct EventEditSheet: View {
     @State private var coordinate: Coordinate
     @State private var position: MapCameraPosition
     @State private var errorMessage: String?
+    @State private var showDeleteConfirmation = false
 
     init(event: OrderEvent, shift: Shift) {
         self.event = event
@@ -1228,6 +1229,19 @@ private struct EventEditSheet: View {
                     onCancel: { dismiss() },
                     onSave: { save() }
                 )
+
+                Button(role: .destructive) {
+                    showDeleteConfirmation = true
+                } label: {
+                    Label("Esemény törlése", systemImage: "trash")
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .foregroundStyle(AppTheme.danger)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(Capsule().fill(AppTheme.danger.opacity(0.10)))
+                        .overlay(Capsule().stroke(AppTheme.danger.opacity(0.28), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
             }
             .padding(20)
         }
@@ -1235,6 +1249,16 @@ private struct EventEditSheet: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationBackground(AppTheme.background)
+        .confirmationDialog(
+            "Esemény törlése",
+            isPresented: $showDeleteConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Törlés", role: .destructive) { delete() }
+            Button("Mégse", role: .cancel) {}
+        } message: {
+            Text("Az esemény véglegesen törlődik a műszakból. Ez nem visszavonható.")
+        }
     }
 
     private var timeCard: some View {
@@ -1339,6 +1363,17 @@ private struct EventEditSheet: View {
             dismiss()
         } else {
             errorMessage = "A módosítás nem menthető: az időpontnak a műszak intervallumán belül kell lennie."
+        }
+    }
+
+    private func delete() {
+        switch appState.deleteEvent(eventID: event.id) {
+        case .success:
+            dismiss()
+        case .failure(.breaksOrderInvariant):
+            errorMessage = "Az esemény nem törölhető: nem maradhat több leadás, mint felvétel."
+        case .failure(.notFound):
+            errorMessage = "Az esemény már nem található a műszakban."
         }
     }
 }

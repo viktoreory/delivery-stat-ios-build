@@ -389,6 +389,52 @@ final class ShiftEngineTests: XCTestCase {
         XCTAssertTrue(merged.activeShift?.events.isEmpty ?? false)
     }
 
+    func testMergeDoesNotResurrectADeletedEventWhenTheOtherProcessClosedTheShift() {
+        let id = UUID()
+        let start = Date().addingTimeInterval(-3600)
+        let coordinate = Coordinate(latitude: 47.50, longitude: 19.04)
+        let kept = OrderEvent(
+            kind: .pickup,
+            coordinate: coordinate,
+            timestamp: start.addingTimeInterval(60)
+        )
+        let deleted = OrderEvent(
+            kind: .pickup,
+            coordinate: coordinate,
+            timestamp: start.addingTimeInterval(120)
+        )
+
+        // The app already deleted the second pickup from the active shift.
+        var memoryActive = Shift(id: id, startDate: start, updatedAt: start.addingTimeInterval(300))
+        memoryActive.events = [kept]
+        var memory = SharedState()
+        memory.activeShift = memoryActive
+        memory.changeToken = 5
+
+        // Meanwhile the Live Activity closed the same shift and saved it with
+        // both events still present.
+        var storedShift = Shift(
+            id: id,
+            startDate: start,
+            endDate: start.addingTimeInterval(600),
+            updatedAt: start.addingTimeInterval(600)
+        )
+        storedShift.events = [kept, deleted]
+        var stored = SharedState()
+        stored.shifts = [storedShift]
+        stored.changeToken = 5
+
+        let merged = SharedStateMerge.merge(
+            memory: memory,
+            stored: stored,
+            locallyDeletedEventIDs: [deleted.id]
+        )
+
+        XCTAssertNil(merged.activeShift)
+        XCTAssertEqual(merged.shifts.first?.id, id)
+        XCTAssertEqual(merged.shifts.first?.events.map(\.id), [kept.id])
+    }
+
     func testMergeKeepsQuarantinedShiftsSeparate() {
         let quarantined = Shift(
             id: UUID(),
@@ -826,6 +872,200 @@ final class ShiftEngineTests: XCTestCase {
                 state: &state
             )
         )
+    }
+
+    // MARK: Event deletion
+
+    func testDeleteEventRemovesOnlyTheSelectedEventFromActiveShift() {
+        var state = SharedState()
+        let start = Date().addingTimeInterval(-3600)
+        let coordinate = Coordinate(latitude: 47.5, longitude: 19.04)
+        ShiftEngine.startShift(state: &state, at: coordinate, date: start)
+
+        let firstPickup = ShiftEngine.addEvent(
+            state: &state,
+            kind: .pickup,
+            at: coordinate,
+            date: start.addingTimeInterval(60)
+        )
+        let secondPickup = ShiftEngine.addEvent(
+            state: &state,
+            kind: .pickup,
+            at: coordinate,
+            date: start.addingTimeInterval(120)
+        )
+        let dropoff = ShiftEngine.addEvent(
+            state: &state,
+            kind: .dropoff,
+            at: coordinate,
+            date: start.addingTimeInterval(180)
+        )
+        let tokenBefore = state.changeToken
+        let deletedAt = start.addingTimeInterval(600)
+
+        let result = ShiftEngine.deleteEvent(
+            eventID: firstPickup?.id ?? UUID(),
+            state: &state,
+            date: deletedAt
+        )
+
+        guard case .success(let removed) = result else {
+            return XCTFail("deleting a pickup must succeed while the invariant holds")
+        }
+        XCTAssertEqual(removed.id, firstPickup?.id)
+        XCTAssertEqual(
+            state.activeShift?.events.map(\.id),
+            [secondPickup?.id, dropoff?.id].compactMap { $0 }
+        )
+        XCTAssertEqual(state.activeShift?.pickupCount, 1)
+        XCTAssertEqual(state.activeShift?.eventDropCount, 1)
+        XCTAssertEqual(state.activeShift?.updatedAt, deletedAt)
+        XCTAssertEqual(state.changeToken, tokenBefore + 1)
+    }
+
+    func testDeleteEventWorksOnAClosedShift() {
+        var state = SharedState()
+        let now = Date()
+        let start = now.addingTimeInterval(-7200)
+        let coordinate = Coordinate(latitude: 47.5, longitude: 19.04)
+        ShiftEngine.startShift(state: &state, at: coordinate, date: start)
+
+        let firstPickup = ShiftEngine.addEvent(
+            state: &state,
+            kind: .pickup,
+            at: coordinate,
+            date: start.addingTimeInterval(600)
+        )
+        let secondPickup = ShiftEngine.addEvent(
+            state: &state,
+            kind: .pickup,
+            at: coordinate,
+            date: start.addingTimeInterval(900)
+        )
+        let dropoff = ShiftEngine.addEvent(
+            state: &state,
+            kind: .dropoff,
+            at: coordinate,
+            date: start.addingTimeInterval(1200)
+        )
+        let closed = ShiftEngine.stopShift(state: &state, at: now.addingTimeInterval(-3600))
+        let shiftID = closed?.id ?? UUID()
+        let tokenBefore = state.changeToken
+        let deletedAt = now.addingTimeInterval(-60)
+
+        let result = ShiftEngine.deleteEvent(
+            eventID: firstPickup?.id ?? UUID(),
+            state: &state,
+            date: deletedAt
+        )
+
+        guard case .success(let removed) = result else {
+            return XCTFail("deleting a pickup from a closed shift must succeed")
+        }
+        XCTAssertEqual(removed.id, firstPickup?.id)
+        XCTAssertNil(state.activeShift)
+        let updated = state.shifts.first { $0.id == shiftID }
+        XCTAssertEqual(
+            updated?.events.map(\.id),
+            [secondPickup?.id, dropoff?.id].compactMap { $0 }
+        )
+        XCTAssertEqual(updated?.updatedAt, deletedAt)
+        XCTAssertEqual(state.changeToken, tokenBefore + 1)
+    }
+
+    func testDeleteEventRejectsRemovalThatBreaksTheOrderInvariant() {
+        var state = SharedState()
+        let start = Date().addingTimeInterval(-3600)
+        let coordinate = Coordinate(latitude: 47.5, longitude: 19.04)
+        ShiftEngine.startShift(state: &state, at: coordinate, date: start)
+        let pickup = ShiftEngine.addEvent(
+            state: &state,
+            kind: .pickup,
+            at: coordinate,
+            date: start.addingTimeInterval(60)
+        )
+        _ = ShiftEngine.addEvent(
+            state: &state,
+            kind: .dropoff,
+            at: coordinate,
+            date: start.addingTimeInterval(120)
+        )
+        let tokenBefore = state.changeToken
+        let updatedBefore = state.activeShift?.updatedAt
+
+        let result = ShiftEngine.deleteEvent(
+            eventID: pickup?.id ?? UUID(),
+            state: &state,
+            date: Date()
+        )
+
+        guard case .failure(let rejection) = result else {
+            return XCTFail("removing the only pickup must be rejected")
+        }
+        XCTAssertEqual(rejection, .breaksOrderInvariant)
+        XCTAssertEqual(state.activeShift?.events.count, 2)
+        XCTAssertEqual(state.activeShift?.updatedAt, updatedBefore)
+        XCTAssertEqual(state.changeToken, tokenBefore)
+    }
+
+    func testDeleteEventRejectsInvariantBreachOnAClosedShift() {
+        var state = SharedState()
+        let now = Date()
+        let start = now.addingTimeInterval(-7200)
+        let coordinate = Coordinate(latitude: 47.5, longitude: 19.04)
+        ShiftEngine.startShift(state: &state, at: coordinate, date: start)
+        let pickup = ShiftEngine.addEvent(
+            state: &state,
+            kind: .pickup,
+            at: coordinate,
+            date: start.addingTimeInterval(600)
+        )
+        _ = ShiftEngine.addEvent(
+            state: &state,
+            kind: .dropoff,
+            at: coordinate,
+            date: start.addingTimeInterval(1200)
+        )
+        let closed = ShiftEngine.stopShift(state: &state, at: now.addingTimeInterval(-3600))
+        let shiftID = closed?.id ?? UUID()
+        let tokenBefore = state.changeToken
+        let updatedBefore = state.shifts.first { $0.id == shiftID }?.updatedAt
+
+        let result = ShiftEngine.deleteEvent(
+            eventID: pickup?.id ?? UUID(),
+            state: &state,
+            date: Date()
+        )
+
+        guard case .failure(let rejection) = result else {
+            return XCTFail("removing the only pickup must be rejected")
+        }
+        XCTAssertEqual(rejection, .breaksOrderInvariant)
+        XCTAssertEqual(state.shifts.first { $0.id == shiftID }?.events.count, 2)
+        XCTAssertEqual(state.shifts.first { $0.id == shiftID }?.updatedAt, updatedBefore)
+        XCTAssertEqual(state.changeToken, tokenBefore)
+    }
+
+    func testDeleteEventReturnsNotFoundForUnknownEvent() {
+        var state = SharedState()
+        let start = Date().addingTimeInterval(-3600)
+        let coordinate = Coordinate(latitude: 47.5, longitude: 19.04)
+        ShiftEngine.startShift(state: &state, at: coordinate, date: start)
+        _ = ShiftEngine.addEvent(
+            state: &state,
+            kind: .pickup,
+            at: coordinate,
+            date: start.addingTimeInterval(60)
+        )
+        let tokenBefore = state.changeToken
+
+        let result = ShiftEngine.deleteEvent(eventID: UUID(), state: &state)
+
+        guard case .failure(.notFound) = result else {
+            return XCTFail("deleting an unknown event must report notFound")
+        }
+        XCTAssertEqual(state.activeShift?.events.count, 1)
+        XCTAssertEqual(state.changeToken, tokenBefore)
     }
 
     // MARK: Shift interval editing

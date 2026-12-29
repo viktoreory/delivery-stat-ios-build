@@ -195,6 +195,115 @@ final class SharedStoreTests: XCTestCase {
         }
     }
 
+    // MARK: Single event deletion
+
+    @MainActor
+    func testDeleteEventFromActiveShiftPersistsAndDoesNotComeBack() async throws {
+        try await withDevModeAppState { appState in
+            appState.startShift()
+            appState.addOrder(.pickup)
+            appState.addOrder(.pickup)
+            appState.addOrder(.dropoff)
+            await appState.flushPendingPersistence()
+
+            let events = try XCTUnwrap(appState.activeShift?.events)
+            XCTAssertEqual(events.count, 3)
+            let toDelete = try XCTUnwrap(events.first { $0.kind == .pickup })
+
+            guard case .success = appState.deleteEvent(eventID: toDelete.id) else {
+                return XCTFail("deleting a pickup from the active shift must succeed")
+            }
+            await appState.flushPendingPersistence()
+
+            XCTAssertEqual(appState.activeShift?.events.count, 2)
+            XCTAssertFalse(appState.activeShift?.events.contains { $0.id == toDelete.id } ?? true)
+
+            let stored = SharedStore.load()
+            XCTAssertEqual(stored.activeShift?.events.count, 2)
+            XCTAssertFalse(stored.activeShift?.events.contains { $0.id == toDelete.id } ?? true)
+        }
+    }
+
+    @MainActor
+    func testDeleteEventRemovesAnEventRecordedByLiveActivity() async throws {
+        try await withDevModeAppState { appState in
+            appState.startShift()
+            await appState.flushPendingPersistence()
+
+            // The Live Activity path: load the shared state, record an event,
+            // save it. The app's memory has not seen this event yet.
+            var stored = SharedStore.load()
+            let event = try XCTUnwrap(ShiftEngine.addEvent(state: &stored, kind: .pickup, at: nil))
+            XCTAssertTrue(SharedStore.save(stored))
+
+            guard case .success = appState.deleteEvent(eventID: event.id) else {
+                return XCTFail("deleting an event recorded by the Live Activity must succeed")
+            }
+            await appState.flushPendingPersistence()
+
+            XCTAssertTrue(appState.activeShift?.events.isEmpty ?? false)
+            let afterDelete = SharedStore.load()
+            XCTAssertTrue(afterDelete.activeShift?.events.isEmpty ?? false)
+        }
+    }
+
+    @MainActor
+    func testDeleteEventRejectsInvariantBreachWithoutChangingState() async throws {
+        try await withDevModeAppState { appState in
+            appState.startShift()
+            appState.addOrder(.pickup)
+            appState.addOrder(.dropoff)
+            await appState.flushPendingPersistence()
+
+            let pickupID = try XCTUnwrap(appState.activeShift?.events.first { $0.kind == .pickup }?.id)
+            let tokenBefore = appState.state.changeToken
+            let updatedBefore = appState.activeShift?.updatedAt
+
+            guard case .failure(.breaksOrderInvariant) = appState.deleteEvent(eventID: pickupID) else {
+                return XCTFail("removing the only pickup must be rejected")
+            }
+            await appState.flushPendingPersistence()
+
+            XCTAssertEqual(appState.activeShift?.events.count, 2)
+            XCTAssertEqual(appState.state.changeToken, tokenBefore)
+            XCTAssertEqual(appState.activeShift?.updatedAt, updatedBefore)
+        }
+    }
+
+    @MainActor
+    func testDeleteEventFromClosedShiftUpdatesTimestampAndNotifiesSync() async throws {
+        try await withDevModeAppState { appState in
+            appState.startShift()
+            appState.addOrder(.pickup)
+            appState.addOrder(.pickup)
+            appState.addOrder(.dropoff)
+            appState.stopShift()
+            await appState.flushPendingPersistence()
+
+            let shiftBefore = try XCTUnwrap(appState.state.shifts.first)
+            let toDelete = try XCTUnwrap(shiftBefore.events.first { $0.kind == .pickup })
+            var synced: [UUID] = []
+            appState.syncShiftChanged = { synced.append($0) }
+
+            guard case .success = appState.deleteEvent(eventID: toDelete.id) else {
+                return XCTFail("deleting a pickup from the closed shift must succeed")
+            }
+            await appState.flushPendingPersistence()
+
+            let shiftAfter = try XCTUnwrap(appState.state.shifts.first)
+            XCTAssertEqual(shiftAfter.events.count, 2)
+            XCTAssertFalse(shiftAfter.events.contains { $0.id == toDelete.id })
+            XCTAssertGreaterThan(
+                try XCTUnwrap(shiftAfter.updatedAt),
+                try XCTUnwrap(shiftBefore.updatedAt)
+            )
+            XCTAssertEqual(synced, [shiftBefore.id])
+
+            let stored = SharedStore.load()
+            XCTAssertFalse(stored.shifts.first?.events.contains { $0.id == toDelete.id } ?? true)
+        }
+    }
+
     // MARK: Background persistence (#37)
 
     @MainActor
