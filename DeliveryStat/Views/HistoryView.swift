@@ -1367,10 +1367,13 @@ private struct EventEditSheet: View {
     }
 
     private func delete() {
-        if appState.deleteEvent(eventID: event.id) {
+        switch appState.deleteEvent(eventID: event.id) {
+        case .success:
             dismiss()
-        } else {
+        case .failure(.breaksOrderInvariant):
             errorMessage = "Az esemény nem törölhető: nem maradhat több leadás, mint felvétel."
+        case .failure(.notFound):
+            errorMessage = "Az esemény már nem található a műszakban."
         }
     }
 }

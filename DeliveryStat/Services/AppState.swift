@@ -462,9 +462,7 @@ final class AppState: NSObject, ObservableObject {
     // MARK: Settings
 
     func setEventRestaurant(_ restaurant: String?, eventID: UUID) {
-        let closedShiftID = state.shifts.first {
-            $0.events.contains { $0.id == eventID }
-        }?.id
+        let closedShiftID = shiftID(containingEvent: eventID)
 
         // No-op when the value did not change: an `onAppear` refresh must not
         // touch `updatedAt` or trigger a pull+push sync.
@@ -511,24 +509,20 @@ final class AppState: NSObject, ObservableObject {
     }
 
     /// Deletes one recorded order event from the active or a closed shift.
-    /// Returns false when the event is missing or its removal would break
-    /// `pickupCount >= eventDropCount`; nothing changes in that case.
+    /// The shared store is merged first so events recorded by the Live Activity
+    /// are in memory too. Returns the rejection when the event is missing or
+    /// its removal would break `pickupCount >= eventDropCount`; nothing changes
+    /// in that case.
     @discardableResult
-    func deleteEvent(eventID: UUID) -> Bool {
-        if !containsEvent(eventID), state.activeShift != nil {
-            // The event may have been recorded by the Live Activity and not be
-            // in memory yet.
-            reloadFromStore()
-        }
-        guard containsEvent(eventID) else { return false }
+    func deleteEvent(eventID: UUID) -> Result<OrderEvent, ShiftEngine.EventDeletionRejection> {
+        // The event may have been recorded by the Live Activity and not be in
+        // memory yet; a stale stored copy must not resurrect a deleted event.
+        reloadFromStore()
+        guard containsEvent(eventID) else { return .failure(.notFound) }
 
-        let closedShiftID = state.shifts.first {
-            $0.events.contains { $0.id == eventID }
-        }?.id
-
-        guard case .success(let removed) = ShiftEngine.deleteEvent(eventID: eventID, state: &state) else {
-            return false
-        }
+        let closedShiftID = shiftID(containingEvent: eventID)
+        let result = ShiftEngine.deleteEvent(eventID: eventID, state: &state)
+        guard case .success(let removed) = result else { return result }
 
         persist(force: true)
 
@@ -541,14 +535,18 @@ final class AppState: NSObject, ObservableObject {
 
         haptic(.light)
         showToast(removed.kind == .pickup ? "Felvétel törölve" : "Leadás törölve")
-        return true
+        return .success(removed)
     }
 
     private func containsEvent(_ eventID: UUID) -> Bool {
         if state.activeShift?.events.contains(where: { $0.id == eventID }) == true {
             return true
         }
-        return state.shifts.contains { $0.events.contains { $0.id == eventID } }
+        return shiftID(containingEvent: eventID) != nil
+    }
+
+    private func shiftID(containingEvent eventID: UUID) -> UUID? {
+        state.shifts.first { $0.events.contains { $0.id == eventID } }?.id
     }
 
     /// Edits the time and/or position of a recorded order event. Returns false
@@ -559,9 +557,7 @@ final class AppState: NSObject, ObservableObject {
         timestamp: Date? = nil,
         coordinate: Coordinate? = nil
     ) -> Bool {
-        let closedShiftID = state.shifts.first {
-            $0.events.contains { $0.id == eventID }
-        }?.id
+        let closedShiftID = shiftID(containingEvent: eventID)
 
         guard ShiftEngine.updateEvent(
             eventID: eventID,
