@@ -220,6 +220,11 @@ enum ShiftEngine {
         case noOpenPickup
     }
 
+    enum EventDeletionRejection: Error, Equatable {
+        case notFound
+        case breaksOrderInvariant
+    }
+
     /// Adds a pickup or drop-off. A drop-off is rejected when there is no
     /// undelivered pickup: `pickupCount >= dropCount >= 0` holds for every
     /// recorded shift (app, Live Activity and DevMode alike).
@@ -379,6 +384,68 @@ enum ShiftEngine {
             if left.timestamp == right.timestamp { return lhs < rhs }
             return left.timestamp < right.timestamp
         }
+    }
+
+    /// Removes a single recorded order event from the active or a closed shift.
+    /// A removal that would leave fewer pickups than drop-offs is rejected and
+    /// leaves the state (including `updatedAt` and `changeToken`) untouched.
+    @discardableResult
+    static func deleteEvent(
+        eventID: UUID,
+        state: inout SharedState,
+        date: Date = Date()
+    ) -> Result<OrderEvent, EventDeletionRejection> {
+        if var active = state.activeShift,
+           let index = active.events.firstIndex(where: { $0.id == eventID }) {
+            switch removingEvent(at: index, from: active.events) {
+            case .success(let removed):
+                active.events.remove(at: index)
+                active.updatedAt = date
+                state.activeShift = active
+                state.changeToken += 1
+                return .success(removed)
+            case .failure(let rejection):
+                return .failure(rejection)
+            }
+        }
+
+        for shiftIndex in state.shifts.indices {
+            guard let eventIndex = state.shifts[shiftIndex].events
+                .firstIndex(where: { $0.id == eventID }) else {
+                continue
+            }
+            switch removingEvent(at: eventIndex, from: state.shifts[shiftIndex].events) {
+            case .success(let removed):
+                state.shifts[shiftIndex].events.remove(at: eventIndex)
+                state.shifts[shiftIndex].updatedAt = date
+                state.changeToken += 1
+                return .success(removed)
+            case .failure(let rejection):
+                return .failure(rejection)
+            }
+        }
+
+        return .failure(.notFound)
+    }
+
+    /// Checks whether removing the event at `index` keeps
+    /// `pickupCount >= eventDropCount`; the event is removed only when it does.
+    private static func removingEvent(
+        at index: Int,
+        from events: [OrderEvent]
+    ) -> Result<OrderEvent, EventDeletionRejection> {
+        var remaining = events
+        let removed = remaining.remove(at: index)
+        let remainingPickups = remaining.reduce(into: 0) { count, event in
+            if event.kind == .pickup { count += 1 }
+        }
+        let remainingDropoffs = remaining.reduce(into: 0) { count, event in
+            if event.kind == .dropoff { count += 1 }
+        }
+        guard remainingPickups >= remainingDropoffs else {
+            return .failure(.breaksOrderInvariant)
+        }
+        return .success(removed)
     }
 
     /// Edits the timestamp and/or coordinate of a recorded order event in an

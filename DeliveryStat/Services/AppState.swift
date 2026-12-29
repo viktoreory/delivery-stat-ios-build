@@ -510,6 +510,47 @@ final class AppState: NSObject, ObservableObject {
         showToast(removed.kind == .pickup ? "Felvétel visszavonva" : "Leadás visszavonva")
     }
 
+    /// Deletes one recorded order event from the active or a closed shift.
+    /// Returns false when the event is missing or its removal would break
+    /// `pickupCount >= eventDropCount`; nothing changes in that case.
+    @discardableResult
+    func deleteEvent(eventID: UUID) -> Bool {
+        if !containsEvent(eventID), state.activeShift != nil {
+            // The event may have been recorded by the Live Activity and not be
+            // in memory yet.
+            reloadFromStore()
+        }
+        guard containsEvent(eventID) else { return false }
+
+        let closedShiftID = state.shifts.first {
+            $0.events.contains { $0.id == eventID }
+        }?.id
+
+        guard case .success(let removed) = ShiftEngine.deleteEvent(eventID: eventID, state: &state) else {
+            return false
+        }
+
+        persist(force: true)
+
+        if let closedShiftID {
+            syncShiftChanged?(closedShiftID)
+        } else {
+            locallyDeletedEventIDs.insert(removed.id)
+            updateLiveActivity(force: true)
+        }
+
+        haptic(.light)
+        showToast(removed.kind == .pickup ? "Felvétel törölve" : "Leadás törölve")
+        return true
+    }
+
+    private func containsEvent(_ eventID: UUID) -> Bool {
+        if state.activeShift?.events.contains(where: { $0.id == eventID }) == true {
+            return true
+        }
+        return state.shifts.contains { $0.events.contains { $0.id == eventID } }
+    }
+
     /// Edits the time and/or position of a recorded order event. Returns false
     /// when the event is missing, the values are invalid or nothing changed.
     @discardableResult
