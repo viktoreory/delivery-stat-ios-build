@@ -132,27 +132,7 @@ pickups and drop-offs without moving. It includes arrow-pad movement (5 / 20 /
 position marker, and route snapping via MapKit directions. Normal simulated
 steps count toward distance, while a teleport jump is deliberately **excluded
 from the distance statistics** and drawn as an amber dashed line instead of the
-solid green traveled route. This mirrors the browser preview's test mode.
-
-## Preview without Xcode
-
-Open `preview/index.html` in any browser. It is an **interactive Hungarian mock**
-of the real app: start/stop a shift, follow your real browser GPS position while
-recording, pan/zoom a live Budapest map with district borders, add pickups and
-drop-offs, tap pins for the resolved road + house number, coordinates, place
-name and Budapest timestamps, edit place names (restaurant / handover place) from
-the history, set a per-shift payout in history, browse statistics, and switch
-between the four tabs. Sample shifts are generated relative to today's date.
-
-The preview uses MapLibre GL with a dark raster basemap (Esri/OpenStreetMap) and
-simplified OpenStreetMap district boundaries bundled in `preview/districts.js`.
-An internet connection is needed for map tiles. It asks the browser for GPS
-permission; if location is unavailable or denied it stays at a clearly marked
-static Budapest fallback instead of simulating movement. Pin addresses are
-reverse-geocoded with OpenStreetMap Nominatim. The real iOS app uses Apple MapKit,
-bundled district geometries and `CLGeocoder` instead. The preview is a
-design/reference tool only — the Xcode project is the actual app. It does not read
-the app's data.
+solid green traveled route.
 
 ## Project layout
 
@@ -218,9 +198,6 @@ DeliveryStat/
 │   │   ├── 20261220000000_add_manual_drop_count.sql
 │   │   └── 20261220000100_harden_shifts_privileges.sql
 │   └── functions/delete-account/index.ts
-├── preview/
-│   ├── index.html                  # Interactive browser mock
-│   └── districts.js                # Simplified OSM district boundaries
 ├── docs/
 │   ├── BACKEND_SETUP.md            # Supabase / Google / Apple / hCaptcha setup
 │   ├── BUGFIX_PLAN.md              # 2026-12-15 fix plan (#1–#41) + later updates
@@ -277,7 +254,7 @@ DeliveryStat/
 - Change bundle IDs / App Group as described above.
 - Replace the app icon in `Assets.xcassets/AppIcon.appiconset` (keep it 24-bit
   RGB without an alpha channel for App Store submission). The current 1024×1024
-  icon is full-bleed artwork (no pre-rounded corners); the preview favicon/logo
-  (`preview/app-icon.png`, 256×256) and the in-app `AppLogo.imageset`
-  (`app-logo.png` 128×128, `@2x` 256×256, `@3x` 384×384) are downscaled copies
-  of it. `scripts/make-icon.ps1` can generate a simple procedural alternative.
+  icon is full-bleed artwork (no pre-rounded corners); the in-app
+  `AppLogo.imageset` (`app-logo.png` 128×128, `@2x` 256×256, `@3x` 384×384) is
+  a downscaled copy of it. `scripts/make-icon.ps1` can generate a simple
+  procedural alternative.
