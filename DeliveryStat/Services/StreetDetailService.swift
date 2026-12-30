@@ -28,6 +28,179 @@ struct StreetDetail: Codable, Hashable {
     var isEmpty: Bool { houseNumbers.isEmpty && arrows.isEmpty }
 }
 
+/// A geographic rectangle used for Overpass queries, cache cells and viewport filtering.
+struct StreetDetailBounds: Codable, Hashable {
+    let south: Double
+    let west: Double
+    let north: Double
+    let east: Double
+
+    init(south: Double, west: Double, north: Double, east: Double) {
+        self.south = south
+        self.west = west
+        self.north = north
+        self.east = east
+    }
+
+    init(center: Coordinate, spanLatitude: Double, spanLongitude: Double) {
+        self.init(
+            south: center.latitude - spanLatitude / 2,
+            west: center.longitude - spanLongitude / 2,
+            north: center.latitude + spanLatitude / 2,
+            east: center.longitude + spanLongitude / 2
+        )
+    }
+
+    var width: Double { east - west }
+    var height: Double { north - south }
+
+    func contains(_ coordinate: Coordinate) -> Bool {
+        coordinate.latitude >= south
+            && coordinate.latitude <= north
+            && coordinate.longitude >= west
+            && coordinate.longitude <= east
+    }
+
+    func intersects(_ other: StreetDetailBounds) -> Bool {
+        west <= other.east
+            && east >= other.west
+            && south <= other.north
+            && north >= other.south
+    }
+
+    var key: String {
+        String(format: "%.4f_%.4f_%.4f_%.4f", south, west, north, east)
+    }
+
+    var coordinates: String {
+        String(format: "%.5f,%.5f,%.5f,%.5f", south, west, north, east)
+    }
+}
+
+enum StreetDetailLimits {
+    static let cellStep = 0.004
+    /// Display cap for house numbers in the visible viewport.
+    static let maximumHouseNumbers = 240
+    /// Higher safety cap for the data kept in a cached grid cell.
+    static let maximumCachedHouseNumbers = 2_000
+    /// Very high safety cap for parsing an Overpass answer.
+    static let maximumParsedHouseNumbers = 12_000
+    static let maximumArrows = 260
+    static let arrowSpacing: Double = 42
+    static let cacheLifetime: TimeInterval = 7 * 24 * 3600
+    static let maximumCacheEntries = 24
+    static let loadDebounceNanoseconds: UInt64 = 450_000_000
+}
+
+/// Merges cached cells for the current viewport and picks a deterministic,
+/// spatially spread subset of house numbers for display.
+enum StreetDetailComposer {
+    private static let spatialGridSize = 8
+
+    static func compose(for viewport: StreetDetailBounds, details: [StreetDetail]) -> StreetDetail {
+        var houseByID: [String: StreetHouseNumber] = [:]
+        var arrowByID: [String: StreetArrow] = [:]
+
+        for detail in details {
+            for house in detail.houseNumbers where viewport.contains(house.coordinate) {
+                houseByID[house.id] = house
+            }
+            for arrow in detail.arrows where viewport.contains(arrow.coordinate) {
+                arrowByID[arrow.id] = arrow
+            }
+        }
+
+        let houses = selectHouseNumbers(
+            Array(houseByID.values),
+            within: viewport,
+            limit: StreetDetailLimits.maximumHouseNumbers
+        )
+        let arrows = Array(
+            arrowByID.values
+                .sorted { $0.id < $1.id }
+                .prefix(StreetDetailLimits.maximumArrows)
+        )
+
+        return StreetDetail(houseNumbers: houses, arrows: arrows)
+    }
+
+    /// Picks house numbers spread evenly over `bounds` instead of taking a
+    /// prefix in Overpass response order. Each bucket contributes its first
+    /// address before any bucket contributes a second one.
+    static func selectHouseNumbers(
+        _ numbers: [StreetHouseNumber],
+        within bounds: StreetDetailBounds,
+        limit: Int
+    ) -> [StreetHouseNumber] {
+        guard limit > 0 else { return [] }
+
+        var unique: [String: StreetHouseNumber] = [:]
+        for number in numbers where bounds.contains(number.coordinate) {
+            unique[number.id] = number
+        }
+
+        let inside = unique.values.sorted { $0.id < $1.id }
+        guard inside.count > limit else { return inside }
+
+        let columns = spatialGridSize
+        let rows = spatialGridSize
+        let width = max(bounds.width, .leastNonzeroMagnitude)
+        let height = max(bounds.height, .leastNonzeroMagnitude)
+        var buckets = [[StreetHouseNumber]](repeating: [], count: columns * rows)
+
+        for number in inside {
+            let normalizedX = (number.coordinate.longitude - bounds.west) / width
+            let normalizedY = (number.coordinate.latitude - bounds.south) / height
+            let column = min(columns - 1, max(0, Int(normalizedX * Double(columns))))
+            let row = min(rows - 1, max(0, Int(normalizedY * Double(rows))))
+            buckets[row * columns + column].append(number)
+        }
+
+        for index in buckets.indices {
+            buckets[index].sort { $0.id < $1.id }
+        }
+
+        var selected: [StreetHouseNumber] = []
+        selected.reserveCapacity(limit)
+
+        var pass = 0
+        while selected.count < limit {
+            var addedInPass = false
+            for bucket in buckets {
+                guard pass < bucket.count else { continue }
+                selected.append(bucket[pass])
+                addedInPass = true
+                if selected.count >= limit { break }
+            }
+            guard addedInPass else { break }
+            pass += 1
+        }
+
+        return selected.sorted { $0.id < $1.id }
+    }
+}
+
+// MARK: - Overpass response
+
+private struct OverpassResponse: Decodable {
+    let elements: [OverpassElement]
+}
+
+private struct OverpassElement: Decodable {
+    let type: String
+    let id: Int
+    let lat: Double?
+    let lon: Double?
+    let center: OverpassGeoPoint?
+    let geometry: [OverpassGeoPoint]?
+    let tags: [String: String]?
+}
+
+private struct OverpassGeoPoint: Decodable {
+    let lat: Double
+    let lon: Double
+}
+
 // MARK: - Service
 
 /// Loads house numbers and one-way street arrows for the visible map region
@@ -39,52 +212,11 @@ final class StreetDetailService: ObservableObject {
 
     @Published private(set) var detail: StreetDetail = .empty
 
-    private struct BoundingBox {
-        let south: Double
-        let west: Double
-        let north: Double
-        let east: Double
-
-        var key: String {
-            String(format: "%.4f_%.4f_%.4f_%.4f", south, west, north, east)
-        }
-
-        var coordinates: String {
-            String(format: "%.5f,%.5f,%.5f,%.5f", south, west, north, east)
-        }
-    }
-
     private struct CacheEntry: Codable {
         let detail: StreetDetail
         let expiresAt: Date
         let storedAt: Date
     }
-
-    private struct OverpassResponse: Decodable {
-        let elements: [Element]
-    }
-
-    private struct Element: Decodable {
-        let type: String
-        let id: Int
-        let lat: Double?
-        let lon: Double?
-        let center: GeoPoint?
-        let geometry: [GeoPoint]?
-        let tags: [String: String]?
-    }
-
-    private struct GeoPoint: Decodable {
-        let lat: Double
-        let lon: Double
-    }
-
-    private static let cellStep = 0.004
-    private static let maximumHouseNumbers = 160
-    private static let maximumArrows = 260
-    private static let arrowSpacing: Double = 42
-    private static let cacheLifetime: TimeInterval = 7 * 24 * 3600
-    private static let maximumCacheEntries = 24
 
     private static let formAllowed: CharacterSet = {
         var set = CharacterSet.alphanumerics
@@ -101,6 +233,8 @@ final class StreetDetailService: ObservableObject {
     private let cacheURL: URL?
     private var cache: [String: CacheEntry] = [:]
     private var currentKey: String?
+    private var currentViewport: StreetDetailBounds?
+    private var currentCellDetail: StreetDetail?
     private var loadTask: Task<Void, Never>?
 
     init() {
@@ -115,24 +249,52 @@ final class StreetDetailService: ObservableObject {
     /// map while it is zoomed too far out for street-level detail.
     func update(center: Coordinate, spanLatitude: Double, spanLongitude: Double, zoom: Double) {
         guard zoom >= Self.arrowMinZoom else {
-            cancelPending()
+            clearDisplay()
             return
         }
 
         guard spanLatitude > 0, spanLongitude > 0,
               spanLatitude <= 0.03, spanLongitude <= 0.05 else {
+            clearDisplay()
             return
         }
 
-        let box = gridBox(center: center, spanLatitude: spanLatitude, spanLongitude: spanLongitude)
+        let viewport = StreetDetailBounds(
+            center: center,
+            spanLatitude: spanLatitude,
+            spanLongitude: spanLongitude
+        )
+        let box = Self.gridBox(
+            center: center,
+            spanLatitude: spanLatitude,
+            spanLongitude: spanLongitude
+        )
         let key = box.key
 
-        if key == currentKey { return }
+        currentViewport = viewport
+
+        if key == currentKey {
+            publishDisplay()
+            return
+        }
 
         currentKey = key
         loadTask?.cancel()
+        loadTask = nil
+
+        if let entry = cache[key], entry.expiresAt > Date() {
+            currentCellDetail = entry.detail
+            publishDisplay()
+            return
+        }
+
+        // Keep addresses from cache/overlapping cells visible while the new
+        // cell loads; `compose` removes anything outside the new viewport.
+        currentCellDetail = cache[key]?.detail
+        publishDisplay()
+
         loadTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 450_000_000)
+            try? await Task.sleep(nanoseconds: StreetDetailLimits.loadDebounceNanoseconds)
             guard !Task.isCancelled else { return }
             await self?.load(box: box, key: key)
         }
@@ -140,14 +302,18 @@ final class StreetDetailService: ObservableObject {
 
     // MARK: Geometry helpers
 
-    private func gridBox(center: Coordinate, spanLatitude: Double, spanLongitude: Double) -> BoundingBox {
-        let step = Self.cellStep
+    nonisolated static func gridBox(
+        center: Coordinate,
+        spanLatitude: Double,
+        spanLongitude: Double
+    ) -> StreetDetailBounds {
+        let step = StreetDetailLimits.cellStep
         let south = floor((center.latitude - spanLatitude / 2) / step) * step
         let north = ceil((center.latitude + spanLatitude / 2) / step) * step
         let west = floor((center.longitude - spanLongitude / 2) / step) * step
         let east = ceil((center.longitude + spanLongitude / 2) / step) * step
 
-        return BoundingBox(
+        return StreetDetailBounds(
             south: south,
             west: west,
             north: north,
@@ -155,59 +321,74 @@ final class StreetDetailService: ObservableObject {
         )
     }
 
-    private func cancelPending() {
+    private func clearDisplay() {
         loadTask?.cancel()
         loadTask = nil
         currentKey = nil
+        currentViewport = nil
+        currentCellDetail = nil
+
+        if detail != .empty {
+            detail = .empty
+        }
     }
 
     // MARK: Loading
 
-    private func load(box: BoundingBox, key: String) async {
+    private func load(box: StreetDetailBounds, key: String) async {
         if let entry = cache[key], entry.expiresAt > Date() {
-            apply(entry.detail, key: key)
+            guard !Task.isCancelled, key == currentKey else { return }
+            currentCellDetail = entry.detail
+            publishDisplay()
             return
         }
 
-        if let stale = cache[key] {
-            apply(stale.detail, key: key)
+        if let stale = cache[key], key == currentKey {
+            currentCellDetail = stale.detail
+            publishDisplay()
         }
 
         do {
             let detail = try await fetchDetail(box: box)
+            let clipped = Self.clipped(detail, within: box)
 
             // Cache the answer even if the camera moved meanwhile: the same
             // cell would otherwise be fetched again, and Overpass rate-limits
             // quickly (#32). Only the display is gated on the current key.
-            let clipped = Self.clipped(detail)
             cache[key] = CacheEntry(
                 detail: clipped,
-                expiresAt: Date().addingTimeInterval(Self.cacheLifetime),
+                expiresAt: Date().addingTimeInterval(StreetDetailLimits.cacheLifetime),
                 storedAt: Date()
             )
             trimCache()
             persistCache()
 
             guard !Task.isCancelled, key == currentKey else { return }
-            apply(clipped, key: key)
+            currentCellDetail = clipped
+            publishDisplay()
         } catch {
-            if cache[key] == nil {
-                apply(.empty, key: key)
-            }
-
-            // Allow a later camera change to retry the same cell.
+            // Keep cached/overlapping labels on screen instead of blanking the
+            // area. Clearing the current key lets a later camera change retry.
             if key == currentKey {
                 currentKey = nil
             }
         }
     }
 
-    private func apply(_ detail: StreetDetail, key: String) {
-        guard key == currentKey, self.detail != detail else { return }
-        self.detail = detail
+    private func publishDisplay() {
+        guard let viewport = currentViewport else { return }
+
+        var details = cache.values.map(\.detail)
+        if let currentCellDetail {
+            details.append(currentCellDetail)
+        }
+
+        let composed = StreetDetailComposer.compose(for: viewport, details: details)
+        guard detail != composed else { return }
+        detail = composed
     }
 
-    private func fetchDetail(box: BoundingBox) async throws -> StreetDetail {
+    private func fetchDetail(box: StreetDetailBounds) async throws -> StreetDetail {
         let bbox = box.coordinates
 
         let housesQuery = """
@@ -226,8 +407,8 @@ final class StreetDetailService: ObservableObject {
         let houseData = try await request(housesQuery)
         let onewayData = try await request(onewaysQuery)
 
-        let houses = try parseHouses(houseData)
-        let arrows = try parseOneWays(onewayData)
+        let houses = try Self.parseHouses(houseData)
+        let arrows = try Self.parseOneWays(onewayData)
         return StreetDetail(houseNumbers: houses, arrows: arrows)
     }
 
@@ -277,7 +458,7 @@ final class StreetDetailService: ObservableObject {
 
     // MARK: Parsing
 
-    private func parseHouses(_ data: Data) throws -> [StreetHouseNumber] {
+    nonisolated static func parseHouses(_ data: Data) throws -> [StreetHouseNumber] {
         let response = try JSONDecoder().decode(OverpassResponse.self, from: data)
         var result: [StreetHouseNumber] = []
         var seen = Set<String>()
@@ -316,13 +497,13 @@ final class StreetDetailService: ObservableObject {
                 )
             )
 
-            if result.count >= Self.maximumHouseNumbers { break }
+            if result.count >= StreetDetailLimits.maximumParsedHouseNumbers { break }
         }
 
         return result
     }
 
-    private func parseOneWays(_ data: Data) throws -> [StreetArrow] {
+    nonisolated static func parseOneWays(_ data: Data) throws -> [StreetArrow] {
         let response = try JSONDecoder().decode(OverpassResponse.self, from: data)
         var arrows: [StreetArrow] = []
 
@@ -353,23 +534,27 @@ final class StreetDetailService: ObservableObject {
             arrows.append(contentsOf: Self.arrowPoints(
                 for: coordinates,
                 id: "way/\(element.id)",
-                limit: Self.maximumArrows - arrows.count
+                limit: StreetDetailLimits.maximumArrows - arrows.count
             ))
 
-            if arrows.count >= Self.maximumArrows { break }
+            if arrows.count >= StreetDetailLimits.maximumArrows { break }
         }
 
         return arrows
     }
 
-    private static func clipped(_ detail: StreetDetail) -> StreetDetail {
+    private static func clipped(_ detail: StreetDetail, within box: StreetDetailBounds) -> StreetDetail {
         StreetDetail(
-            houseNumbers: Array(detail.houseNumbers.prefix(maximumHouseNumbers)),
-            arrows: Array(detail.arrows.prefix(maximumArrows))
+            houseNumbers: StreetDetailComposer.selectHouseNumbers(
+                detail.houseNumbers,
+                within: box,
+                limit: StreetDetailLimits.maximumCachedHouseNumbers
+            ),
+            arrows: Array(detail.arrows.prefix(StreetDetailLimits.maximumArrows))
         )
     }
 
-    private static func arrowPoints(
+    nonisolated static func arrowPoints(
         for coordinates: [Coordinate],
         id: String,
         limit: Int
@@ -377,7 +562,7 @@ final class StreetDetailService: ObservableObject {
         guard limit > 0 else { return [] }
 
         var arrows: [StreetArrow] = []
-        var nextAt = arrowSpacing * 0.5
+        var nextAt = StreetDetailLimits.arrowSpacing * 0.5
         var travelled = 0.0
 
         for index in 1..<coordinates.count {
@@ -403,7 +588,7 @@ final class StreetDetailService: ObservableObject {
                 )
 
                 if arrows.count >= limit { return arrows }
-                nextAt += arrowSpacing
+                nextAt += StreetDetailLimits.arrowSpacing
             }
 
             travelled += segment
@@ -412,7 +597,7 @@ final class StreetDetailService: ObservableObject {
         return arrows
     }
 
-    private static func bearing(from start: Coordinate, to end: Coordinate) -> Double {
+    nonisolated static func bearing(from start: Coordinate, to end: Coordinate) -> Double {
         let lat1 = start.latitude * .pi / 180
         let lat2 = end.latitude * .pi / 180
         let deltaLon = (end.longitude - start.longitude) * .pi / 180
@@ -451,9 +636,9 @@ final class StreetDetailService: ObservableObject {
         let now = Date()
         cache = cache.filter { $0.value.expiresAt > now }
 
-        guard cache.count > Self.maximumCacheEntries else { return }
+        guard cache.count > StreetDetailLimits.maximumCacheEntries else { return }
 
-        let overflow = cache.count - Self.maximumCacheEntries
+        let overflow = cache.count - StreetDetailLimits.maximumCacheEntries
         let oldest = cache.sorted { $0.value.storedAt < $1.value.storedAt }
 
         for (key, _) in oldest.prefix(overflow) {
