@@ -11,9 +11,10 @@ and Dynamic Island.
 ## What works
 
 - **Live map first** — real, interactive MapKit map with the current position,
-  recorded route polyline, start flag, district borders, and clickable order
-  pins. Zoom in/out, recenter, and lock the map to north. Zooming in also shows
-  house numbers and one-way arrows.
+  recorded route polyline, start flag, district borders with district-name
+  labels at mid zoom, and clickable order pins. Zoom in/out, recenter, and lock
+  the map to north. Zooming in also shows house numbers (supplemented by
+  OpenStreetMap/Overpass data where Apple lacks them) and one-way arrows.
 - **Shift tracking** — start/stop a shift, live **HH:MM:SS** timer, distance,
   drop count and earnings. GPS keeps recording in the background while a shift
   is active.
@@ -56,7 +57,9 @@ and Dynamic Island.
   Last-write-wins, soft delete, and a local-first UI.
 - **Settings** — haptics, location permission status, background-tracking info,
   account/sync controls, data reset, diagnostics (shown while Developer Mode is
-  active) and the tester-account-gated **Developer Mode**.
+  active), a **Térkép információ** card in Névjegy (Apple Maps + OpenStreetMap
+  attribution with a link to openstreetmap.org) and the tester-account-gated
+  **Developer Mode**.
 - **Live Activity** — Lock Screen card and Dynamic Island with pickup/drop-off
   buttons while a shift runs. The collapsed Dynamic Island keeps the distance
   and the pickup / drop-off counters next to the clock. Its UI lives in the
@@ -193,12 +196,12 @@ DeliveryStat/
 │   │   ├── SharedStore.swift       # Metadata + route files, fallbacks
 │   │   ├── ShiftEngine.swift       # Shared state transitions
 │   │   ├── ShiftActivity.swift     # Live Activity attributes + actions
-│   │   └── BudapestDistricts.swift # Bundled OSM district geometries
+│   │   └── BudapestDistricts.swift # Bundled OSM district geometries + label metadata
 │   ├── Views/
 │   │   ├── MapView.swift           # Live map, controls, clickable pins, DevMode
 │   │   ├── HistoryView.swift       # Month groups, filters, detail, editors
 │   │   ├── StatisticsView.swift    # Period metrics, chart, best days
-│   │   ├── SettingsView.swift      # Haptics, permissions, account, data, DevMode
+│   │   ├── SettingsView.swift      # Haptics, permissions, account, data, DevMode, map info
 │   │   ├── Auth/
 │   │   │   ├── LaunchGateView.swift
 │   │   │   ├── AuthView.swift
@@ -219,6 +222,7 @@ DeliveryStat/
 │   ├── PayoutTests.swift
 │   ├── ShiftEngineTests.swift
 │   ├── SharedStoreTests.swift
+│   ├── StreetDetailTests.swift      # District labels + street-detail merge
 │   └── SyncJournalTests.swift
 ├── Config/
 │   ├── Base.xcconfig
@@ -234,12 +238,16 @@ DeliveryStat/
 │   ├── BACKEND_SETUP.md            # Supabase / Google / Apple / hCaptcha setup
 │   ├── IOS_BUILD_SHIP.md
 │   └── SUPABASE_SYNC_DEPLOY.md
+├── .out-of-scope/                  # Rejected feature decisions (map-provider-switch.md)
 ├── .github/workflows/ios-ci.yml    # build + test, unsigned .ipa for sideload
 └── scripts/                        # CI rotation, archive, icon, GitHub helpers
 ```
 
 Active bugs, ideas, and specs are tracked as
 [GitHub issues](https://github.com/viktoreory/delivery-stat-ios-build/issues).
+Rejected enhancements are recorded in `.out-of-scope/` (for example
+`map-provider-switch.md`: Apple Maps stays the only base map provider, OSM is
+used only as a supplemental data source).
 
 ## Data and statistics
 
