@@ -9,6 +9,7 @@ struct SettingsView: View {
     @EnvironmentObject private var accountStore: AccountStore
     @EnvironmentObject private var syncCoordinator: SyncCoordinator
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let repositoryURL = URL(string: "https://github.com/viktoreory/delivery-stat-ios-build")
     private let openStreetMapURL = URL(string: "https://www.openstreetmap.org")
@@ -17,6 +18,7 @@ struct SettingsView: View {
     @State private var showResetConfirmation = false
     @State private var showAuth = false
     @State private var showDeleteAccountConfirmation = false
+    @State private var showMapInfo = false
     @State private var accountMessage: String?
     @State private var accountError: String?
 
@@ -35,6 +37,18 @@ struct SettingsView: View {
     }
 
     var body: some View {
+        ZStack {
+            settingsContent
+
+            if showMapInfo {
+                mapInfoOverlay
+                    .transition(.opacity)
+                    .zIndex(100)
+            }
+        }
+    }
+
+    private var settingsContent: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 20) {
                 PageHeader(
@@ -778,12 +792,11 @@ struct SettingsView: View {
                 .padding(.leading, 47)
 
             Button {
-                if let openStreetMapURL { openURL(openStreetMapURL) }
+                presentMapInfo()
             } label: {
                 SettingsRow(
                     icon: "map.fill",
-                    title: "Térkép adatok",
-                    detail: "© OpenStreetMap közreműködők",
+                    title: "Térkép információ",
                     tint: AppTheme.green
                 )
             }
@@ -804,6 +817,122 @@ struct SettingsView: View {
             }
             .buttonStyle(.plain)
         }
+    }
+
+    // MARK: Map info
+
+    @ViewBuilder
+    private var mapInfoOverlay: some View {
+        ZStack {
+            // Tasteful dim + blur, not a solid black curtain.
+            Color.black.opacity(0.26)
+                .background(.ultraThinMaterial)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    dismissMapInfo()
+                }
+                .accessibilityHidden(true)
+
+            mapInfoCard
+                .padding(.horizontal, 24)
+                .transition(.scale(scale: 0.96).combined(with: .opacity))
+        }
+    }
+
+    private var mapInfoCard: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                Image(systemName: "map.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(AppTheme.green)
+                    .frame(width: 38, height: 38)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(AppTheme.green.opacity(0.12))
+                    )
+                    .accessibilityHidden(true)
+
+                Text("Térkép információ")
+                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .foregroundStyle(AppTheme.textPrimary)
+
+                Spacer(minLength: 0)
+            }
+
+            Text("A DeliveryStat térképe az Apple Maps szolgáltatására épül. Az utcaszintű kiegészítések – például a házszámok, az egyirányú utcák jelölése és a kerületek határai – az OpenStreetMap közösségi adataiból származnak.")
+                .font(.system(size: 13, weight: .medium, design: .rounded))
+                .foregroundStyle(AppTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            VStack(spacing: 10) {
+                Button {
+                    openStreetMapFromInfoCard()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.up.right.square")
+                        Text("OpenStreetMap")
+                    }
+                }
+                .buttonStyle(GlassWideButtonStyle(tint: AppTheme.green))
+                .accessibilityLabel("OpenStreetMap megnyitása")
+
+                Button {
+                    dismissMapInfo()
+                } label: {
+                    Text("Bezárás")
+                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .foregroundStyle(AppTheme.textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .fill(AppTheme.surface.opacity(0.55))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .stroke(AppTheme.border.opacity(0.65), lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.top, 2)
+        }
+        .padding(22)
+        .frame(maxWidth: 340)
+        .glassSurface(cornerRadius: 24, tint: AppTheme.green)
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(AppTheme.green.opacity(0.18), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.30), radius: 26, y: 12)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+    }
+
+    private func presentMapInfo() {
+        if reduceMotion {
+            showMapInfo = true
+        } else {
+            withAnimation(.easeOut(duration: 0.2)) {
+                showMapInfo = true
+            }
+        }
+    }
+
+    private func dismissMapInfo() {
+        if reduceMotion {
+            showMapInfo = false
+        } else {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                showMapInfo = false
+            }
+        }
+    }
+
+    private func openStreetMapFromInfoCard() {
+        dismissMapInfo()
+        if let openStreetMapURL { openURL(openStreetMapURL) }
     }
 
 }
