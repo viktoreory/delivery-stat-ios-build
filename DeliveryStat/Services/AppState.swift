@@ -578,6 +578,34 @@ final class AppState: NSObject, ObservableObject {
         return true
     }
 
+    /// Adds a pickup or drop-off to a closed shift after the fact (#45). On
+    /// success the change is persisted and queued for sync; on rejection the
+    /// state is left untouched.
+    func addEventToClosedShift(
+        shiftID: UUID,
+        kind: OrderKind,
+        coordinate: Coordinate,
+        timestamp: Date,
+        restaurant: String? = nil
+    ) -> Result<OrderEvent, ShiftEngine.EventAdditionRejection> {
+        let result = ShiftEngine.addEventToClosedShift(
+            shiftID: shiftID,
+            kind: kind,
+            coordinate: coordinate,
+            timestamp: timestamp,
+            restaurant: restaurant,
+            state: &state
+        )
+
+        guard case .success = result else { return result }
+
+        persist(force: true)
+        syncShiftChanged?(shiftID)
+        haptic(.medium)
+        showToast(kind == .pickup ? "Felvétel hozzáadva" : "Leadás hozzáadva")
+        return result
+    }
+
     /// Edits the start and/or end of a shift. Returns false when the new
     /// interval is invalid, would leave recorded events outside of it, or
     /// nothing changed.

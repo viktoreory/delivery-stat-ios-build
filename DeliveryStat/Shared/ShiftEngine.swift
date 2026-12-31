@@ -238,6 +238,13 @@ enum ShiftEngine {
         case breaksOrderInvariant
     }
 
+    enum EventAdditionRejection: Error, Equatable {
+        case shiftNotFound
+        case noOpenPickup
+        case invalidTimestamp
+        case invalidCoordinate
+    }
+
     /// Adds a pickup or drop-off. A drop-off is rejected when there is no
     /// undelivered pickup: `pickupCount >= dropCount >= 0` holds for every
     /// recorded shift (app, Live Activity and DevMode alike).
@@ -282,6 +289,63 @@ enum ShiftEngine {
         case .failure:
             return nil
         }
+    }
+
+    /// Adds a pickup or drop-off to a closed shift after the fact (#45). The
+    /// timestamp must stay within the closed shift interval, the coordinate
+    /// must be valid and a drop-off still needs an undelivered pickup
+    /// (`pickupCount >= eventDropCount`). The event is inserted in chronological
+    /// order and only the shift's events/updatedAt/changeToken change: the
+    /// recorded route points, route file and distance stay untouched.
+    static func addEventToClosedShift(
+        shiftID: UUID,
+        kind: OrderKind,
+        coordinate: Coordinate,
+        timestamp: Date,
+        restaurant: String? = nil,
+        state: inout SharedState,
+        date: Date = Date()
+    ) -> Result<OrderEvent, EventAdditionRejection> {
+        guard let index = state.shifts.firstIndex(where: { $0.id == shiftID }) else {
+            return .failure(.shiftNotFound)
+        }
+
+        guard coordinate.latitude.isFinite,
+              coordinate.longitude.isFinite,
+              abs(coordinate.latitude) <= 90,
+              abs(coordinate.longitude) <= 180 else {
+            return .failure(.invalidCoordinate)
+        }
+
+        let shift = state.shifts[index]
+        guard let endDate = shift.endDate,
+              timestamp >= shift.startDate,
+              timestamp <= endDate else {
+            return .failure(.invalidTimestamp)
+        }
+
+        if kind == .dropoff, !shift.canDropoff {
+            return .failure(.noOpenPickup)
+        }
+
+        let event = OrderEvent(
+            kind: kind,
+            coordinate: coordinate,
+            timestamp: timestamp,
+            restaurantName: normalizedRestaurant(restaurant)
+        )
+
+        var events = shift.events
+        events.append(event)
+        events.sort { $0.timestamp < $1.timestamp }
+        guard preservesOrderInvariant(events) else {
+            return .failure(.noOpenPickup)
+        }
+
+        state.shifts[index].events = events
+        state.shifts[index].updatedAt = date
+        state.changeToken += 1
+        return .success(event)
     }
 
     /// Stores the amount the user actually earned during a shift.

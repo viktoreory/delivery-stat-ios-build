@@ -304,6 +304,66 @@ final class SharedStoreTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testAddEventToClosedShiftPersistsNotifiesSyncAndLeavesRouteUntouched() async throws {
+        try await withDevModeAppState { appState in
+            appState.startShift()
+            appState.devMove(.north, stepMeters: 20)
+            appState.stopShift()
+            await appState.flushPendingPersistence()
+
+            let shiftBefore = try XCTUnwrap(appState.state.shifts.first)
+            let shiftID = shiftBefore.id
+            let routeURL = try XCTUnwrap(SharedStore.routeFileURL(for: shiftID))
+            let routeBefore = try Data(contentsOf: routeURL)
+            let routePointCount = SharedStore.loadRoute(for: shiftID).count
+            XCTAssertGreaterThan(routePointCount, 0)
+
+            var synced: [UUID] = []
+            appState.syncShiftChanged = { synced.append($0) }
+
+            let shiftEnd = shiftBefore.endDate ?? shiftBefore.startDate
+            let timestamp = shiftBefore.startDate.addingTimeInterval(
+                max(0, shiftEnd.timeIntervalSince(shiftBefore.startDate)) / 2
+            )
+            let result = appState.addEventToClosedShift(
+                shiftID: shiftID,
+                kind: .pickup,
+                coordinate: Coordinate(latitude: 47.52, longitude: 19.08),
+                timestamp: timestamp,
+                restaurant: "  Bamba  "
+            )
+
+            guard case .success(let event) = result else {
+                return XCTFail("adding a pickup to the closed shift must succeed")
+            }
+            await appState.flushPendingPersistence()
+
+            let shiftAfter = try XCTUnwrap(appState.state.shifts.first { $0.id == shiftID })
+            XCTAssertEqual(shiftAfter.events.map(\.id), [event.id])
+            XCTAssertEqual(shiftAfter.events.first?.restaurantName, "Bamba")
+            XCTAssertGreaterThan(
+                try XCTUnwrap(shiftAfter.updatedAt),
+                try XCTUnwrap(shiftBefore.updatedAt)
+            )
+            XCTAssertEqual(synced, [shiftID])
+            XCTAssertEqual(shiftAfter.distanceMeters, shiftBefore.distanceMeters)
+            XCTAssertTrue(shiftAfter.points.isEmpty)
+            XCTAssertEqual(
+                try Data(contentsOf: routeURL),
+                routeBefore,
+                "the route file must stay untouched"
+            )
+
+            let stored = SharedStore.load()
+            XCTAssertEqual(
+                stored.shifts.first { $0.id == shiftID }?.events.map(\.id),
+                [event.id]
+            )
+            XCTAssertEqual(SharedStore.loadRoute(for: shiftID).count, routePointCount)
+        }
+    }
+
     // MARK: Background persistence (#37)
 
     @MainActor

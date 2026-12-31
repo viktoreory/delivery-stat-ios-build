@@ -996,6 +996,215 @@ final class ShiftEngineTests: XCTestCase {
         )
     }
 
+    // MARK: Event addition to a closed shift (#45)
+
+    func testAddEventToClosedShiftInsertsChronologicallyAndLeavesRouteUntouched() {
+        var state = SharedState()
+        let now = Date()
+        let start = now.addingTimeInterval(-7200)
+        let coordinate = Coordinate(latitude: 47.5, longitude: 19.04)
+        ShiftEngine.startShift(state: &state, at: coordinate, date: start)
+
+        let firstPickup = ShiftEngine.addEvent(
+            state: &state,
+            kind: .pickup,
+            at: coordinate,
+            date: start.addingTimeInterval(600)
+        )
+        let dropoff = ShiftEngine.addEvent(
+            state: &state,
+            kind: .dropoff,
+            at: coordinate,
+            date: start.addingTimeInterval(1200)
+        )
+        let closed = ShiftEngine.stopShift(state: &state, at: now.addingTimeInterval(-3600))
+        let shiftID = closed?.id ?? UUID()
+
+        // Give the closed shift a recorded route and distinct metadata to prove
+        // the retroactive event leaves them untouched.
+        state.shifts[0].distanceMeters = 4321.5
+        let routeBefore = state.shifts[0].points
+        let payoutBefore = state.shifts[0].payout
+        let endBefore = state.shifts[0].endDate
+        let tokenBefore = state.changeToken
+        let addedAt = now.addingTimeInterval(-120)
+        let addedCoordinate = Coordinate(latitude: 47.51, longitude: 19.06)
+        let addedTimestamp = start.addingTimeInterval(300)
+
+        let result = ShiftEngine.addEventToClosedShift(
+            shiftID: shiftID,
+            kind: .pickup,
+            coordinate: addedCoordinate,
+            timestamp: addedTimestamp,
+            restaurant: "  Bamba Marha  ",
+            state: &state,
+            date: addedAt
+        )
+
+        guard case .success(let event) = result else {
+            return XCTFail("adding a pickup to a closed shift must succeed")
+        }
+
+        let updated = state.shifts.first { $0.id == shiftID }
+        XCTAssertEqual(
+            updated?.events.map(\.id),
+            [event.id, firstPickup?.id, dropoff?.id].compactMap { $0 }
+        )
+        XCTAssertEqual(updated?.events.first?.timestamp, addedTimestamp)
+        XCTAssertEqual(updated?.events.first?.coordinate, addedCoordinate)
+        XCTAssertEqual(updated?.events.first?.restaurantName, "Bamba Marha")
+        XCTAssertEqual(updated?.events.first?.kind, .pickup)
+        XCTAssertEqual(updated?.updatedAt, addedAt)
+        XCTAssertEqual(state.changeToken, tokenBefore + 1)
+        XCTAssertEqual(updated?.points, routeBefore)
+        XCTAssertEqual(updated?.distanceMeters, 4321.5)
+        XCTAssertEqual(updated?.payout, payoutBefore)
+        XCTAssertEqual(updated?.endDate, endBefore)
+    }
+
+    func testAddEventToClosedShiftRejectsDropoffWithoutOpenPickup() {
+        var state = SharedState()
+        let now = Date()
+        let start = now.addingTimeInterval(-7200)
+        let coordinate = Coordinate(latitude: 47.5, longitude: 19.04)
+        ShiftEngine.startShift(state: &state, at: coordinate, date: start)
+        _ = ShiftEngine.addEvent(
+            state: &state,
+            kind: .pickup,
+            at: coordinate,
+            date: start.addingTimeInterval(600)
+        )
+        _ = ShiftEngine.addEvent(
+            state: &state,
+            kind: .dropoff,
+            at: coordinate,
+            date: start.addingTimeInterval(1200)
+        )
+        let closed = ShiftEngine.stopShift(state: &state, at: now.addingTimeInterval(-3600))
+        let shiftID = closed?.id ?? UUID()
+        let tokenBefore = state.changeToken
+        let updatedBefore = state.shifts.first { $0.id == shiftID }?.updatedAt
+        let eventsBefore = state.shifts.first { $0.id == shiftID }?.events
+
+        let result = ShiftEngine.addEventToClosedShift(
+            shiftID: shiftID,
+            kind: .dropoff,
+            coordinate: coordinate,
+            timestamp: start.addingTimeInterval(1800),
+            state: &state
+        )
+
+        guard case .failure(let rejection) = result else {
+            return XCTFail("adding a drop-off without an open pickup must be rejected")
+        }
+        XCTAssertEqual(rejection, .noOpenPickup)
+        XCTAssertEqual(state.shifts.first { $0.id == shiftID }?.events, eventsBefore)
+        XCTAssertEqual(state.shifts.first { $0.id == shiftID }?.updatedAt, updatedBefore)
+        XCTAssertEqual(state.changeToken, tokenBefore)
+    }
+
+    func testAddEventToClosedShiftRejectsInvalidInputWithoutChangingState() {
+        var state = SharedState()
+        let now = Date()
+        let start = now.addingTimeInterval(-7200)
+        let end = now.addingTimeInterval(-3600)
+        let coordinate = Coordinate(latitude: 47.5, longitude: 19.04)
+        ShiftEngine.startShift(state: &state, at: coordinate, date: start)
+        let closed = ShiftEngine.stopShift(state: &state, at: end)
+        let shiftID = closed?.id ?? UUID()
+        let tokenBefore = state.changeToken
+        let updatedBefore = state.shifts.first { $0.id == shiftID }?.updatedAt
+
+        guard case .failure(.invalidTimestamp) = ShiftEngine.addEventToClosedShift(
+            shiftID: shiftID,
+            kind: .pickup,
+            coordinate: coordinate,
+            timestamp: start.addingTimeInterval(-1),
+            state: &state
+        ) else {
+            return XCTFail("a timestamp before the shift must be rejected")
+        }
+
+        guard case .failure(.invalidTimestamp) = ShiftEngine.addEventToClosedShift(
+            shiftID: shiftID,
+            kind: .pickup,
+            coordinate: coordinate,
+            timestamp: end.addingTimeInterval(1),
+            state: &state
+        ) else {
+            return XCTFail("a timestamp after the closed shift must be rejected")
+        }
+
+        guard case .failure(.invalidCoordinate) = ShiftEngine.addEventToClosedShift(
+            shiftID: shiftID,
+            kind: .pickup,
+            coordinate: Coordinate(latitude: 91, longitude: 19.04),
+            timestamp: start.addingTimeInterval(60),
+            state: &state
+        ) else {
+            return XCTFail("an out-of-range coordinate must be rejected")
+        }
+
+        guard case .failure(.shiftNotFound) = ShiftEngine.addEventToClosedShift(
+            shiftID: UUID(),
+            kind: .pickup,
+            coordinate: coordinate,
+            timestamp: start.addingTimeInterval(60),
+            state: &state
+        ) else {
+            return XCTFail("an unknown shift must report shiftNotFound")
+        }
+
+        XCTAssertEqual(state.shifts.first { $0.id == shiftID }?.events.count, 0)
+        XCTAssertEqual(state.shifts.first { $0.id == shiftID }?.updatedAt, updatedBefore)
+        XCTAssertEqual(state.changeToken, tokenBefore)
+    }
+
+    func testAddEventToClosedShiftWorksOnManualShiftAndKeepsManualDrops() {
+        var state = SharedState()
+        let now = Date()
+        let start = now.addingTimeInterval(-7200)
+        let end = now.addingTimeInterval(-3600)
+        let coordinate = Coordinate(latitude: 47.5, longitude: 19.04)
+        let manual = ShiftEngine.addManualShift(
+            start: start,
+            end: end,
+            payout: 12_000,
+            distanceMeters: 42_000,
+            manualDropCount: 12,
+            state: &state,
+            date: now
+        )
+        let shiftID = manual?.id ?? UUID()
+
+        guard case .success(let pickup) = ShiftEngine.addEventToClosedShift(
+            shiftID: shiftID,
+            kind: .pickup,
+            coordinate: coordinate,
+            timestamp: start.addingTimeInterval(60),
+            state: &state
+        ) else {
+            return XCTFail("adding a pickup to a manual shift must succeed")
+        }
+
+        guard case .success(let dropoff) = ShiftEngine.addEventToClosedShift(
+            shiftID: shiftID,
+            kind: .dropoff,
+            coordinate: coordinate,
+            timestamp: start.addingTimeInterval(120),
+            state: &state
+        ) else {
+            return XCTFail("adding a drop-off after a pickup must succeed")
+        }
+
+        let updated = state.shifts.first { $0.id == shiftID }
+        XCTAssertEqual(updated?.events.map(\.id), [pickup.id, dropoff.id])
+        XCTAssertEqual(updated?.manualDropCount, 12)
+        XCTAssertEqual(updated?.dropCount, 13)
+        XCTAssertEqual(updated?.distanceMeters, 42_000)
+        XCTAssertTrue(updated?.points.isEmpty ?? false)
+    }
+
     // MARK: Event deletion
 
     func testDeleteEventRemovesOnlyTheSelectedEventFromActiveShift() {
