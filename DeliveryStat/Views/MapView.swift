@@ -247,6 +247,15 @@ struct MapView: View {
                 )
                 .stroke(AppTheme.green.opacity(0.36), lineWidth: 1.1)
         }
+
+        if DistrictLabelVisibility.isVisible(at: mapZoom) {
+            ForEach(BudapestDistrictBoundaries.labels) { label in
+                Annotation("", coordinate: label.coordinate.clLocation) {
+                    DistrictMapLabel(name: label.name)
+                }
+                .annotationTitles(.hidden)
+            }
+        }
     }
 
     // MARK: Street-level detail
@@ -290,7 +299,7 @@ struct MapView: View {
 
     @MainActor
     private func applyCamera(_ region: MKCoordinateRegion) {
-        let zoom = Self.zoomLevel(
+        let zoom = MapZoom.level(
             spanLongitude: region.span.longitudeDelta,
             viewWidth: mapWidth
         )
@@ -308,13 +317,6 @@ struct MapView: View {
             spanLongitude: region.span.longitudeDelta,
             zoom: zoom
         )
-    }
-
-    private static func zoomLevel(spanLongitude: Double, viewWidth: CGFloat) -> Double {
-        guard spanLongitude > 0, viewWidth > 0 else { return 0 }
-
-        let worldPoints = Double(viewWidth) * 360.0 / spanLongitude
-        return min(max(log2(worldPoints / 256.0), 0), 22)
     }
 
     private var mapControls: some View {
@@ -1596,6 +1598,8 @@ struct ShiftRouteMap: View {
     @StateObject private var routeSnapper = RouteSnapper()
     @State private var position: MapCameraPosition = .automatic
     @State private var callout: MapCallout?
+    @State private var mapZoom: Double = 14.4
+    @State private var mapWidth: CGFloat = 390
 
     /// Cheap change key for the route array: comparing thousands of
     /// `TrackPoint` values on every map update is expensive. Route updates
@@ -1629,6 +1633,15 @@ struct ShiftRouteMap: View {
                         : AppTheme.amber.opacity(0.024)
                 )
                 .stroke(AppTheme.green.opacity(0.36), lineWidth: 1.1)
+        }
+
+        if DistrictLabelVisibility.isVisible(at: mapZoom) {
+            ForEach(BudapestDistrictBoundaries.labels) { label in
+                Annotation("", coordinate: label.coordinate.clLocation) {
+                    DistrictMapLabel(name: label.name)
+                }
+                .annotationTitles(.hidden)
+            }
         }
     }
 
@@ -1689,6 +1702,26 @@ struct ShiftRouteMap: View {
                 showsTraffic: false
             )
         )
+        .onMapCameraChange(frequency: .onEnd) { context in
+            updateZoom(context.region)
+        }
+        .background(
+            GeometryReader { geometry in
+                Color.clear
+                    .onAppear {
+                        mapWidth = geometry.size.width
+                        if let region = position.region {
+                            updateZoom(region)
+                        }
+                    }
+                    .onChange(of: geometry.size.width) { _, width in
+                        mapWidth = width
+                        if let region = position.region {
+                            updateZoom(region)
+                        }
+                    }
+            }
+        )
         .overlay(alignment: .top) {
             if let callout {
                 MapCalloutCard(callout: callout) {
@@ -1700,7 +1733,9 @@ struct ShiftRouteMap: View {
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: callout?.id)
         .onAppear {
-            position = .region(Self.region(points: points, events: events))
+            let region = Self.region(points: points, events: events)
+            position = .region(region)
+            updateZoom(region)
             routeSnapper.simplifiesSegments = true
             routeSnapper.update(points: points)
         }
@@ -1731,6 +1766,17 @@ struct ShiftRouteMap: View {
                     )
                 )
             }
+        }
+    }
+
+    private func updateZoom(_ region: MKCoordinateRegion) {
+        let zoom = MapZoom.level(
+            spanLongitude: region.span.longitudeDelta,
+            viewWidth: mapWidth
+        )
+
+        if abs(zoom - mapZoom) > 0.01 {
+            mapZoom = zoom
         }
     }
 
@@ -1766,6 +1812,30 @@ struct ShiftRouteMap: View {
         )
 
         return MKCoordinateRegion(center: center, span: span)
+    }
+}
+
+// MARK: - Shared map helpers
+
+enum MapZoom {
+    static func level(spanLongitude: Double, viewWidth: CGFloat) -> Double {
+        guard spanLongitude > 0, viewWidth > 0 else { return 0 }
+
+        let worldPoints = Double(viewWidth) * 360.0 / spanLongitude
+        return min(max(log2(worldPoints / 256.0), 0), 22)
+    }
+}
+
+/// Subtle, non-interactive district name rendered over the district polygons.
+private struct DistrictMapLabel: View {
+    let name: String
+
+    var body: some View {
+        Text(name)
+            .font(.system(size: 11, weight: .semibold, design: .rounded))
+            .foregroundStyle(Color.white.opacity(0.62))
+            .shadow(color: .black.opacity(0.85), radius: 2, y: 0.5)
+            .allowsHitTesting(false)
     }
 }
 

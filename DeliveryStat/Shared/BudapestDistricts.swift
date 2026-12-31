@@ -16,17 +16,38 @@ struct DistrictRing: Identifiable {
     let coordinates: [Coordinate]
 }
 
-enum BudapestDistrictBoundaries {
-    static let rings: [DistrictRing] = load()
+/// A static, non-interactive district label placed at the district's GeoJSON center.
+struct DistrictLabel: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let coordinate: Coordinate
+}
 
-    private static func load() -> [DistrictRing] {
+/// Zoom range in which district-name labels are rendered on the maps.
+enum DistrictLabelVisibility {
+    static let minimumZoom = 12.0
+    static let maximumZoomExclusive = 16.0
+
+    static func isVisible(at zoom: Double) -> Bool {
+        zoom >= minimumZoom && zoom < maximumZoomExclusive
+    }
+}
+
+enum BudapestDistrictBoundaries {
+    static let rings: [DistrictRing] = data.rings
+    static let labels: [DistrictLabel] = data.labels
+
+    private static let data: (rings: [DistrictRing], labels: [DistrictLabel]) = load()
+
+    private static func load() -> (rings: [DistrictRing], labels: [DistrictLabel]) {
         guard let data = BudapestDistricts.geoJSON.data(using: .utf8),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let features = root["features"] as? [[String: Any]] else {
-            return []
+            return ([], [])
         }
 
-        var result: [DistrictRing] = []
+        var rings: [DistrictRing] = []
+        var labels: [DistrictLabel] = []
 
         for (index, feature) in features.enumerated() {
             guard let properties = feature["properties"] as? [String: Any],
@@ -46,6 +67,8 @@ enum BudapestDistrictBoundaries {
                 polygons = multi.compactMap { $0.first }
             }
 
+            var allPoints: [Coordinate] = []
+
             for (ringIndex, ring) in polygons.enumerated() {
                 let points = ring.compactMap { pair -> Coordinate? in
                     guard pair.count >= 2 else { return nil }
@@ -53,8 +76,9 @@ enum BudapestDistrictBoundaries {
                 }
 
                 guard points.count >= 3 else { continue }
+                allPoints.append(contentsOf: points)
 
-                result.append(
+                rings.append(
                     DistrictRing(
                         id: "\(district)-\(ringIndex)",
                         district: name,
@@ -63,8 +87,32 @@ enum BudapestDistrictBoundaries {
                     )
                 )
             }
+
+            if let center = Self.center(from: properties["center"]) ?? Self.centroid(of: allPoints) {
+                labels.append(
+                    DistrictLabel(
+                        id: district,
+                        name: name,
+                        coordinate: center
+                    )
+                )
+            }
         }
 
-        return result
+        return (rings, labels)
+    }
+
+    private static func center(from value: Any?) -> Coordinate? {
+        guard let pair = value as? [Double], pair.count >= 2 else { return nil }
+        return Coordinate(latitude: pair[1], longitude: pair[0])
+    }
+
+    private static func centroid(of points: [Coordinate]) -> Coordinate? {
+        guard !points.isEmpty else { return nil }
+        let count = Double(points.count)
+        return Coordinate(
+            latitude: points.reduce(0) { $0 + $1.latitude } / count,
+            longitude: points.reduce(0) { $0 + $1.longitude } / count
+        )
     }
 }

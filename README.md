@@ -12,7 +12,8 @@ and Dynamic Island.
 
 - **Live map first** — real, interactive MapKit map with the current position,
   recorded route polyline, start flag, district borders, and clickable order
-  pins. Zoom in/out, recenter, and lock the map to north.
+  pins. Zoom in/out, recenter, and lock the map to north. Zooming in also shows
+  house numbers and one-way arrows.
 - **Shift tracking** — start/stop a shift, live **HH:MM:SS** timer, distance,
   drop count and earnings. GPS keeps recording in the background while a shift
   is active.
@@ -23,34 +24,48 @@ and Dynamic Island.
   the creation time in Hungary local time (`Europe/Budapest`, including
   seconds). Place names are filled from reverse geocoding when available and
   can be edited for every event from the shift history; the field label and icon
-  follow the event type (`Étterem neve` / `Átadás helye`).
+  follow the event type (`Étterem neve` / `Átadás helye`). The event editor can
+  also change an event's timestamp and position, or delete it when the order
+  sequence stays valid.
+- **Undo last event** — while a shift is active, the map can undo the most
+  recent pick-up or drop-off if the order invariant stays valid.
 - **Only drop-offs count** — pickups are visible on the map and in the shift
-  detail, but the counter and earnings only use drop-offs. Every drop-off needs
-  a previously recorded pickup: `pickups >= drop-offs >= 0` is enforced in the
-  shared engine, the map and the Live Activity alike.
+  detail, but the drop counter and statistics count drop-offs only (recorded
+  drop-off events plus the manual drop count of a manually added missed shift).
+  For recorded order events `pickups >= drop-offs >= 0` is enforced in the
+  shared engine, the map and the Live Activity alike; pickups never increase
+  the drop count or earnings.
 - **History** — shifts grouped by month, `Mind` / `Aktív` / `Lezárt` filters,
-  detail screen with an interactive route map, metrics, order list and delete.
-  Every shift has an empty **payout** cell: enter the amount you actually earned
-  for that shift (or leave it empty), and the daily/monthly sums follow.
+  and a **Kimaradt műszak** action to add a missed closed shift by hand
+  (start/end, payout, distance and drop count; no route or pins). The detail
+  screen has an interactive route map, metrics, order list, payout field, event
+  editing/deletion and shift start/end editing; whole shifts can also be
+  deleted. Every shift has a payout field: enter the amount you actually earned
+  for that shift (or leave it empty), and the monthly history header and the
+  Statistics periods follow.
 - **Statistics** — `Hét` / `Hónap` / `Összes` periods with distance, drops,
-  earnings, earnings per hour, a 7-day drop chart and the best days. Earnings are
-  the sum of the amounts entered per shift.
-- **Optional cloud account** — email / Apple / Google sign-in, first-launch auth
-  gate, a faint green/red sync status bubble, and a “Felhasználó 💼” section in
-  Settings. The app stays fully usable without an account.
-- **Optional cloud sync** — closed shifts (including events and route) are
-  uploaded after sign-in; a new device can restore them. Last-write-wins,
-  soft delete, and a local-first UI.
+  earnings, earnings per hour, average per drop, a 7-day drop chart and the
+  best days. Earnings are the sum of the amounts entered per shift.
+- **Optional cloud account** — email / Google sign-in (the Sign in with Apple
+  button is present but currently disabled and explains that it is
+  unavailable), a skippable first-launch auth gate, a status bubble (green when
+  signed in, amber in local mode), and a “Felhasználó 💼” section in Settings.
+  The app stays fully usable without an account.
+- **Optional cloud sync** — closed shifts (including events, route, payout and
+  manual drop count) are uploaded after sign-in; a new device can restore them.
+  Last-write-wins, soft delete, and a local-first UI.
 - **Settings** — haptics, location permission status, background-tracking info,
-  account/sync controls, data reset, diagnostics and the password-protected
-  **Developer Mode**.
+  account/sync controls, data reset, diagnostics (shown while Developer Mode is
+  active) and the tester-account-gated **Developer Mode**.
 - **Live Activity** — Lock Screen card and Dynamic Island with pickup/drop-off
   buttons while a shift runs. The collapsed Dynamic Island keeps the distance
   and the pickup / drop-off counters next to the clock. Its UI lives in the
   embedded `DeliveryStatLiveActivity` extension.
-- **Shared state** — the app stores state in the App Group container, with a
-  `UserDefaults` mirror as a fallback. The Live Activity receives its content
-  through `Activity.update(...)`.
+- **Shared state** — shift metadata is stored in the App Group container as JSON
+  (`deliveryStat-state.json`), with each shift's route in its own
+  `deliveryStat-routes/<shift-id>.json`. A `UserDefaults` mirror is used as a
+  fallback when the shared container is unavailable. The Live Activity receives
+  its content through `Activity.update(...)`.
 - **Design** — dark grey / green / amber palette, amber pickups, lime drop-offs,
   custom Liquid-Glass-style surfaces built with public iOS 17 APIs. Every pin,
   map control and action button uses the same translucent, tinted glass
@@ -89,7 +104,9 @@ options.
 
 Before the first run, complete the backend setup in
 [`docs/BACKEND_SETUP.md`](docs/BACKEND_SETUP.md): Supabase / Google Cloud /
-Apple / hCaptcha configuration and `Config/Secrets.xcconfig`.
+Apple / hCaptcha configuration and `Config/Secrets.xcconfig`. The Sign in with
+Apple button stays disabled in the app until its capability and Supabase Apple
+provider are configured.
 
 1. Open `DeliveryStat.xcodeproj` in Xcode 16.3 or newer.
 2. Select the **DeliveryStat** target → **Signing & Capabilities**:
@@ -111,7 +128,7 @@ and the Live Activity are meant for a physical iPhone.
   recording in the background while the shift is active.
 - If location is denied, the map still opens, but the route and distance cannot
   be recorded. The settings screen links to the system settings.
-- `UIBackgroundModes = location` is already configured in the project. The app
+- `UIBackgroundModes` contains `location` in `DeliveryStat/Info.plist`. The app
   checks for it before enabling background updates, so a misconfigured
   `Info.plist` cannot crash the app.
 
@@ -126,14 +143,27 @@ extension; the app pushes the current shift state to it.
 
 ## Developer Mode
 
-Settings → **Developer Mode** (also available in Release builds, protected by
-the developer password) turns on simulated GPS for testing route recording,
-pickups and drop-offs without moving. It includes arrow-pad movement (5 / 20 /
-100 m steps), tap-to-**Teleport** with a confirmation prompt, a simulated
-position marker, and route snapping via MapKit directions. Normal simulated
-steps count toward distance, while a teleport jump is deliberately **excluded
-from the distance statistics** and drawn as an amber dashed line instead of the
-solid green traveled route.
+Developer Mode is available only to a signed-in **tester account**: the account
+must have `app_metadata.dev_mode == true` in Supabase (see the *Tester fiók /
+DevMode* section of [`docs/BACKEND_SETUP.md`](docs/BACKEND_SETUP.md)). Guests,
+regular accounts and builds without a Supabase configuration never see the
+Developer Mode control. There is no in-app password; the tester account
+credentials are the gate.
+
+On a fresh install Developer Mode starts off and is enabled from Settings when
+an eligible tester is signed in. The enabled state is remembered per user and
+restored on the next launch or sign-in only for the same tester account;
+signing out or revoking the metadata flag turns it off. It also works in
+Release builds.
+
+It replaces the real GPS stream with a simulated position for testing route
+recording, pickups and drop-offs without moving. It includes arrow-pad movement
+(5 / 20 / 100 m steps), tap-to-**Teleport** with a confirmation prompt, and a
+simulated position marker. Recorded route gaps over 50 m and teleport jumps are
+road-routed via MapKit directions and drawn as amber dashed segments; normal
+recorded runs and simulated arrow steps are drawn as the solid green route.
+Simulated steps (from 0.5 m) count toward distance, while a teleport jump is
+deliberately **excluded from the distance statistics**.
 
 ## Project layout
 
@@ -160,15 +190,15 @@ DeliveryStat/
 │   │   └── StreetDetailService.swift
 │   ├── Shared/
 │   │   ├── SharedModels.swift      # Codable state, shifts, events, settings
-│   │   ├── SharedStore.swift       # App Group JSON + UserDefaults mirror
+│   │   ├── SharedStore.swift       # Metadata + route files, fallbacks
 │   │   ├── ShiftEngine.swift       # Shared state transitions
 │   │   ├── ShiftActivity.swift     # Live Activity attributes + actions
 │   │   └── BudapestDistricts.swift # Bundled OSM district geometries
 │   ├── Views/
-│   │   ├── MapView.swift           # Live map, controls, clickable pins
-│   │   ├── HistoryView.swift       # Month groups, filters, shift detail
+│   │   ├── MapView.swift           # Live map, controls, clickable pins, DevMode
+│   │   ├── HistoryView.swift       # Month groups, filters, detail, editors
 │   │   ├── StatisticsView.swift    # Period metrics, chart, best days
-│   │   ├── SettingsView.swift      # Haptics, permissions, account, data
+│   │   ├── SettingsView.swift      # Haptics, permissions, account, data, DevMode
 │   │   ├── Auth/
 │   │   │   ├── LaunchGateView.swift
 │   │   │   ├── AuthView.swift
@@ -185,7 +215,7 @@ DeliveryStat/
 │   ├── Info.plist
 │   └── DeliveryStatLiveActivity.entitlements
 ├── DeliveryStatTests/              # Unit tests, run by the CI job
-│   ├── AuthValidatorTests.swift    # + ConfigValidationTests
+│   ├── AuthValidatorTests.swift    # + ConfigValidationTests, DevModePolicyTests
 │   ├── PayoutTests.swift
 │   ├── ShiftEngineTests.swift
 │   ├── SharedStoreTests.swift
@@ -205,7 +235,7 @@ DeliveryStat/
 │   ├── IOS_BUILD_SHIP.md
 │   └── SUPABASE_SYNC_DEPLOY.md
 ├── .github/workflows/ios-ci.yml    # build + test, unsigned .ipa for sideload
-└── scripts/                        # Archive, icon, GitHub helpers
+└── scripts/                        # CI rotation, archive, icon, GitHub helpers
 ```
 
 Active bugs, ideas, and specs are tracked as
@@ -213,24 +243,35 @@ Active bugs, ideas, and specs are tracked as
 
 ## Data and statistics
 
-- State is stored as JSON in the App Group container:
-  `deliveryStat-state.json`. A `UserDefaults` mirror is used when the shared
-  container is unavailable (for example in some simulator setups).
+- Shift metadata is stored as JSON in the App Group container:
+  `deliveryStat-state.json` (with a `.bak` rollback copy). Each shift's route
+  points live in `deliveryStat-routes/<shift-id>.json`. A `UserDefaults` mirror
+  is used when the shared container is unavailable (for example in some
+  simulator setups); routes fall back to the app-local Application Support
+  directory. Live Activity actions read and update only the small metadata
+  store.
 - There is **no pre-set fee**: each shift has an optional `payout` value. Open
   the shift in **Előzmények** and type the amount you actually earned; empty
-  means the shift is excluded from earnings. The monthly summary and statistics
-  are built from the entered amounts.
-- Statistics only count **drop-off** events. Pickups never increase the drop
-  count or earnings.
+  means the shift is excluded from earnings. The monthly history header and the
+  Statistics periods are built from the entered amounts.
+- Statistics count **drop-offs**: recorded drop-off events plus the manual drop
+  count of a manually added missed shift. Pickups never increase the drop count
+  or earnings.
 - Saved pins are clickable: the callout shows the coordinate and the exact
   creation timestamp in Hungary local time (`Europe/Budapest`, with seconds).
-- Route points are filtered: tiny movements (< 4 m) and impossible jumps
-  (> 45 m/s) are ignored.
-- Order invariant: `felvett rendelés >= leadott rendelés >= 0`. A drop-off
-  without an undelivered pickup is rejected with a clear message in the app and
-  disabled controls in the Live Activity.
+- GPS fixes are smoothed and distance is measured with an odometer anchor:
+  only segments of at least 15 m travelled at driving speed (at least 2 m/s)
+  count, while walking, slow movement and GPS drift do not inflate the
+  distance. Impossible jumps (> 45 m/s) are rejected, route points keep a ~4 m
+  resolution, and a slow or stationary anchor is rebased after 10 s.
+- Order invariant for recorded events: `felvett rendelés >= leadott rendelés >= 0`.
+  A drop-off without an undelivered pickup is rejected with a clear message in
+  the app and disabled controls in the Live Activity. The manual drop count of
+  a missed shift is stored separately and is not part of the pickup/drop-off
+  sequence.
 - Without an account nothing is uploaded; all data stays on the device. When you
-  sign in, closed shifts are synced to your Supabase project (see
+  sign in, closed shifts (including events, route, payout and manual drop count)
+  are synced to your Supabase project (see
   [`docs/SUPABASE_SYNC_DEPLOY.md`](docs/SUPABASE_SYNC_DEPLOY.md)). The active
   shift is never uploaded or overwritten by remote data.
 

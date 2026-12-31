@@ -155,6 +155,128 @@ final class ShiftEngineTests: XCTestCase {
         XCTAssertLessThan(distance, 1_500)
     }
 
+    func testDrivingDistanceIsCountedAfterWalkingFirst() {
+        var state = SharedState()
+        let start = Date(timeIntervalSinceReferenceDate: 700_000_000)
+        let origin = Coordinate(latitude: 47.4979, longitude: 19.0402)
+        ShiftEngine.startShift(state: &state, at: origin, date: start)
+
+        // Five minutes of walking at ~1.4 m/s (fix every 3 s).
+        let walkStep = metersInLatitude(1.4 * 3)
+        for index in 1...100 {
+            ShiftEngine.appendPoint(
+                state: &state,
+                coordinate: Coordinate(
+                    latitude: origin.latitude + walkStep * Double(index),
+                    longitude: origin.longitude
+                ),
+                date: start.addingTimeInterval(Double(index) * 3)
+            )
+        }
+        let walkedLatitude = origin.latitude + walkStep * 100
+
+        // One minute of driving at 12 m/s (~720 m) from the walked position.
+        let driveStep = metersInLatitude(12)
+        for index in 1...60 {
+            ShiftEngine.appendPoint(
+                state: &state,
+                coordinate: Coordinate(
+                    latitude: walkedLatitude + driveStep * Double(index),
+                    longitude: origin.longitude
+                ),
+                date: start.addingTimeInterval(300 + Double(index))
+            )
+        }
+
+        let distance = state.activeShift?.distanceMeters ?? 0
+        XCTAssertGreaterThan(distance, 500, "a gyaloglás utáni vezetés távját mérni kell")
+        XCTAssertLessThan(distance, 760, "a gyaloglás továbbra sem számít vezetési távnak")
+    }
+
+    func testDrivingDistanceIsCountedAfterAStop() {
+        var state = SharedState()
+        let start = Date(timeIntervalSinceReferenceDate: 700_000_000)
+        let origin = Coordinate(latitude: 47.4979, longitude: 19.0402)
+        ShiftEngine.startShift(state: &state, at: origin, date: start)
+
+        let step = metersInLatitude(12)
+        // First leg: 30 s at 12 m/s (~360 m).
+        for index in 1...30 {
+            ShiftEngine.appendPoint(
+                state: &state,
+                coordinate: Coordinate(
+                    latitude: origin.latitude + step * Double(index),
+                    longitude: origin.longitude
+                ),
+                date: start.addingTimeInterval(Double(index))
+            )
+        }
+        let stoppedLatitude = origin.latitude + step * 30
+
+        // Stop for a minute.
+        for index in 1...60 {
+            ShiftEngine.appendPoint(
+                state: &state,
+                coordinate: Coordinate(latitude: stoppedLatitude, longitude: origin.longitude),
+                date: start.addingTimeInterval(30 + Double(index))
+            )
+        }
+
+        // Second leg: 30 s at 12 m/s (~360 m).
+        for index in 1...30 {
+            ShiftEngine.appendPoint(
+                state: &state,
+                coordinate: Coordinate(
+                    latitude: stoppedLatitude + step * Double(index),
+                    longitude: origin.longitude
+                ),
+                date: start.addingTimeInterval(90 + Double(index))
+            )
+        }
+
+        let distance = state.activeShift?.distanceMeters ?? 0
+        XCTAssertGreaterThan(distance, 550, "a megállás utáni vezetés távját is mérni kell")
+        XCTAssertLessThan(distance, 800)
+    }
+
+    func testDrivingDistanceIsCountedAfterStationaryGPSDrift() {
+        var state = SharedState()
+        let start = Date(timeIntervalSinceReferenceDate: 700_000_000)
+        let origin = Coordinate(latitude: 47.4979, longitude: 19.0402)
+        ShiftEngine.startShift(state: &state, at: origin, date: start)
+
+        // Two minutes of alternating ~8 m GPS drift while standing still.
+        let jitter = metersInLatitude(8)
+        for index in 1...60 {
+            let offset = index.isMultiple(of: 2) ? jitter : -jitter
+            ShiftEngine.appendPoint(
+                state: &state,
+                coordinate: Coordinate(
+                    latitude: origin.latitude + offset,
+                    longitude: origin.longitude
+                ),
+                date: start.addingTimeInterval(Double(index) * 2)
+            )
+        }
+
+        // One minute of driving at 12 m/s (~720 m).
+        let step = metersInLatitude(12)
+        for index in 1...60 {
+            ShiftEngine.appendPoint(
+                state: &state,
+                coordinate: Coordinate(
+                    latitude: origin.latitude + step * Double(index),
+                    longitude: origin.longitude
+                ),
+                date: start.addingTimeInterval(120 + Double(index))
+            )
+        }
+
+        let distance = state.activeShift?.distanceMeters ?? 0
+        XCTAssertGreaterThan(distance, 500, "az álló sodródás után is mérni kell a vezetést")
+        XCTAssertLessThan(distance, 760)
+    }
+
     // MARK: Merge
 
     func testMergeKeepsALiveActivityClosedShiftTheAppDoesNotKnow() {

@@ -63,6 +63,11 @@ enum ShiftEngine {
         static let minimumCountingSpeed = 2.0
         static let maximumSpeed = 45.0
         static let minimumRouteStep = 4.0
+        /// A slow or stationary anchor is rebased after this long, otherwise
+        /// a walk or a stop keeps the anchor in the past and the average speed
+        /// from it never reaches the counting threshold again. Must stay above
+        /// minimumAnchorDistance / minimumCountingSpeed (7.5 s).
+        static let anchorRebaseInterval: TimeInterval = 10
     }
 
     static func appendPoint(
@@ -129,8 +134,10 @@ enum ShiftEngine {
         filter.filteredAt = date
 
         // Odometer: only count a segment that leaves the anchor at driving
-        // speed. While the user walks or GPS drift wanders, the anchor stays
-        // put, so the same distance is never added in small noisy pieces.
+        // speed. While the user walks or GPS drift wanders, the anchor is
+        // rebased without counting so the old timestamp cannot keep the
+        // average speed from the anchor below the threshold for the rest of
+        // the shift (#38).
         let anchorDistance = filter.anchor.distance(to: smoothed)
         let elapsedSinceAnchor = max(date.timeIntervalSince(filter.anchorAt), 0.001)
         let speed = anchorDistance / elapsedSinceAnchor
@@ -138,6 +145,12 @@ enum ShiftEngine {
            speed >= GPSFilter.minimumCountingSpeed,
            speed <= GPSFilter.maximumSpeed {
             shift.distanceMeters += anchorDistance
+            filter.anchor = smoothed
+            filter.anchorAt = date
+        } else if speed > GPSFilter.maximumSpeed
+                    || elapsedSinceAnchor >= GPSFilter.anchorRebaseInterval
+                    || (anchorDistance >= GPSFilter.minimumAnchorDistance
+                        && speed < GPSFilter.minimumCountingSpeed) {
             filter.anchor = smoothed
             filter.anchorAt = date
         }

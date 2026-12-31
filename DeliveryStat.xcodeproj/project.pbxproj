@@ -56,6 +56,7 @@
 		CC0000000000000000000032 /* ShiftEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000032 /* ShiftEngineTests.swift */; };
 		CC0000000000000000000033 /* SharedStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000033 /* SharedStoreTests.swift */; };
 		CC0000000000000000000034 /* SyncJournalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000034 /* SyncJournalTests.swift */; };
+		CC0000000000000000000039 /* StreetDetailTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000039 /* StreetDetailTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -139,6 +140,7 @@
 		AA0000000000000000000036 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		AA0000000000000000000037 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		AA0000000000000000000038 /* ShiftActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShiftActivity.swift; sourceTree = "<group>"; };
+		AA0000000000000000000039 /* StreetDetailTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreetDetailTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -308,6 +310,7 @@
 				AA0000000000000000000032 /* ShiftEngineTests.swift */,
 				AA0000000000000000000033 /* SharedStoreTests.swift */,
 				AA0000000000000000000034 /* SyncJournalTests.swift */,
+				AA0000000000000000000039 /* StreetDetailTests.swift */,
 			);
 			path = DeliveryStatTests;
 			sourceTree = "<group>";
@@ -510,6 +513,7 @@
 				CC0000000000000000000032 /* ShiftEngineTests.swift in Sources */,
 				CC0000000000000000000033 /* SharedStoreTests.swift in Sources */,
 				CC0000000000000000000034 /* SyncJournalTests.swift in Sources */,
+				CC0000000000000000000039 /* StreetDetailTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
