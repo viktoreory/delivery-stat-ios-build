@@ -8,37 +8,21 @@ name: iOS build
 # Free quota note: macOS runners bill at 10x minutes. The free private-repo
 # allowance (2,000 min/month) is therefore ~200 macOS minutes/month.
 #
-# Runner label: standard macOS images are free on public repositories, and
-# every pool can be congested at peak times - `macos-15` (arm64), `macos-15-intel`
-# (x64), `macos-26` (arm64) and `macos-26-intel` (x64) have all produced "The
-# job was not acquired by Runner of type hosted" after ~15 min in the queue.
-# Pushes use the repository variable `CI_RUNNER` when set, otherwise the
-# `macos-15` default. Change `CI_RUNNER` (Settings -> Actions -> Variables) to
-# try another pool without editing this file or creating another commit.
+# Runner label: `xcode-27` is the only GitHub-hosted image that ships Xcode 27
+# (macOS 27, arm64). The `macos-26` images only contain Xcode 26.x, which cannot
+# build the iOS 27 deployment target, and `xcode-27` has no Intel counterpart.
+# Standard macOS images are free on public repositories and can be congested at
+# peak times ("The job was not acquired by Runner of type hosted"). Because
+# there is no second pool to rotate to, the `retry` job below re-dispatches the
+# same branch on `xcode-27` when the macOS jobs stay queued for 3 minutes.
 # There is deliberately no `pull_request` trigger: the push run already
 # attaches its checks to the PR's head commit, while a separate PR run used a
 # different `github.ref` (refs/pull/N/merge), so it was not grouped with the
 # push run and only duplicated every build.
-# The `rotate` job below runs on ubuntu-latest alongside every push/dispatch:
-# when the macOS jobs stay queued for 5 minutes it dispatches the same branch
-# with the next runner label through the `runner` input. The host architecture
-# does not affect the output: the simulator build is arch-native, the device
-# build targets arm64 regardless.
 
 on:
   push:
   workflow_dispatch:
-    inputs:
-      runner:
-        description: "macOS runner label (rotate job rotates pools)"
-        required: false
-        default: macos-15
-        type: choice
-        options:
-          - macos-15
-          - macos-15-intel
-          - macos-26
-          - macos-26-intel
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -51,8 +35,7 @@ env:
 jobs:
   compile:
     name: Compile (no signing)
-    # Dispatch input, else repository variable CI_RUNNER, else macos-15.
-    runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'macos-15' }}
+    runs-on: xcode-27
     # 30 minutes was hit once (dependency compilation + simulator boot on a slow
     # Intel runner). The build needs ~17-24 minutes, so 45 leaves room.
     timeout-minutes: 45
@@ -165,7 +148,7 @@ jobs:
   unsigned-ipa:
     name: Archive unsigned .ipa (sideload)
     # Every pushed branch (and manual dispatch) gets a sideloadable artifact.
-    runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'macos-15' }}
+    runs-on: xcode-27
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -256,12 +239,13 @@ jobs:
             build/ipa/*.ipa
           if-no-files-found: error
 
-  # Watches the macOS jobs of THIS run and rotates to the next pool if they
-  # stay queued for 5 minutes. Runs on ubuntu-latest, so it starts immediately
-  # even while the macOS jobs wait for a runner. Dispatching the next run on
-  # the same branch also cancels this run via the concurrency group above.
-  rotate:
-    name: Rotate queued run
+  # Watches the macOS jobs of THIS run and retries on the same `xcode-27` pool
+  # if they stay queued for 3 minutes. Runs on ubuntu-latest, so it starts
+  # immediately even while the macOS jobs wait for a runner. Dispatching the
+  # next run on the same branch also cancels this run via the concurrency group
+  # above.
+  retry:
+    name: Retry queued run
     runs-on: ubuntu-latest
     timeout-minutes: 50
     permissions:
@@ -270,7 +254,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Watch runner queue and rotate if stuck
+      - name: Watch runner queue and retry if stuck
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
@@ -287,7 +271,7 @@ jobs:
     name: Archive + export .ipa
     if: github.event_name == 'workflow_dispatch' && vars.IOS_SIGNING_ENABLED == 'true'
     needs: compile
-    runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'macos-15' }}
+    runs-on: xcode-27
     timeout-minutes: 45
     env:
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}

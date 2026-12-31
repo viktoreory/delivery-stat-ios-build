@@ -1,23 +1,18 @@
-# Keeps the iOS CI moving while the GitHub-hosted macOS runner pools are
-# congested. This is the local/manual fallback; the primary rotation is the
-# `rotate` job in ios-ci.yml (scripts/ci-rotate-run.ps1), which runs inside each
-# CI run. Run locally with -Ref <branch> or -AllBranches:
+# Keeps the iOS CI moving while the GitHub-hosted `xcode-27` runner pool is
+# congested. This is the local/manual fallback; the primary retry is the
+# `retry` job in ios-ci.yml (scripts/ci-rotate-run.ps1), which runs inside each
+# CI run. `xcode-27` is the only GitHub-hosted image with Xcode 27 and it is
+# arm64-only, so there is no other pool to rotate to. Run locally with
+# -Ref <branch> or -AllBranches:
 #
 #   - the newest push/workflow_dispatch run for each branch is monitored
 #   - a run that already has a runner (in_progress)                  -> do nothing
-#   - a run still queued after QueueSwitchSeconds (default 300s),
+#   - a run still queued after QueueSwitchSeconds (default 180s),
 #     or a run whose jobs were all cancelled ("not acquired")        -> cancel it
-#     and dispatch the same branch with the NEXT runner image
+#     and dispatch the same branch again on `xcode-27`
 #   - a run that really failed (a job ran and failed)               -> do nothing
-#     (that is a code problem, a different pool will not help)
+#     (that is a code problem, a retry will not help)
 #   - a successful run                                              -> do nothing
-#
-# Pushed runs are included: a push has no `runner` input, so it starts on the
-# workflow default (or CI_RUNNER); the rotation dispatches it explicitly with
-# the next label. No workflow edit or extra commit is needed to change pools.
-#
-# The rotation index is kept in %TEMP%\deliverystat-ci-runner.txt, but the
-# current label is read from the run's job labels when available.
 #
 # Usage:
 #   pwsh -NoProfile -File scripts/ci-auto-retry.ps1 -Ref <branch>
@@ -27,32 +22,10 @@ param(
     [string]$Workflow = "ios-ci.yml",
     [string]$Ref = "main",
     [switch]$AllBranches,
-    [int]$QueueSwitchSeconds = 300
+    [int]$QueueSwitchSeconds = 180
 )
 
 $ErrorActionPreference = "Stop"
-
-$labels = @("macos-26", "macos-15", "macos-15-intel", "macos-26-intel")
-$stateFile = Join-Path $env:TEMP "deliverystat-ci-runner.txt"
-
-$savedIndex = 0
-if (Test-Path $stateFile) {
-    $saved = Get-Content $stateFile -Raw -ErrorAction SilentlyContinue
-    if ($saved -and $saved.Trim() -match "^\d+$") {
-        $savedIndex = [int]$saved.Trim() % $labels.Count
-    }
-}
-
-function Get-RunJobLabels([string]$RunId) {
-    try {
-        $raw = gh api "repos/$Repo/actions/runs/$RunId/jobs" 2>$null
-    } catch {
-        return @()
-    }
-    if (-not $raw) { return @() }
-    $parsed = $raw | ConvertFrom-Json
-    return @($parsed.jobs | ForEach-Object { $_.labels } | Select-Object -Unique)
-}
 
 function Get-RunJobs([string]$RunId) {
     $jobRaw = gh run view $RunId --repo $Repo --json jobs 2>$null
@@ -81,7 +54,7 @@ function ConvertTo-UtcDateTime($Value) {
     ).UtcDateTime
 }
 
-function Invoke-Rotation([string]$TargetRef) {
+function Invoke-Retry([string]$TargetRef) {
     $prefix = "[$TargetRef]"
     $raw = gh run list --repo $Repo --workflow $Workflow --branch $TargetRef --limit 20 --json databaseId,event,status,conclusion,createdAt,headSha,url 2>$null
     if (-not $raw) { Write-Output "$prefix no workflow run found"; return }
@@ -96,8 +69,8 @@ function Invoke-Rotation([string]$TargetRef) {
     }
     $run = $runs[0]
 
-    # Do not rotate a stale run after the branch has moved: wait for the run of
-    # the new tip to appear and rotate that one instead.
+    # Do not retry a stale run after the branch has moved: wait for the run of
+    # the new tip to appear and retry that one instead.
     $tip = $null
     try {
         $tipRaw = gh api "repos/$Repo/git/ref/heads/$TargetRef" 2>$null
@@ -110,35 +83,29 @@ function Invoke-Rotation([string]$TargetRef) {
         return
     }
 
-    $jobLabels = @(Get-RunJobLabels $run.databaseId)
-    $current = $labels | Where-Object { $jobLabels -contains $_ } | Select-Object -First 1
-    $index = if ($current) { [Array]::IndexOf($labels, $current) } else { $savedIndex }
-    if ($index -lt 0) { $index = $savedIndex }
-    $current = $labels[$index]
-
     if ($run.status -eq "completed" -and $run.conclusion -eq "success") {
         Write-Output "$prefix run $($run.databaseId) succeeded - nothing to do"
         return
     }
 
     if ($run.status -eq "in_progress") {
-        Write-Output "$prefix run $($run.databaseId) is running on $current - waiting"
+        Write-Output "$prefix run $($run.databaseId) is running - waiting"
         return
     }
 
-    $switch = $false
+    $retry = $false
 
     if ($run.status -eq "completed") {
         # Distinguish "no runner was ever acquired" (jobs cancelled) from a real
-        # build failure. Only the former is worth retrying on another pool.
+        # build failure. Only the former is worth retrying.
         $jobs = @(Get-RunJobs $run.databaseId)
         $realFailure = @($jobs | Where-Object { $_.conclusion -eq "failure" }).Count -gt 0
 
         if ($realFailure) {
-            Write-Output "$prefix run $($run.databaseId) failed in a job - not rotating, the code needs a look"
+            Write-Output "$prefix run $($run.databaseId) failed in a job - not retrying, the code needs a look"
             return
         }
-        $switch = $true
+        $retry = $true
     } else {
         # Use the timezone-safe helper: ConvertFrom-Json already turns the
         # timestamp into a [datetime], and parsing its local string form would
@@ -150,24 +117,21 @@ function Invoke-Rotation([string]$TargetRef) {
         }
         $age = ([datetime]::UtcNow - $createdUtc).TotalSeconds
         if ($age -ge $QueueSwitchSeconds) {
-            $switch = $true
+            $retry = $true
         } else {
-            Write-Output "$prefix run $($run.databaseId) queued for $([int]$age)s (< ${QueueSwitchSeconds}s) on $current - waiting"
+            Write-Output "$prefix run $($run.databaseId) queued for $([int]$age)s (< ${QueueSwitchSeconds}s) - waiting"
             return
         }
     }
 
-    $nextIndex = ($index + 1) % $labels.Count
-    $next = $labels[$nextIndex]
-    Write-Output "$prefix switching runner: $current -> $next (run $($run.databaseId) was $($run.status) $($run.conclusion))"
+    Write-Output "$prefix retrying run $($run.databaseId) on xcode-27 (was $($run.status) $($run.conclusion))"
 
     if ($run.status -ne "completed") {
         gh run cancel $run.databaseId --repo $Repo 2>$null | Out-Null
         Start-Sleep -Seconds 3
     }
 
-    gh workflow run $Workflow --repo $Repo --ref $TargetRef -f "runner=$next"
-    Set-Content -Path $stateFile -Value $nextIndex -Encoding utf8
+    gh workflow run $Workflow --repo $Repo --ref $TargetRef
 }
 
 if ($AllBranches) {
@@ -179,8 +143,8 @@ if ($AllBranches) {
             Select-Object -ExpandProperty headBranch -Unique
     )
     foreach ($branch in $branches) {
-        Invoke-Rotation $branch
+        Invoke-Retry $branch
     }
 } else {
-    Invoke-Rotation $Ref
+    Invoke-Retry $Ref
 }

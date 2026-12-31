@@ -121,9 +121,9 @@ Internal testers: up to 100, builds expire after 90 days.
 | AWS EC2 `mac2.metal` | ~$0.65/hr, 24h minimum | VNC / SSH |
 | Scaleway Apple silicon | ~€0.10/hr | VNC / SSH |
 
-Pick a macOS image with **Xcode 16.3 or newer** preinstalled (required by
-`supabase-swift` 2.55.8, which needs Swift 6.1; Xcode 16 supports iOS 17
-deployment targets). Upload this folder with
+Pick a macOS image with **Xcode 27 or newer** preinstalled: the app targets
+iOS 27.0 and builds with the iOS 27 SDK (Xcode 27 also satisfies
+`supabase-swift` 2.55.8, which needs Swift 6.1 or newer). Upload this folder with
 `scp`/Git, sign in with your Apple ID in Xcode, then follow Route A or B steps.
 
 Budget tip: do the fiddly signing setup once on a paid hour, then push commits
@@ -145,40 +145,32 @@ to GitHub and let CI archive; you rarely need the Mac afterwards.
   skipped because the branch push already builds it.
 - **On manual dispatch, when enabled:** archives and exports a signed `.ipa`.
 
-Standard macOS images are free on public repositories, and every pool can be
-congested at peak times: `macos-15` (arm64), `macos-15-intel` (x64),
-`macos-26` (arm64) and `macos-26-intel` (x64) have all been seen dropping jobs
-with "The job was not acquired by Runner of type hosted" after ~15 minutes in
-the queue.
-
-All jobs use:
+All jobs run on the `xcode-27` GitHub-hosted image:
 
 ```yaml
-runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'macos-15' }}
+runs-on: xcode-27
 ```
 
-To try another pool for push builds, set the repository variable instead of
-editing the workflow (no extra commit and no extra push run):
+It is the only image that contains Xcode 27 (iOS 27 SDK) and it is arm64-only
+(macOS 27); the `macos-26` images only ship Xcode 26.x, which cannot build the
+iOS 27 deployment target, and there is no Intel variant. Standard macOS images
+are free on public repositories but can be congested at peak times with "The
+job was not acquired by Runner of type hosted".
 
-```powershell
-gh variable set CI_RUNNER --body macos-15 --repo viktoreory/delivery-stat-ios-build
-```
-
-Every push and workflow dispatch also starts the `rotate` job in `ios-ci.yml`
+Every push and workflow dispatch also starts the `retry` job in `ios-ci.yml`
 on `ubuntu-latest` (cheap and immediately available). It watches the macOS jobs
-of the same run: if they are still queued after 5 minutes, or were all cancelled
-without a runner, it dispatches the same branch with the next runner label in
-the list (`macos-26`, `macos-15`, `macos-15-intel`, `macos-26-intel`). The new
-run shares the concurrency group, so it cancels the old one. If a macOS job
-already has a runner, completed, or failed, the rotate job just exits (a real
-job failure is not rotated; that is a code problem). Because the rotator runs
-inside the workflow run itself, it does not depend on cron/schedule timing or
-on a local PC.
+of the same run: if they are still queued after 3 minutes, or were all cancelled
+without a runner, it re-dispatches the same branch on `xcode-27`. The new run
+shares the concurrency group, so it cancels the old one. If a macOS job already
+has a runner, completed, or failed, the retry job just exits (a real job failure
+is not retried; that is a code problem). Because the retry job runs inside the
+workflow run itself, it does not depend on cron/schedule timing or on a local
+PC.
 
 `scripts/ci-auto-retry.ps1 -Ref <branch>` remains available as a manual/local
 fallback for a queued run from the command line.
 
-The host architecture does not change the output (the device build is arm64).
+The runner is arm64 and the device build targets arm64 as well.
 The test destination is not hard-coded: a `simctl` step picks an available
 iPhone and exports its UDID, and the test step runs verbosely so `XCTAssert`
 failures are visible in the log.

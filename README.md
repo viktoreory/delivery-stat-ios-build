@@ -83,8 +83,8 @@ and Dynamic Island.
 
 | Item | Value |
 |---|---|
-| Xcode | 16.3 or newer (required by `supabase-swift` 2.55.8 / Swift 6.1) |
-| iOS deployment target | iOS 17.0 |
+| Xcode | 27 or newer (iOS 27 SDK; required by the iOS 27 deployment target) |
+| iOS deployment target | iOS 27.0 |
 | Device | iPhone (background location and Live Activity are best tested on a real device) |
 | Apple ID | Free account works for personal installs; paid account for TestFlight |
 | App Group | `group.com.negahadan.deliverystat` |
@@ -116,7 +116,7 @@ Apple / hCaptcha configuration and `Config/Secrets.xcconfig`. The Sign in with
 Apple button stays disabled in the app until its capability and Supabase Apple
 provider are configured.
 
-1. Open `DeliveryStat.xcodeproj` in Xcode 16.3 or newer.
+1. Open `DeliveryStat.xcodeproj` in Xcode 27 or newer.
 2. Select the **DeliveryStat** target → **Signing & Capabilities**:
    - choose your **Team**,
    - add the **App Groups** capability and enable
@@ -239,13 +239,14 @@ DeliveryStat/
 │   │   └── 20261220000100_harden_shifts_privileges.sql
 │   └── functions/delete-account/index.ts
 ├── docs/
+│   ├── adr/                        # Architecture decisions (ADR-0001: iOS 27 / Xcode 27 / Liquid Glass)
 │   ├── agents/                     # Agent skills config (issue tracker, triage labels, domain docs)
 │   ├── BACKEND_SETUP.md            # Supabase / Google / Apple / hCaptcha setup
 │   ├── IOS_BUILD_SHIP.md
 │   └── SUPABASE_SYNC_DEPLOY.md
 ├── .out-of-scope/                  # Rejected feature decisions (map-provider-switch.md)
 ├── .github/workflows/ios-ci.yml    # build + test, unsigned .ipa for sideload
-└── scripts/                        # CI rotation, archive, icon, GitHub helpers
+└── scripts/                        # CI retry, archive, icon, GitHub helpers
 ```
 
 Active bugs, ideas, and specs are tracked as
@@ -295,12 +296,13 @@ used only as a supplemental data source).
   and runs the tests on a macOS runner on every push; every pushed branch also
   produces an unsigned `DeliveryStat-unsigned.ipa` artifact (`unsigned-ipa`) that
   can be sideloaded to a phone before merging to `main`.
-- **Runner rotation:** `runs-on` follows the `CI_RUNNER` repository variable
-  (`gh variable set CI_RUNNER --body macos-15`, default `macos-15`). Every
-  push/dispatch also runs a `rotate` job on `ubuntu-latest`: if the macOS jobs
-  are still queued after 5 minutes it dispatches the same branch on the next
-  pool, so no workflow edit, extra commit, cron schedule or local watcher is
-  needed. `scripts/ci-auto-retry.ps1` remains a local fallback.
+- **Runner:** CI runs on the `xcode-27` GitHub-hosted image (macOS 27, arm64,
+  Xcode 27), the only image with the iOS 27 SDK. Every push/dispatch also runs a
+  `retry` job on `ubuntu-latest`: if the macOS jobs are still queued after 3
+  minutes, or were all cancelled without a runner, it re-dispatches the same
+  branch on `xcode-27` (the new run shares the concurrency group and cancels
+  the old one). A real job failure is not retried.
+  `scripts/ci-auto-retry.ps1` remains a local fallback.
 - **Signed `.ipa`:** `scripts/archive-ios.sh` runs on macOS or in CI.
 - **No Mac at all?** Use TestFlight with a paid Apple Developer account — details
   and cost comparison in [`docs/IOS_BUILD_SHIP.md`](docs/IOS_BUILD_SHIP.md).
