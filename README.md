@@ -27,7 +27,11 @@ and Dynamic Island.
   can be edited for every event from the shift history; the field label and icon
   follow the event type (`Étterem neve` / `Átadás helye`). The event editor can
   also change an event's timestamp and position, or delete it when the order
-  sequence stays valid.
+  sequence stays valid. On closed shifts (including manually added missed
+  shifts) new pickup or drop-off events can be added after the fact with the
+  `+` button above the order list: type, timestamp inside the shift interval,
+  map-tapped position and place name. Retroactive events never modify the
+  recorded route, route file or distance.
 - **Undo last event** — while a shift is active, the map can undo the most
   recent pick-up or drop-off if the order invariant stays valid.
 - **Only drop-offs count** — pickups are visible on the map and in the shift
@@ -40,8 +44,9 @@ and Dynamic Island.
   and a **Kimaradt műszak** action to add a missed closed shift by hand
   (start/end, payout, distance and drop count; no route or pins). The detail
   screen has an interactive route map, metrics, order list, payout field, event
-  editing/deletion and shift start/end editing; whole shifts can also be
-  deleted. Every shift has a payout field: enter the amount you actually earned
+  editing/deletion, retroactive event addition on closed shifts and shift
+  start/end editing; whole shifts can also be deleted. Every shift has a payout
+  field: enter the amount you actually earned
   for that shift (or leave it empty), and the monthly history header and the
   Statistics periods follow.
 - **Statistics** — `Hét` / `Hónap` / `Összes` periods with distance, drops,
@@ -274,9 +279,10 @@ used only as a supplemental data source).
   resolution, and a slow or stationary anchor is rebased after 10 s.
 - Order invariant for recorded events: `felvett rendelés >= leadott rendelés >= 0`.
   A drop-off without an undelivered pickup is rejected with a clear message in
-  the app and disabled controls in the Live Activity. The manual drop count of
-  a missed shift is stored separately and is not part of the pickup/drop-off
-  sequence.
+  the app and disabled controls in the Live Activity. The same invariant applies
+  to events added retroactively to a closed shift, and such events leave the
+  recorded route and distance untouched. The manual drop count of a missed
+  shift is stored separately and is not part of the pickup/drop-off sequence.
 - Without an account nothing is uploaded; all data stays on the device. When you
   sign in, closed shifts (including events, route, payout and manual drop count)
   are synced to your Supabase project (see

@@ -302,11 +302,13 @@ struct ShiftDetailView: View {
 
     private enum EditorRoute: Identifiable {
         case event(OrderEvent)
+        case newEvent
         case shiftTime
 
         var id: String {
             switch self {
             case .event(let event): return "event-\(event.id.uuidString)"
+            case .newEvent: return "new-event"
             case .shiftTime: return "shift-time"
             }
         }
@@ -429,6 +431,8 @@ struct ShiftDetailView: View {
             switch route {
             case .event(let event):
                 EventEditSheet(event: event, shift: current)
+            case .newEvent:
+                AddEventSheet(shift: current)
             case .shiftTime:
                 ShiftTimeEditSheet(shift: current)
             }
@@ -749,7 +753,26 @@ struct ShiftDetailView: View {
 
     private var eventsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(title: "Rendelések", detail: "\(current.dropCount) leadás")
+            HStack(alignment: .center, spacing: 10) {
+                SectionTitle(title: "Rendelések", detail: "\(current.dropCount) leadás")
+
+                if !current.isActive {
+                    Button {
+                        editorRoute = .newEvent
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(AppTheme.green)
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(AppTheme.green.opacity(0.12)))
+                            .overlay(
+                                Circle().stroke(AppTheme.green.opacity(0.30), lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Esemény hozzáadása")
+                }
+            }
 
             if eventRows.isEmpty {
                 Text("Ehhez a műszakhoz még nem rögzítettél rendelést.")
@@ -1374,6 +1397,281 @@ private struct EventEditSheet: View {
             errorMessage = "Az esemény nem törölhető: nem maradhat több leadás, mint felvétel."
         case .failure(.notFound):
             errorMessage = "Az esemény már nem található a műszakban."
+        }
+    }
+}
+
+// MARK: - Add event to closed shift
+
+/// Retroactively adds a pickup or drop-off to a closed shift (#45). Only the
+/// event data can be entered; the recorded route and distance stay untouched.
+private struct AddEventSheet: View {
+    let shift: Shift
+
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var kind: OrderKind = .pickup
+    @State private var timestamp: Date
+    @State private var coordinate: Coordinate
+    @State private var position: MapCameraPosition
+    @State private var restaurantName = ""
+    @State private var errorMessage: String?
+
+    init(shift: Shift) {
+        self.shift = shift
+        let start = shift.startDate
+        let end = shift.endDate ?? max(start, Date())
+        let midpoint = start.addingTimeInterval(max(0, end.timeIntervalSince(start)) / 2)
+        _timestamp = State(initialValue: min(max(midpoint, start), end))
+
+        let initialCoordinate = shift.events.last?.coordinate
+            ?? shift.startCoordinate
+            ?? DevControl.fallbackLocation
+        _coordinate = State(initialValue: initialCoordinate)
+        _position = State(initialValue: MapCameraPosition.region(
+            MKCoordinateRegion(
+                center: CLLocationCoordinate2D(
+                    latitude: initialCoordinate.latitude,
+                    longitude: initialCoordinate.longitude
+                ),
+                span: MKCoordinateSpan(latitudeDelta: 0.006, longitudeDelta: 0.006)
+            )
+        ))
+    }
+
+    private var dateRange: ClosedRange<Date> {
+        let lower = shift.startDate
+        let upper = max(lower, shift.endDate ?? Date())
+        return lower...upper
+    }
+
+    private var canAddDropoff: Bool {
+        kind == .pickup || shift.canDropoff
+    }
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 16) {
+                EditorHeader(
+                    icon: "plus.circle.fill",
+                    title: "Esemény hozzáadása",
+                    tint: kind.tint
+                ) {
+                    dismiss()
+                }
+
+                Text("Az utólag hozzáadott esemény nem módosítja a műszak rögzített útvonalát és megtett távját.")
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundStyle(AppTheme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                kindPicker
+                timeCard
+                positionCard
+                placeCard
+
+                if kind == .dropoff, !shift.canDropoff {
+                    editorErrorText("Leadás csak akkor adható hozzá, ha van nyitott felvétel.")
+                }
+
+                if let errorMessage {
+                    editorErrorText(errorMessage)
+                }
+
+                EditorActions(
+                    saveTitle: "Hozzáadás",
+                    tint: kind.tint,
+                    isSaveDisabled: !canAddDropoff,
+                    onCancel: { dismiss() },
+                    onSave: { save() }
+                )
+            }
+            .padding(20)
+        }
+        .background(AppBackground())
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(AppTheme.background)
+    }
+
+    private var kindPicker: some View {
+        HStack(spacing: 8) {
+            ForEach(OrderKind.allCases) { option in
+                let isSelected = option == kind
+                Button {
+                    kind = option
+                    errorMessage = nil
+                } label: {
+                    Label(option.shortTitle, systemImage: option.icon)
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .foregroundStyle(isSelected ? option.tint : AppTheme.textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .background(
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .fill(
+                                    isSelected
+                                        ? option.tint.opacity(0.14)
+                                        : Color.white.opacity(0.05)
+                                )
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .stroke(
+                                    isSelected
+                                        ? option.tint.opacity(0.42)
+                                        : AppTheme.border.opacity(0.6),
+                                    lineWidth: 1
+                                )
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : AccessibilityTraits())
+            }
+        }
+    }
+
+    private var timeCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            editorFieldLabel("Időpont")
+
+            DatePicker(
+                "Időpont",
+                selection: $timestamp,
+                in: dateRange,
+                displayedComponents: [.date, .hourAndMinute]
+            )
+            .labelsHidden()
+            .datePickerStyle(.compact)
+            .environment(\.locale, AppFormat.locale)
+            .environment(\.timeZone, AppFormat.timeZone)
+
+            Text("A műszak intervallumán belül: \(AppFormat.hungaryDateTime(shift.startDate)) – \(shift.endDate.map { AppFormat.hungaryDateTime($0) } ?? "folyamatban")")
+                .font(.system(size: 10, weight: .medium, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(AppTheme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface(cornerRadius: 18, padding: 14)
+    }
+
+    private var positionCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            editorFieldLabel("Pozíció")
+
+            Text("Koppints a térképre a hely megadásához.")
+                .font(.system(size: 10, weight: .medium, design: .rounded))
+                .foregroundStyle(AppTheme.textTertiary)
+
+            positionPicker
+                .frame(height: 230)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .stroke(AppTheme.border.opacity(0.8), lineWidth: 1)
+                )
+
+            HStack(spacing: 6) {
+                Image(systemName: "mappin.and.ellipse")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(kind.tint)
+
+                Text(AppFormat.coordinate(coordinate))
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(AppTheme.textPrimary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface(cornerRadius: 18, padding: 14)
+    }
+
+    private var positionPicker: some View {
+        MapReader { proxy in
+            Map(position: $position, interactionModes: [.pan, .zoom]) {
+                Annotation("", coordinate: coordinate.clLocation, anchor: .bottom) {
+                    OrderMapPin(kind: kind)
+                }
+                .annotationTitles(.hidden)
+            }
+            .mapStyle(
+                .standard(
+                    elevation: .flat,
+                    pointsOfInterest: .excludingAll,
+                    showsTraffic: false
+                )
+            )
+            .onTapGesture { location in
+                guard let tapped = proxy.convert(location, from: .local) else { return }
+                withAnimation(.easeOut(duration: 0.15)) {
+                    coordinate = Coordinate(latitude: tapped.latitude, longitude: tapped.longitude)
+                    errorMessage = nil
+                }
+            }
+        }
+    }
+
+    private var placeCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            editorFieldLabel(kind.placeFieldTitle)
+
+            HStack(spacing: 8) {
+                Image(systemName: kind.placeFieldIcon)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(kind.tint)
+
+                TextField(kind.placeFieldTitle, text: $restaurantName)
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .accessibilityLabel(kind.placeFieldTitle)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .fill(kind.tint.opacity(0.08))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .stroke(kind.tint.opacity(0.18), lineWidth: 1)
+            )
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface(cornerRadius: 18, padding: 14)
+    }
+
+    private func save() {
+        errorMessage = nil
+
+        guard canAddDropoff else {
+            errorMessage = "Leadás csak akkor adható hozzá, ha van nyitott felvétel."
+            return
+        }
+
+        let result = appState.addEventToClosedShift(
+            shiftID: shift.id,
+            kind: kind,
+            coordinate: coordinate,
+            timestamp: timestamp,
+            restaurant: ShiftEngine.normalizedRestaurant(restaurantName)
+        )
+
+        switch result {
+        case .success:
+            dismiss()
+        case .failure(.noOpenPickup):
+            errorMessage = "Leadás csak akkor adható hozzá, ha van nyitott felvétel."
+        case .failure(.invalidTimestamp):
+            errorMessage = "Az időpontnak a műszak intervallumán belül kell lennie."
+        case .failure(.invalidCoordinate):
+            errorMessage = "Érvénytelen pozíció."
+        case .failure(.shiftNotFound):
+            errorMessage = "A műszak már nem található."
         }
     }
 }
