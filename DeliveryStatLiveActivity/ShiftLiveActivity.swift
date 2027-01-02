@@ -24,7 +24,7 @@ struct DeliveryStatLiveActivityBundle: WidgetBundle {
 struct ShiftLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ShiftActivityAttributes.self) { context in
-            ShiftLiveActivityCard(state: context.state)
+            ShiftLiveActivityContent(state: context.state)
                 .activityBackgroundTint(AppTheme.background)
                 .activitySystemActionForegroundColor(AppTheme.textPrimary)
         } dynamicIsland: { context in
@@ -58,20 +58,33 @@ struct ShiftLiveActivity: Widget {
             } compactLeading: {
                 ShiftLiveActivityCompactStats(state: context.state)
             } compactTrailing: {
-                ShiftLiveActivityClock(state: context.state)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(AppTheme.textPrimary)
-                    .frame(width: 54)
+                ShiftLiveActivityCompactClock(state: context.state)
             } minimal: {
                 ShiftLiveActivityMinimal(state: context.state)
             }
             .keylineTint(AppTheme.green)
         }
+        .supplementalActivityFamilies([.small])
+    }
+}
+
+/// Picks the Lock Screen/StandBy card or the compact small-family card used on
+/// Apple Watch Smart Stack and the CarPlay dashboard.
+private struct ShiftLiveActivityContent: View {
+    @Environment(\.activityFamily) private var activityFamily
+    let state: ShiftActivityAttributes.ContentState
+
+    var body: some View {
+        if activityFamily == .small {
+            ShiftLiveActivitySmallCard(state: state)
+        } else {
+            ShiftLiveActivityCard(state: state)
+        }
     }
 }
 
 private struct ShiftLiveActivityCard: View {
+    @Environment(\.showsWidgetContainerBackground) private var showsWidgetContainerBackground
     let state: ShiftActivityAttributes.ContentState
 
     var body: some View {
@@ -100,8 +113,67 @@ private struct ShiftLiveActivityCard: View {
                     .padding(.top, 2)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, showsWidgetContainerBackground ? 16 : 22)
+        .padding(.vertical, showsWidgetContainerBackground ? 12 : 16)
+    }
+}
+
+/// Small supplemental family card for Apple Watch Smart Stack and CarPlay.
+private struct ShiftLiveActivitySmallCard: View {
+    let state: ShiftActivityAttributes.ContentState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Image(systemName: "location.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(AppTheme.green)
+
+                Text(state.endedAt == nil ? "Műszak" : "Lezárva")
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundStyle(AppTheme.green)
+                    .lineLimit(1)
+
+                Spacer(minLength: 2)
+
+                ShiftLiveActivityClock(state: state)
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .lineLimit(1)
+            }
+
+            HStack(spacing: 6) {
+                smallStat(
+                    icon: "road.lanes",
+                    value: AppFormat.km(state.distanceMeters),
+                    tint: AppTheme.textPrimary
+                )
+                smallStat(icon: "bag.fill", value: "\(state.pickups)", tint: AppTheme.amber)
+                smallStat(
+                    icon: "checkmark.circle.fill",
+                    value: "\(state.dropoffs)",
+                    tint: AppTheme.green
+                )
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+    }
+
+    private func smallStat(icon: String, value: String, tint: Color) -> some View {
+        HStack(spacing: 2) {
+            Image(systemName: icon)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(tint)
+
+            Text(value)
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(AppTheme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
     }
 }
 
@@ -177,11 +249,24 @@ private struct ShiftLiveActivityClock: View {
 
 /// Collapsed Dynamic Island leading view: the traveled distance on top, the
 /// pickup and drop-off counters underneath, so the key shift numbers stay
-/// visible while the island is collapsed (#32).
+/// visible while the island is collapsed (#32). In a width-limited Dynamic
+/// Island (landscape, multiple activities) it falls back to the distance icon.
 private struct ShiftLiveActivityCompactStats: View {
+    @Environment(\.isDynamicIslandLimitedInWidth) private var isLimitedWidth
     let state: ShiftActivityAttributes.ContentState
 
     var body: some View {
+        if isLimitedWidth {
+            Image(systemName: "road.lanes")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(AppTheme.green)
+                .accessibilityLabel(AppFormat.km(state.distanceMeters))
+        } else {
+            fullStats
+        }
+    }
+
+    private var fullStats: some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 2) {
                 Image(systemName: "road.lanes")
@@ -224,25 +309,57 @@ private struct ShiftLiveActivityCompactStats: View {
     }
 }
 
-/// Minimal Dynamic Island view (multiple active activities): show the
-/// completed drop-offs instead of a generic location icon.
-private struct ShiftLiveActivityMinimal: View {
+/// Collapsed Dynamic Island trailing clock. In a width-limited Dynamic Island
+/// the text clock is replaced by an icon; the accessibility label keeps the
+/// shift state readable to VoiceOver.
+private struct ShiftLiveActivityCompactClock: View {
+    @Environment(\.isDynamicIslandLimitedInWidth) private var isLimitedWidth
     let state: ShiftActivityAttributes.ContentState
 
     var body: some View {
-        HStack(spacing: 2) {
+        if isLimitedWidth {
+            Image(systemName: "timer")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(AppTheme.textPrimary)
+                .accessibilityLabel(state.endedAt == nil ? "Műszak folyamatban" : "Műszak lezárva")
+        } else {
+            ShiftLiveActivityClock(state: state)
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(AppTheme.textPrimary)
+                .frame(width: 54)
+        }
+    }
+}
+
+/// Minimal Dynamic Island view (multiple active activities): show the
+/// completed drop-offs instead of a generic location icon. A width-limited
+/// island keeps only the icon.
+private struct ShiftLiveActivityMinimal: View {
+    @Environment(\.isDynamicIslandLimitedInWidth) private var isLimitedWidth
+    let state: ShiftActivityAttributes.ContentState
+
+    var body: some View {
+        if isLimitedWidth {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(AppTheme.green)
+                .accessibilityLabel("\(state.dropoffs) leadás")
+        } else {
+            HStack(spacing: 2) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(AppTheme.green)
 
-            Text("\(state.dropoffs)")
-                .font(.system(size: 12, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(AppTheme.textPrimary)
-                .lineLimit(1)
+                Text("\(state.dropoffs)")
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .lineLimit(1)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(state.dropoffs) leadás")
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(state.dropoffs) leadás")
     }
 }
 

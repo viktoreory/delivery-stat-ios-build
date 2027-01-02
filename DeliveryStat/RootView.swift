@@ -177,7 +177,7 @@ struct CustomTabBar: View {
                     .padding(.vertical, 9)
                     .background {
                         if selection == tab {
-                            GlassBackground(cornerRadius: 18, tint: AppTheme.amber)
+                            GlassBackground(cornerRadius: 18, tint: AppTheme.amber, interactive: true)
                         }
                     }
                     .contentShape(Rectangle())

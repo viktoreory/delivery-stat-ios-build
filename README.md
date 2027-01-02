@@ -67,17 +67,20 @@ and Dynamic Island.
   **Developer Mode**.
 - **Live Activity** — Lock Screen card and Dynamic Island with pickup/drop-off
   buttons while a shift runs. The collapsed Dynamic Island keeps the distance
-  and the pickup / drop-off counters next to the clock. Its UI lives in the
-  embedded `DeliveryStatLiveActivity` extension.
+  and the pickup / drop-off counters next to the clock, and switches to compact
+  icon-only content in a width-limited landscape island. The same activity
+  renders in StandBy and in the small family on Apple Watch Smart Stack and the
+  CarPlay dashboard. Its UI lives in the embedded `DeliveryStatLiveActivity`
+  extension.
 - **Shared state** — shift metadata is stored in the App Group container as JSON
   (`deliveryStat-state.json`), with each shift's route in its own
   `deliveryStat-routes/<shift-id>.json`. A `UserDefaults` mirror is used as a
   fallback when the shared container is unavailable. The Live Activity receives
   its content through `Activity.update(...)`.
 - **Design** — dark grey / green / amber palette, amber pickups, lime drop-offs,
-  custom Liquid-Glass-style surfaces built with public iOS 17 APIs. Every pin,
-  map control and action button uses the same translucent, tinted glass
-  treatment.
+  native Liquid Glass surfaces (`glassEffect`) everywhere: tab bar, map HUD,
+  pins, buttons, callouts, chips and cards. System controls (sheets, toolbars,
+  dialogs, text fields) adopt the iOS 27 Liquid Glass look automatically.
 
 ## Requirements
 

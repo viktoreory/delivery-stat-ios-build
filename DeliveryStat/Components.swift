@@ -94,7 +94,8 @@ struct FilterChip: View {
             .background(
                 GlassBackground(
                     cornerRadius: 999,
-                    tint: isSelected ? AppTheme.green : AppTheme.textSecondary
+                    tint: isSelected ? AppTheme.green : AppTheme.textSecondary,
+                    interactive: true
                 )
             )
             .overlay(

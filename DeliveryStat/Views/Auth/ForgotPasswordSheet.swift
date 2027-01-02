@@ -34,11 +34,7 @@ struct ForgotPasswordSheet: View {
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(AppTheme.textTertiary)
                         .frame(width: 28, height: 28)
-                        .background(
-                            Circle()
-                                .fill(.ultraThinMaterial)
-                                .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth: 1))
-                        )
+                        .glassCircle(tint: AppTheme.textTertiary, interactive: true)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Bezárás")
@@ -58,7 +54,7 @@ struct ForgotPasswordSheet: View {
                     .foregroundStyle(AppTheme.green)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 13)
-                    .background(GlassBackground(cornerRadius: 16, tint: AppTheme.green))
+                    .background(GlassBackground(cornerRadius: 16, tint: AppTheme.green, interactive: true))
                     .overlay(
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
                             .stroke(AppTheme.green.opacity(0.35), lineWidth: 1)
