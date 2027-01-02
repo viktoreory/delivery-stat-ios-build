@@ -29,13 +29,18 @@ final class StreetDetailTests: XCTestCase {
 
     func testOverpassParserKeepsMoreThanOldResponseOrderCap() throws {
         let elements: [[String: Any]] = (0..<300).map { index in
-            [
+            let latitude: Double = 47.49 + Double(index % 20) * 0.0002
+            let longitude: Double = 19.04 + Double(index / 20) * 0.0002
+            let houseNumber: String = String(index + 1)
+            let tags: [String: String] = ["addr:housenumber": houseNumber]
+            let element: [String: Any] = [
                 "type": "node",
                 "id": index + 1,
-                "lat": 47.49 + Double(index % 20) * 0.0002,
-                "lon": 19.04 + Double(index / 20) * 0.0002,
-                "tags": ["addr:housenumber": "\(index + 1)"]
+                "lat": latitude,
+                "lon": longitude,
+                "tags": tags
             ]
+            return element
         }
         let data = try JSONSerialization.data(withJSONObject: ["elements": elements])
 

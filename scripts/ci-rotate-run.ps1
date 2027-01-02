@@ -1,25 +1,27 @@
 # Runs inside an ios-ci.yml workflow run on ubuntu-latest. Watches the macOS
 # jobs of that run: if a macOS job is still queued after QueueSwitchSeconds
-# (default 300s) while no other macOS job holds a runner, it dispatches the
-# same branch on the next runner pool. The new run shares the workflow's
-# concurrency group, so it cancels this run.
+# (default 180s) while no other macOS job holds a runner, it dispatches the
+# same branch again on the same `xcode-27` pool. The new run shares the
+# workflow's concurrency group, so it cancels this run. `xcode-27` is the only
+# GitHub-hosted image with Xcode 27 and it is arm64-only; there is no other
+# pool to rotate to.
 #
 # The two macOS jobs acquire runners independently: one can start and finish
 # while the other is still queued (e.g. the archive job runs, compile waits for
-# a machine). A running job is never cancelled by rotation; the script keeps
-# watching and rotates once that job finishes and the queued one is still stuck.
+# a machine). A running job is never cancelled by the retry; the script keeps
+# watching and retries once that job finishes and the queued one is still stuck.
 param(
     [Parameter(Mandatory = $true)][string]$RunId,
     [Parameter(Mandatory = $true)][string]$Ref,
     [string]$Repo = "viktoreory/delivery-stat-ios-build",
-    [int]$QueueSwitchSeconds = 300,
+    [int]$QueueSwitchSeconds = 180,
     [int]$PollSeconds = 20,
     [int]$MaxMinutes = 45
 )
 
 $ErrorActionPreference = "Stop"
 
-$labels = @("macos-26", "macos-15", "macos-15-intel", "macos-26-intel")
+$runnerLabel = "xcode-27"
 $macJobNames = @("Compile (no signing)", "Archive unsigned .ipa (sideload)")
 
 function Get-RunInfo {
@@ -57,7 +59,7 @@ function ConvertTo-UtcDateTime($Value) {
 
 $runInfo = Get-RunInfo
 if (-not $runInfo) {
-    Write-Output "run $RunId not readable - nothing to rotate"
+    Write-Output "run $RunId not readable - nothing to retry"
     exit 0
 }
 
@@ -65,8 +67,8 @@ $createdUtc = ConvertTo-UtcDateTime $runInfo.created_at
 if (-not $createdUtc) { $createdUtc = [datetime]::UtcNow }
 $deadline = (Get-Date).AddMinutes($MaxMinutes)
 
-# A newer run on the same branch (a new push, or another rotation) cancels
-# this run through the workflow concurrency group. Its jobs then show up as
+# A newer run on the same branch (a new push, or another retry) cancels this
+# run through the workflow concurrency group. Its jobs then show up as
 # cancelled without a runner, which must NOT be mistaken for a stuck queue.
 function Test-RunSuperseded {
     $listRaw = gh run list --repo $Repo --workflow ios-ci.yml --branch $Ref --limit 20 --json databaseId,createdAt,event 2>$null
@@ -92,39 +94,39 @@ while ((Get-Date) -lt $deadline) {
         continue
     }
 
-    # A real failure is a code problem: another runner pool will not fix it.
+    # A real failure is a code problem: retrying on the same runner will not fix it.
     $failed = @($macJobs | Where-Object { $_.status -eq "completed" -and $_.conclusion -eq "failure" })
     if ($failed.Count -gt 0) {
-        Write-Output "a macOS job failed ($($failed[0].name)) - not rotating, the code needs a look"
+        Write-Output "a macOS job failed ($($failed[0].name)) - not retrying, the code needs a look"
         exit 0
     }
 
     $queued = @($macJobs | Where-Object { $_.status -in @("queued", "pending") })
     $running = @($macJobs | Where-Object { $_.status -in @("in_progress", "waiting") })
     $completed = @($macJobs | Where-Object { $_.status -eq "completed" })
-    $switch = $false
+    $retry = $false
 
     $jobLabels = @($macJobs | ForEach-Object { $_.labels } | Select-Object -Unique)
-    $current = $labels | Where-Object { $jobLabels -contains $_ } | Select-Object -First 1
-    if (-not $current) { $current = $labels[0] }
+    $current = if ($jobLabels -contains $runnerLabel) { $runnerLabel } else { $jobLabels | Select-Object -First 1 }
+    if (-not $current) { $current = "unknown" }
 
     if ($queued.Count -eq 0) {
         # No macOS job is waiting for a runner any more: the remaining ones
         # either already have a runner or finished. If all of them were
-        # cancelled without ever acquiring one, rotate immediately; otherwise
+        # cancelled without ever acquiring one, retry immediately; otherwise
         # there is nothing to do.
         $allCancelled = $running.Count -eq 0 -and
             $completed.Count -eq $macJobs.Count -and
             @($completed | Where-Object { $_.conclusion -ne "cancelled" }).Count -eq 0
         if ($allCancelled) {
             if (Test-RunSuperseded) {
-                Write-Output "run $RunId was superseded by a newer run on $Ref - not rotating"
+                Write-Output "run $RunId was superseded by a newer run on $Ref - not retrying"
                 exit 0
             }
-            Write-Output "all macOS jobs were cancelled without a runner - rotating now"
-            $switch = $true
+            Write-Output "all macOS jobs were cancelled without a runner - retrying now on $runnerLabel"
+            $retry = $true
         } else {
-            Write-Output "no queued macOS jobs left - not rotating"
+            Write-Output "no queued macOS jobs left - not retrying"
             exit 0
         }
     } elseif ($running.Count -gt 0) {
@@ -137,7 +139,7 @@ while ((Get-Date) -lt $deadline) {
     } else {
         # Only queued (and possibly already completed) macOS jobs remain. Use
         # the oldest queued job's start time so a job that entered the queue
-        # later is not rotated too early.
+        # later is not retried too early.
         $oldestQueued = $null
         foreach ($job in $queued) {
             $started = ConvertTo-UtcDateTime $job.started_at
@@ -149,8 +151,8 @@ while ((Get-Date) -lt $deadline) {
         $age = ([datetime]::UtcNow - $oldestQueued).TotalSeconds
 
         if ($age -ge $QueueSwitchSeconds) {
-            Write-Output "macOS job(s) queued for $([int]$age)s (>= ${QueueSwitchSeconds}s) on $current - rotating"
-            $switch = $true
+            Write-Output "macOS job(s) queued for $([int]$age)s (>= ${QueueSwitchSeconds}s) on $current - retrying on $runnerLabel"
+            $retry = $true
         } else {
             Write-Output "macOS job(s) queued for $([int]$age)s (< ${QueueSwitchSeconds}s) on $current - waiting"
             Start-Sleep -Seconds $PollSeconds
@@ -158,18 +160,14 @@ while ((Get-Date) -lt $deadline) {
         }
     }
 
-    if ($switch) {
-        $index = [Array]::IndexOf($labels, $current)
-        if ($index -lt 0) { $index = 0 }
-        $next = $labels[($index + 1) % $labels.Count]
-
-        Write-Output "switching runner: $current -> $next (run $RunId)"
-        gh workflow run ios-ci.yml --repo $Repo --ref $Ref -f "runner=$next"
+    if ($retry) {
+        Write-Output "re-dispatching run on $runnerLabel (run $RunId)"
+        gh workflow run ios-ci.yml --repo $Repo --ref $Ref
         Start-Sleep -Seconds 5
         gh run cancel $RunId --repo $Repo 2>$null | Out-Null
         exit 0
     }
 }
 
-Write-Output "stopped watching after $MaxMinutes minutes without rotating"
+Write-Output "stopped watching after $MaxMinutes minutes without retrying"
 exit 0
