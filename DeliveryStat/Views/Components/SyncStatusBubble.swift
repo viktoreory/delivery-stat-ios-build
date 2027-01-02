@@ -57,14 +57,10 @@ struct SyncStatusBubble: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
-        .background {
-            ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(tint.opacity(0.14))
-            }
-        }
+        .glassEffect(
+            .regular.tint(tint).interactive(),
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(tint.opacity(0.38), lineWidth: 1)

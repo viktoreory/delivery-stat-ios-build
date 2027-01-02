@@ -351,22 +351,9 @@ struct MapView: View {
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(tint)
                 .frame(width: 40, height: 40)
-                .background(
-                    Circle()
-                        .fill(.ultraThinMaterial)
-                        .overlay(
-                            Circle().fill(
-                                LinearGradient(
-                                    colors: [
-                                        Color.white.opacity(0.16),
-                                        (active ? tint : AppTheme.textSecondary).opacity(0.10),
-                                        AppTheme.background.opacity(0.42)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                        )
+                .glassCircle(
+                    tint: active ? tint : AppTheme.textSecondary,
+                    interactive: true
                 )
                 .overlay(
                     Circle().stroke(
@@ -546,7 +533,7 @@ struct MapView: View {
                             .foregroundStyle(AppTheme.textPrimary)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
-                            .background(GlassBackground(cornerRadius: 14, tint: AppTheme.amber))
+                            .background(GlassBackground(cornerRadius: 14, tint: AppTheme.amber, interactive: true))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                                     .stroke(AppTheme.amber.opacity(0.30), lineWidth: 1)
@@ -789,8 +776,9 @@ private struct DevLocationPin: View {
                 .opacity(pulse ? 0 : 0.9)
 
             Circle()
-                .fill(.ultraThinMaterial)
+                .fill(.clear)
                 .frame(width: 32, height: 32)
+                .glassCircle(tint: AppTheme.amber)
                 .overlay(
                     Circle().fill(
                         LinearGradient(
@@ -1001,8 +989,9 @@ private struct DevMapPanel: View {
 
                 ZStack {
                     Circle()
-                        .fill(.ultraThinMaterial)
+                        .fill(.clear)
                         .frame(width: 32, height: 32)
+                        .glassCircle(tint: AppTheme.amber)
 
                     Circle()
                         .stroke(AppTheme.amber.opacity(0.30), lineWidth: 1)
@@ -1031,7 +1020,7 @@ private struct DevMapPanel: View {
                 .font(.system(size: 12, weight: .bold))
                 .foregroundStyle(AppTheme.amber)
                 .frame(width: 32, height: 32)
-                .background(Circle().fill(.ultraThinMaterial))
+                .glassCircle(tint: AppTheme.amber, interactive: true)
                 .overlay(Circle().stroke(AppTheme.amber.opacity(0.40), lineWidth: 1))
         }
         .buttonStyle(.plain)
@@ -1063,11 +1052,7 @@ private struct DevTeleportPrompt: View {
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(AppTheme.textTertiary)
                         .frame(width: 22, height: 22)
-                        .background(
-                            Circle()
-                                .fill(.ultraThinMaterial)
-                                .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth: 1))
-                        )
+                        .glassCircle(tint: AppTheme.textTertiary, interactive: true)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Mégse")
@@ -1085,7 +1070,7 @@ private struct DevTeleportPrompt: View {
                         .foregroundStyle(AppTheme.amber)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 9)
-                        .background(GlassBackground(cornerRadius: 13, tint: AppTheme.amber))
+                        .background(GlassBackground(cornerRadius: 13, tint: AppTheme.amber, interactive: true))
                         .overlay(
                             RoundedRectangle(cornerRadius: 13, style: .continuous)
                                 .stroke(AppTheme.amber.opacity(0.40), lineWidth: 1)
@@ -1145,7 +1130,8 @@ struct SlideToConfirm: View {
 
             ZStack(alignment: .leading) {
                 Capsule(style: .continuous)
-                    .fill(.ultraThinMaterial)
+                    .fill(.clear)
+                    .glassCapsule(tint: tint, interactive: true)
                     .overlay(
                         Capsule(style: .continuous)
                             .fill(
@@ -1245,7 +1231,8 @@ struct SlideToConfirm: View {
     private func knob(knobSize: CGFloat) -> some View {
         ZStack {
             Circle()
-                .fill(.ultraThinMaterial)
+                .fill(.clear)
+                .glassCircle(tint: tint)
 
             Circle()
                 .fill(
@@ -1338,8 +1325,9 @@ struct PinActionButton: View {
             VStack(spacing: 7) {
                 ZStack {
                     Circle()
-                        .fill(.ultraThinMaterial)
+                        .fill(.clear)
                         .frame(width: 44, height: 44)
+                        .glassCircle(tint: kind.tint, interactive: true)
 
                     Circle()
                         .fill(kind.tint.opacity(0.15))
@@ -1396,8 +1384,9 @@ struct OrderMapPin: View {
                     .frame(width: 38, height: 38)
 
                 Circle()
-                    .fill(.ultraThinMaterial)
+                    .fill(.clear)
                     .frame(width: 30, height: 30)
+                    .glassCircle(tint: kind.tint, interactive: true)
                     .overlay(
                         Circle().fill(
                             LinearGradient(
@@ -1449,8 +1438,9 @@ struct StartMapPin: View {
                     .frame(width: 34, height: 34)
 
                 Circle()
-                    .fill(.ultraThinMaterial)
+                    .fill(.clear)
                     .frame(width: 26, height: 26)
+                    .glassCircle(tint: AppTheme.textPrimary, interactive: true)
                     .overlay(
                         Circle().fill(
                             LinearGradient(
@@ -1541,12 +1531,7 @@ struct MapCalloutCard: View {
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(AppTheme.textTertiary)
                         .frame(width: 22, height: 22)
-                        .background(
-                            Circle()
-                                .fill(.ultraThinMaterial)
-                                .overlay(Circle().fill(Color.white.opacity(0.06)))
-                                .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth: 1))
-                        )
+                        .glassCircle(tint: AppTheme.textTertiary, interactive: true)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Bezárás")

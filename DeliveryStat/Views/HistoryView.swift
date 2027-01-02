@@ -1095,11 +1095,7 @@ private struct EditorHeader: View {
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(AppTheme.textTertiary)
                     .frame(width: 28, height: 28)
-                    .background(
-                        Circle()
-                            .fill(.ultraThinMaterial)
-                            .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth: 1))
-                    )
+                    .glassCircle(tint: AppTheme.textTertiary, interactive: true)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Bezárás")
@@ -1133,7 +1129,7 @@ private struct EditorActions: View {
                     .foregroundStyle(tint)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 13)
-                    .background(GlassBackground(cornerRadius: 16, tint: tint))
+                    .background(GlassBackground(cornerRadius: 16, tint: tint, interactive: true))
                     .overlay(
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
                             .stroke(tint.opacity(0.35), lineWidth: 1)

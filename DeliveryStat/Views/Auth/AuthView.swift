@@ -283,7 +283,7 @@ struct AuthView: View {
                     .foregroundStyle(AppTheme.textPrimary)
                     .frame(maxWidth: .infinity)
                     .frame(height: 45)
-                    .background(GlassBackground(cornerRadius: 13.5, tint: AppTheme.textPrimary))
+                    .background(GlassBackground(cornerRadius: 13.5, tint: AppTheme.textPrimary, interactive: true))
                     .overlay(
                         RoundedRectangle(cornerRadius: 13.5, style: .continuous)
                             .stroke(Color.white.opacity(0.20), lineWidth: 1)
@@ -518,11 +518,7 @@ struct AuthView: View {
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(AppTheme.textTertiary)
                 .frame(width: 30, height: 30)
-                .background(
-                    Circle()
-                        .fill(.ultraThinMaterial)
-                        .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth: 1))
-                )
+                .glassCircle(tint: AppTheme.textTertiary, interactive: true)
         }
         .buttonStyle(.plain)
         .padding(.top, 16)

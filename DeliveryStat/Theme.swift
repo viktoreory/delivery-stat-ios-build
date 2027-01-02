@@ -250,56 +250,58 @@ extension View {
             )
     }
 
-    /// Liquid Glass-style material built with public iOS 17 APIs.
+    /// Native Liquid Glass surface.
     func glassSurface(
         cornerRadius: CGFloat = 22,
         tint: Color = AppTheme.green
     ) -> some View {
-        self
-            .background(
-                GlassBackground(cornerRadius: cornerRadius, tint: tint)
-            )
+        self.glassEffect(
+            .regular.tint(tint),
+            in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        )
+    }
+
+    /// Native Liquid Glass circle for compact icon controls and map pins.
+    func glassCircle(
+        tint: Color = AppTheme.green,
+        interactive: Bool = false
+    ) -> some View {
+        self.glassEffect(
+            interactive ? .regular.tint(tint).interactive() : .regular.tint(tint),
+            in: Circle()
+        )
+    }
+
+    /// Native Liquid Glass capsule for slider tracks and similar controls.
+    func glassCapsule(
+        tint: Color = AppTheme.green,
+        interactive: Bool = false
+    ) -> some View {
+        self.glassEffect(
+            interactive ? .regular.tint(tint).interactive() : .regular.tint(tint),
+            in: Capsule(style: .continuous)
+        )
     }
 }
 
 // MARK: - Liquid Glass style
 
+/// Native Liquid Glass background for labels, chips and other surfaces that
+/// apply their glass through `.background(...)`.
 struct GlassBackground: View {
     var cornerRadius: CGFloat = 22
     var tint: Color = AppTheme.green
+    var interactive: Bool = false
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
 
-        shape
-            .fill(.ultraThinMaterial)
-            .overlay(
-                shape.fill(
-                    LinearGradient(
-                        colors: [
-                            tint.opacity(0.16),
-                            AppTheme.background.opacity(0.34)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-            )
-            .overlay(
-                shape.stroke(
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(0.30),
-                            tint.opacity(0.22),
-                            Color.white.opacity(0.04)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1
-                )
-            )
-            .shadow(color: .black.opacity(0.34), radius: 18, y: 8)
+        Color.clear
+            .glassEffect(glass, in: shape)
+    }
+
+    private var glass: Glass {
+        interactive ? .regular.tint(tint).interactive() : .regular.tint(tint)
     }
 }
 
@@ -312,7 +314,10 @@ struct GlassWideButtonStyle: ButtonStyle {
             .foregroundStyle(tint)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 15)
-            .background(GlassBackground(cornerRadius: 18, tint: tint))
+            .glassEffect(
+                .regular.tint(tint).interactive(),
+                in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+            )
             .overlay(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .stroke(tint.opacity(0.35), lineWidth: 1)
@@ -327,7 +332,10 @@ struct GlassCardButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(GlassBackground(cornerRadius: 20, tint: tint))
+            .glassEffect(
+                .regular.tint(tint).interactive(),
+                in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+            )
             .overlay(
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .stroke(tint.opacity(0.30), lineWidth: 1)

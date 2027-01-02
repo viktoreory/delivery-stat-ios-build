@@ -216,7 +216,7 @@ struct StatisticsView: View {
                         .padding(.vertical, 9)
                         .background {
                             if period == option {
-                                GlassBackground(cornerRadius: 12, tint: AppTheme.amber)
+                                GlassBackground(cornerRadius: 12, tint: AppTheme.amber, interactive: true)
                             }
                         }
                 }
